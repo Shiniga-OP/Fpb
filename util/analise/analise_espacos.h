@@ -73,151 +73,167 @@ inline void Analisador::analisarClasse(Programa& programa) {
         espaco.base = strdup(base.valor);
     }
     consumir(TipoToken::ABRE_CHAVE, "esperado '{' após nome da classe");
-    while(!verificar(TipoToken::FECHA_CHAVE)) {
-        bool ehEstatico = false;
-        bool ehSobrepor = false;
-        bool ehLista = false;
-        bool ehFinal = false;
-        bool ehRepresentante = false;
-        while(true) {
-            if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "sobrepor") == 0) {
-                pos += 2;
-                ehSobrepor = true;
-            } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "lista") == 0) {
-                pos += 2;
-                ehLista = true;
-            } else if(verificar(TipoToken::ESTATICO)) {
-                pos++;
-                ehEstatico = true;
-            } else if(verificar(TipoToken::FINAL)) {
-                pos++;
-                ehFinal = true;
-            } else if(verificar(TipoToken::REPRESENTANTE)) {
-                pos++;
-                ehRepresentante = true;
-            } else {
-                break;
-            }
-        }
-        TipoRetorno tipo;
-        tipo.ehNulo = false;
-        tipo.tipo = TipoVariavel::INT;
-        tipo.nomeEspaco = nullptr;
-        std::string nomeMembro;
-        bool ehConstrutor = false;
-        bool ehDestrutor = false;
-        if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, nomeClasse.c_str()) == 0 && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
-            // "Nome(...)": construtor, vira o método ".criar"
-            pos++;
-            ehConstrutor = true;
-            tipo.ehNulo = true;
-            nomeMembro = ".criar";
-        } else if(verificar(TipoToken::TIL) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, nomeClasse.c_str()) == 0 && tokens[pos + 2].tipo == TipoToken::ABRE_PARENTESE) {
-            // "~Nome(...)": destrutor, vira o método ".liberar"
-            pos += 2;
-            ehDestrutor = true;
-            tipo.ehNulo = true;
-            nomeMembro = ".liberar";
-        } else {
-            tipo = analisarTipoRetorno();
-            nomeMembro = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo ou do método").valor;
-        }
-        if(verificar(TipoToken::ABRE_PARENTESE)) {
-            if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");
-            if(ehSobrepor && ehEstatico) erro("'@sobrepor' não vale para método estatico");
-            if(ehLista && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@lista' só vale para método comum(não estatico, construtor nem destrutor)");
-            if(ehFinal) erro("'final' não vale para método");
-            if(ehRepresentante) erro("'representante' só vale para campo");
-            if(!ehEstatico) {
-                MetodoDeclarado metodo;
-                metodo.nome = strdup(nomeMembro.c_str());
-                metodo.ehSobrepor = ehSobrepor;
-                metodo.ehLista = ehLista;
-                espaco.metodos.empurrar(metodo);
-            }
-            DeclaracaoFuncao funcao;
-            funcao.iniciar();
-            std::string nomeFuncao = nomeClasse + "_" + nomeMembro;
-            funcao.nome = strdup(nomeFuncao.c_str());
-            funcao.tipoRetorno = tipo;
-            if(!ehEstatico) {
-                Parametro este;
-                este.tipo = TipoVariavel::ESPACO_PONTEIRO;
-                este.nome = strdup("este");
-                este.ehVariadico = false;
-                este.nomeEspaco = strdup(nomeClasse.c_str());
-                funcao.parametros.empurrar(este);
-            }
-            analisarParametrosECorpo(funcao);
-            if(ehLista && funcao.parametros.tam != 2) erro("'@lista' exige exatamente 1 parâmetro além de 'este'");
-            if(ehDestrutor && funcao.parametros.tam != 1) erro("destrutor não recebe parâmetros");
-            programa.funcoes.empurrar(funcao);
-        } else if(ehEstatico) {
-            if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
-            if(ehRepresentante) erro("'representante' não vale para campo estatico");
-            if(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
-            bool ehFlu = tipo.tipo == TipoVariavel::FLUTUANTE || tipo.tipo == TipoVariavel::DOBRO;
-            if(ehFlu && !ehFinal) erro("campo estatico só aceita flu/dobro com 'final'");
-            CampoEstatico estatico;
-            estatico.tipo = tipo.tipo;
-            estatico.nome = strdup(nomeMembro.c_str());
-            estatico.valorInicial = 0;
-            estatico.ehFinal = ehFinal;
-            if(ehFinal && !verificar(TipoToken::IGUAL)) erro("campo estatico final precisa de valor inicial");
-            if(verificar(TipoToken::IGUAL)) {
-                pos++;
-                bool negativo = false;
-                if(verificar(TipoToken::MENOS)) {
+    while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
+        size_t inicio = pos;
+        try {
+            bool ehEstatico = false;
+            bool ehSobrepor = false;
+            bool ehLista = false;
+            bool ehFinal = false;
+            bool ehRepresentante = false;
+            while(true) {
+                if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "sobrepor") == 0) {
+                    pos += 2;
+                    ehSobrepor = true;
+                } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "lista") == 0) {
+                    pos += 2;
+                    ehLista = true;
+                } else if(verificar(TipoToken::ESTATICO)) {
                     pos++;
-                    negativo = true;
-                }
-                if(ehFlu) {
-                    if(!verificar(TipoToken::NUMERO) && !verificar(TipoToken::DECIMAL)) erro("campo estatico final flu/dobro só aceita valor numérico constante");
-                    double d = strtod(atual().valor, nullptr);
+                    ehEstatico = true;
+                } else if(verificar(TipoToken::FINAL)) {
                     pos++;
-                    if(negativo) d = -d;
-                    if(tipo.tipo == TipoVariavel::FLUTUANTE) {
-                        float f = (float)d;
-                        unsigned int bits;
-                        memcpy(&bits, &f, 4);
-                        estatico.valorInicial = (long)bits;
-                    } else {
-                        memcpy(&estatico.valorInicial, &d, 8);
-                    }
+                    ehFinal = true;
+                } else if(verificar(TipoToken::REPRESENTANTE)) {
+                    pos++;
+                    ehRepresentante = true;
                 } else {
-                    const Token& numero = consumir(TipoToken::NUMERO, "campo estatico só aceita valor inicial inteiro constante");
-                    estatico.valorInicial = atol(numero.valor);
-                    if(negativo) estatico.valorInicial = -estatico.valorInicial;
+                    break;
                 }
             }
-            espaco.estaticos.empurrar(estatico);
-            consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo estatico");
-        } else {
-            if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
-            if(ehFinal) erro("'final' em campo de instância não é suportado: use 'estatico final'");
-            CampoEspaco campo;
-            campo.tipo = tipo.tipo;
-            campo.nomeEspaco = tipo.nomeEspaco;
-            campo.nome = strdup(nomeMembro.c_str());
-            if(ehRepresentante) {
-                if(!tipoEhPonteiro(tipo.tipo)) erro("'representante' exige um campo ponteiro(T*)");
-                for(int i = 0; i < espaco.campos.tam; i++) {
-                    if(espaco.campos[i].ehRepresentante) erro("a classe já tem um campo 'representante'");
-                }
-                campo.ehRepresentante = true;
-            }
-            espaco.campos.empurrar(campo);
-
-            while(verificar(TipoToken::VIRGULA)) {
+            TipoRetorno tipo;
+            tipo.ehNulo = false;
+            tipo.tipo = TipoVariavel::INT;
+            tipo.nomeEspaco = nullptr;
+            std::string nomeMembro;
+            bool ehConstrutor = false;
+            bool ehDestrutor = false;
+            // tokens do nome do membro, [posNome, posNomeFim): viram a posição do método(no destrutor, "~Nome")
+            size_t posNome = pos;
+            if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, nomeClasse.c_str()) == 0 && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
+                // "Nome(...)": construtor, vira o método ".criar"
                 pos++;
-                const Token& outroNome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após ','");
-                CampoEspaco outro;
-                outro.tipo = tipo.tipo;
-                outro.nomeEspaco = tipo.nomeEspaco ? strdup(tipo.nomeEspaco) : nullptr;
-                outro.nome = strdup(outroNome.valor);
-                espaco.campos.empurrar(outro);
+                ehConstrutor = true;
+                tipo.ehNulo = true;
+                nomeMembro = ".criar";
+            } else if(verificar(TipoToken::TIL) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, nomeClasse.c_str()) == 0 && tokens[pos + 2].tipo == TipoToken::ABRE_PARENTESE) {
+                // "~Nome(...)": destrutor, vira o método ".liberar"
+                pos += 2;
+                ehDestrutor = true;
+                tipo.ehNulo = true;
+                nomeMembro = ".liberar";
+            } else {
+                tipo = analisarTipoRetorno();
+                posNome = pos;
+                nomeMembro = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo ou do método").valor;
             }
-            consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
+            size_t posNomeFim = pos;
+            if(verificar(TipoToken::ABRE_PARENTESE)) {
+                if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");
+                if(ehSobrepor && ehEstatico) erro("'@sobrepor' não vale para método estatico");
+                if(ehLista && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@lista' só vale para método comum(não estatico, construtor nem destrutor)");
+                if(ehFinal) erro("'final' não vale para método");
+                if(ehRepresentante) erro("'representante' só vale para campo");
+                if(!ehEstatico) {
+                    MetodoDeclarado metodo;
+                    metodo.nome = strdup(nomeMembro.c_str());
+                    metodo.ehSobrepor = ehSobrepor;
+                    metodo.ehLista = ehLista;
+                    espaco.metodos.empurrar(metodo);
+                }
+                DeclaracaoFuncao funcao;
+                funcao.iniciar();
+                std::string nomeFuncao = nomeClasse + "_" + nomeMembro;
+                funcao.nome = strdup(nomeFuncao.c_str());
+                funcao.tipoRetorno = tipo;
+                const Token& primeiroNome = tokens[posNome];
+                const Token& ultimoNome = tokens[posNomeFim - 1];
+                funcao.arquivo = primeiroNome.arquivo;
+                funcao.linha = primeiroNome.linha;
+                funcao.coluna = primeiroNome.coluna;
+                funcao.tam = ultimoNome.linha == primeiroNome.linha ? ultimoNome.coluna + ultimoNome.tam - primeiroNome.coluna : primeiroNome.tam;
+                if(!ehEstatico) {
+                    Parametro este;
+                    este.tipo = TipoVariavel::ESPACO_PONTEIRO;
+                    este.nome = strdup("este");
+                    este.ehVariadico = false;
+                    este.nomeEspaco = strdup(nomeClasse.c_str());
+                    funcao.parametros.empurrar(este);
+                }
+                analisarParametrosECorpo(funcao);
+                if(ehLista && funcao.parametros.tam != 2) erro("'@lista' exige exatamente 1 parâmetro além de 'este'");
+                if(ehDestrutor && funcao.parametros.tam != 1) erro("destrutor não recebe parâmetros");
+                programa.funcoes.empurrar(funcao);
+            } else if(ehEstatico) {
+                if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
+                if(ehRepresentante) erro("'representante' não vale para campo estatico");
+                if(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
+                bool ehFlu = tipo.tipo == TipoVariavel::FLUTUANTE || tipo.tipo == TipoVariavel::DOBRO;
+                if(ehFlu && !ehFinal) erro("campo estatico só aceita flu/dobro com 'final'");
+                CampoEstatico estatico;
+                estatico.tipo = tipo.tipo;
+                estatico.nome = strdup(nomeMembro.c_str());
+                estatico.valorInicial = 0;
+                estatico.ehFinal = ehFinal;
+                if(ehFinal && !verificar(TipoToken::IGUAL)) erro("campo estatico final precisa de valor inicial");
+                if(verificar(TipoToken::IGUAL)) {
+                    pos++;
+                    bool negativo = false;
+                    if(verificar(TipoToken::MENOS)) {
+                        pos++;
+                        negativo = true;
+                    }
+                    if(ehFlu) {
+                        if(!verificar(TipoToken::NUMERO) && !verificar(TipoToken::DECIMAL)) erro("campo estatico final flu/dobro só aceita valor numérico constante");
+                        double d = strtod(atual().valor, nullptr);
+                        pos++;
+                        if(negativo) d = -d;
+                        if(tipo.tipo == TipoVariavel::FLUTUANTE) {
+                            float f = (float)d;
+                            unsigned int bits;
+                            memcpy(&bits, &f, 4);
+                            estatico.valorInicial = (long)bits;
+                        } else {
+                            memcpy(&estatico.valorInicial, &d, 8);
+                        }
+                    } else {
+                        const Token& numero = consumir(TipoToken::NUMERO, "campo estatico só aceita valor inicial inteiro constante");
+                        estatico.valorInicial = atol(numero.valor);
+                        if(negativo) estatico.valorInicial = -estatico.valorInicial;
+                    }
+                }
+                espaco.estaticos.empurrar(estatico);
+                consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo estatico");
+            } else {
+                if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
+                if(ehFinal) erro("'final' em campo de instância não é suportado: use 'estatico final'");
+                CampoEspaco campo;
+                campo.tipo = tipo.tipo;
+                campo.nomeEspaco = tipo.nomeEspaco;
+                campo.nome = strdup(nomeMembro.c_str());
+                if(ehRepresentante) {
+                    if(!tipoEhPonteiro(tipo.tipo)) erro("'representante' exige um campo ponteiro(T*)");
+                    for(int i = 0; i < espaco.campos.tam; i++) {
+                        if(espaco.campos[i].ehRepresentante) erro("a classe já tem um campo 'representante'");
+                    }
+                    campo.ehRepresentante = true;
+                }
+                espaco.campos.empurrar(campo);
+
+                while(verificar(TipoToken::VIRGULA)) {
+                    pos++;
+                    const Token& outroNome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após ','");
+                    CampoEspaco outro;
+                    outro.tipo = tipo.tipo;
+                    outro.nomeEspaco = tipo.nomeEspaco ? strdup(tipo.nomeEspaco) : nullptr;
+                    outro.nome = strdup(outroNome.valor);
+                    espaco.campos.empurrar(outro);
+                }
+                consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
+            }
+        } catch(const ErroCompilacao& e) {
+            registrarDiagnostico(e);
+            sincronizar(inicio, false);
         }
     }
     consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a classe");

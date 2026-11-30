@@ -13,8 +13,9 @@
         longo r = 0;
         #chamada_sistema ALEATORIO, @r, 8, 0;
         r = Mat.proximo(r);
-        // máscara para 53 bits e normalização
-        retorne (flu)(r & 0x1FFFFFFFFFFFFF) / (flu)0x20000000000000;
+        // 24 bits (a precisão exata de flu), então o resultado nunca chega a 1.0
+        longo bits = (r >> 40) & 0xFFFFFF;
+        retorne (flu)bits / (flu)0x1000000;
     }
 
     // Aleatório em [a, b)

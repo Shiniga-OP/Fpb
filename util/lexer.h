@@ -288,8 +288,13 @@ public:
                 digitos.liberar();
                 erro("número hexadecimal sem dígitos", linhaAtual, colunaToken, 2);
             }
+            bool sufixoLongo = false;
+            if(!fimDoArquivo() && atual() == 'L') {
+                avancar();
+                sufixoLongo = true;
+            }
             char bufNumero[32];
-            snprintf(bufNumero, sizeof(bufNumero), "%ld", (long)strtoull(digitos.dados, nullptr, 16));
+            snprintf(bufNumero, sizeof(bufNumero), "%ld%s", (long)strtoull(digitos.dados, nullptr, 16), sufixoLongo ? "L" : "");
             digitos.liberar();
             Token tHex;
             tHex.tipo = TipoToken::NUMERO;
@@ -310,6 +315,14 @@ public:
         }
         if(!fimDoArquivo() && atual() == 'f') {
             decimal = true;
+            buf.empurrar(avancar());
+        }
+        if(!fimDoArquivo() && atual() == 'L') {
+            if(decimal) {
+                int tamTrecho = buf.tam + 1;
+                buf.liberar();
+                erro("o sufixo 'L' só vale para números inteiros", linhaAtual, colunaToken, tamTrecho);
+            }
             buf.empurrar(avancar());
         }
         Token t;

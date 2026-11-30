@@ -239,7 +239,11 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
             // global escalar: lida da memória a cada uso
             CampoEstatico global;
             std::string simboloGlobalStr;
-            if(buscarGlobalEscalar(expressao.valor, global, simboloGlobalStr)) return resolverAcessoEstatico(simboloGlobalStr, global, saida, ctx);
+            if(buscarGlobalEscalar(expressao.valor, global, simboloGlobalStr)) {
+                ArgumentoIR leitura = resolverAcessoEstatico(simboloGlobalStr, global, saida, ctx);
+                leitura.idEspaco = idEspacoDaGlobal(expressao.valor);
+                return leitura;
+            }
             std::string nomeStr = expressao.valor;
             throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
         }

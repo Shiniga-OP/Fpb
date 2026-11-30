@@ -220,6 +220,10 @@ public:
     long valorInicialGlobal(const DeclaracaoVariavel& g);
     bool buscarGlobalEscalar(const char* nome, CampoEstatico& campo, std::string& simbolo);
     bool gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    long valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo);
+    void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
+    int idEspacoDaGlobal(const char* nome);
+    bool baseGlobalDeEspaco(const char* nome, ArgumentoIR& base, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
 };
 
 // definições dos métodos(cada arquivo inclui este de volta; #pragma once evita ciclo)

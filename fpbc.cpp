@@ -119,6 +119,12 @@ static std::string descobrirPastasBiblis() {
     return resultado;
 }
 
+static int relatar(bool modoDiag, int idPrincipal) {
+    if(modoDiag) imprimirDiagnosticosEditor(idPrincipal);
+    else imprimirDiagnosticos();
+    return diagnosticos().empty() ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if(argc < 2) {
         std::cerr << "Uso: fpbc <arquivo.fpb> [--alvo arm64-linux] [-s saida] [-asm] [-pie] [-interp caminho]\n";
@@ -126,15 +132,20 @@ int main(int argc, char** argv) {
         std::cerr << "  -asm          gera so o .asm, não monta nem linka\n";
         std::cerr << "  -pie          gera executável PIE (necessário pra rodar no Android)\n";
         std::cerr << "  -interp caminho  linker dinâmico do executável (padrão: o mesmo do próprio fpbc)\n";
+        std::cerr << "  -diag         só imprime os diagnósticos (linha:colIni:colFim:E:msg, base 0), sem montar nem linkar\n";
+        std::cerr << "  --arquivo caminho  caminho real do fonte, pra resolver os #incluir quando a entrada vem da stdin\n";
         std::cerr << "  -rota pasta   pasta de bibliotecas: usada no link e gravada no executável pra achá-las ao rodar\n";
         return 1;
     }
-    std::string caminhoFonte = argv[1];
+    std::string caminhoFonte;
     std::string nomeArquitetura = ARQ_PADRAO;
     std::string alvoCompleto = alvoPadrao;
     std::string caminhoSaida;
     bool manterAsm = false;
     bool usarPie = false;
+    bool modoDiag = false;
+    std::string caminhoReal;
+    int idPrincipal = -1;
 
     for(int i = 1; i < argc; i++) {
         std::string argumento = argv[i];
@@ -149,7 +160,6 @@ int main(int argc, char** argv) {
         } else if(argumento == "--alvo") {
             alvoCompleto = argv[++i];
         } else if(argumento == "-s") {
-            caminhoFonte = argv[i-1];
             caminhoSaida = argv[++i];
         } else if(argumento == "-asm") {
             manterAsm = true;
@@ -160,7 +170,17 @@ int main(int argc, char** argv) {
         } else if(argumento == "-rota") {
             std::string pasta = argv[++i];
             pastasExtras += "-L" + pasta + " -rpath " + pasta + " ";
+        } else if(argumento == "-diag") {
+            modoDiag = true;
+        } else if(argumento == "--arquivo") {
+            caminhoReal = argv[++i];
+        } else if(argumento == "-" || argumento[0] != '-') {
+            caminhoFonte = argumento;
         }
+    }
+    if(caminhoFonte.empty()) {
+        std::cerr << "Uso: fpbc <arquivo.fpb> ... (faltou o arquivo de entrada; use '-' pra ler da stdin)\n";
+        return 1;
     }
     bool lerEntrada = caminhoFonte == "-";
     bool executarDepois = lerEntrada && caminhoSaida.empty();
@@ -175,10 +195,11 @@ int main(int argc, char** argv) {
     try {
         std::string codigoFonte = lerArquivo(caminhoFonte);
 
-        std::string diretorioBase = std::filesystem::path(caminhoFonte).parent_path().string();
+        std::string caminhoLogico = caminhoReal.empty() ? caminhoFonte : caminhoReal;
+        std::string diretorioBase = std::filesystem::path(caminhoLogico).parent_path().string();
         if(diretorioBase.empty()) diretorioBase = ".";
 
-        int idPrincipal = RegistroFontes::instancia().registrar(lerEntrada ? "<stdin>" : caminhoFonte, codigoFonte, false);
+        idPrincipal = RegistroFontes::instancia().registrar(lerEntrada && caminhoReal.empty() ? "<stdin>" : caminhoLogico, codigoFonte, false);
         Lexer lexer(codigoFonte.c_str(), idPrincipal);
         auto tokens = lexer.tokenizar();
 
@@ -208,7 +229,9 @@ int main(int argc, char** argv) {
 
         Analisador analisador(tokens);
         auto programa = analisador.analisar();
+        if(!diagnosticos().empty()) return relatar(modoDiag, idPrincipal);
         auto programaIR = geradorIR.gerar(programa);
+        if(modoDiag || !diagnosticos().empty()) return relatar(modoDiag, idPrincipal);
 
         // libera memoria manual da AST/tokens(sem RAII, entao liberamos explicitamente)
         programa.liberar();
@@ -289,9 +312,17 @@ int main(int argc, char** argv) {
         }
         return 0;
     } catch(const ErroCompilacao& e) {
-        imprimirErro(e);
+        // entra na lista junto dos que a recuperação já registrou, pra nenhum se perder
+        registrarDiagnostico(e);
+        relatar(modoDiag, idPrincipal);
         return 1;
     } catch(const std::exception& e) {
+        if(modoDiag) {
+            registrarDiagnostico(ERRO_SINTAXE, e.what(), idPrincipal, 1, 1, 1);
+            relatar(true, idPrincipal);
+            return 1;
+        }
+        imprimirDiagnosticos(); // os já registrados pela recuperação vêm antes do erro que abortou
         imprimirErroSimples(e.what());
         return 1;
     }

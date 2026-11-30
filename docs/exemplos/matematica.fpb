@@ -1,0 +1,13 @@
+#incluir "~impressao.fpb"
+/*
+* Este teste faz uma operação simples de 2 mais 2,
+* ao criar uma variável chamada de "x", a variável
+* recebe o valor resultado de 2 + 2, que é 4 e com
+* isso, imprime no terminal o resultado usando a função
+* "escreverf", com o identificador "%i", para substituir
+* aquela área com o valor inteiro da variável "x".
+*/
+nulo inicio() {
+    int x = 2 + 2;
+    escreverf("A soma de 2 + 2 é: %i\n", x);
+}

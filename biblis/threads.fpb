@@ -1,3 +1,4 @@
+// ~threads.fpb
 #incluir "sischamada.fpb"
 
 #macro THPILHA 0x200000 #macrofim

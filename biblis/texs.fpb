@@ -34,12 +34,12 @@
         car* a = este.txt;
         car* b = outro.txt;
         longo i = 0;
-        enquanto(i < este.tam) {
+        enq(i < este.tam) {
             buf[i] = a[i];
             i++;
         }
         longo j = 0;
-        enquanto(j < outro.tam) {
+        enq(j < outro.tam) {
             buf[i + j] = b[j];
             j++;
         }
@@ -55,9 +55,10 @@
 }
 
 int caridc(car* txt, car c) {
-    por(int i = 0; txt[i] != c;) {
-        i++;
+    int i = 0;
+    enq(txt[i] != 0) {
         se(txt[i] == c) retorne i;
+        i++;
     }
     retorne -1;
 }
@@ -89,12 +90,12 @@ bool texcomp(car* txt1, car* txt2) {
 }
 
 nulo inttex(int numero, car* buffer) {
-    int valor = numero;
+    longo valor = numero;
 
     bool negativo = falso;
     se(numero < 0) {
         negativo = verdade;
-        valor = 0 - numero;
+        valor = 0 - valor;
     }
     bool ehZero = falso;
     se(valor == 0) {
@@ -111,10 +112,10 @@ nulo inttex(int numero, car* buffer) {
 
     bool continuar = verdade;
     enq(continuar) {
-        int quociente = valor / 10;
-        int resto = valor - (quociente * 10);
+        longo quociente = valor / 10;
+        longo resto = valor - (quociente * 10);
         
-        buffer[indice] = resto + 48;
+        buffer[indice] = (car)(resto + 48);
         indice = indice - 1;
         valor = quociente;
 
@@ -217,4 +218,30 @@ nulo dobrotex(dobro numero, int casas, car* buffer) {
         pos = pos + casas;
     }
     buffer[pos] = 0;
+}
+
+nulo longotex(longo numero, car* buffer) {
+    longo valor = numero;
+    int indice = 22;
+    buffer[indice] = 0;
+    bool continuar = verdade;
+    enq(continuar) {
+        longo quociente = valor / 10;
+        longo resto = valor - quociente * 10;
+        se(resto < 0) resto = 0 - resto;
+        indice--;
+        buffer[indice] = (car)(resto + 48);
+        valor = quociente;
+        se(valor == 0) continuar = falso;
+    }
+    se(numero < 0) {
+        indice--;
+        buffer[indice] = 45;
+    }
+    int inicio = 0;
+    enq(indice <= 22) {
+        buffer[inicio] = buffer[indice];
+        inicio++;
+        indice++;
+    }
 }

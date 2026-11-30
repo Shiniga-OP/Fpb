@@ -62,19 +62,26 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
         }
     }
     if(globaisDeclarados.tam > 0) {
-        FuncaoIR ini = gerarIniciarGlobais(ir.dados);
-        VetorStr chamadasIni;
-        chamadasIni.iniciar();
-        coletarChamadasUsuario(ini.instrucoes, chamadasIni);
-        ir.funcoes.empurrar(ini);
-        
-        for(int i = 0; i < chamadasIni.tam; i++) {
-            int tamChamada;
-            const char* nomeChamada = chamadasIni.obter(i, &tamChamada);
-            std::string nomeChamadaStr(nomeChamada, tamChamada);
-            gerarFuncaoAlcancavel(nomeChamadaStr.c_str(), ir, jaGeradas);
+        try {
+            FuncaoIR ini = gerarIniciarGlobais(ir.dados);
+            VetorStr chamadasIni;
+            chamadasIni.iniciar();
+            coletarChamadasUsuario(ini.instrucoes, chamadasIni);
+            ir.funcoes.empurrar(ini);
+            
+            for(int i = 0; i < chamadasIni.tam; i++) {
+                int tamChamada;
+                const char* nomeChamada = chamadasIni.obter(i, &tamChamada);
+                std::string nomeChamadaStr(nomeChamada, tamChamada);
+                gerarFuncaoAlcancavel(nomeChamadaStr.c_str(), ir, jaGeradas);
+            }
+            chamadasIni.liberar();
+        } catch(const ErroCompilacao& e) {
+            registrarDiagnostico(e);
+        } catch(const std::runtime_error& e) {
+            // a inicialização das globais não tem Comando nem função com posição: o erro sai sem posição(no -diag, na linha 0)
+            registrarErroSemantico(e, -1, 0, 0, 0);
         }
-        chamadasIni.liberar();
     }
     // 4. valida as funções do arquivo principal que não foram alcançadas: gera e descarta,
     //    só pra acusar erro (tipo não declarado, função inexistente...). Roda depois da
@@ -85,8 +92,14 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
         if(jaGeradas.buscar(f.nome) >= 0) continue;
         Vetor<DadoEstaticoIR> descarte;
         descarte.iniciar();
-        FuncaoIR teste = gerarFuncao(f, descarte);
-        teste.liberar();
+        try {
+            FuncaoIR teste = gerarFuncao(f, descarte);
+            teste.liberar();
+        } catch(const ErroCompilacao& e) {
+            registrarDiagnostico(e);
+        } catch(const std::runtime_error& e) {
+            registrarErroSemantico(e, f.arquivo, f.linha, f.coluna, f.tam);
+        }
         for(int k = 0; k < descarte.tam; k++) descarte[k].liberar();
         descarte.liberar();
     }
@@ -109,7 +122,8 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
             if(strcmp(ir.funcoes[i].nome, "_iniciar_globais") == 0) ir.funcoes[i].ehIniciador = true;
         }
     }
-    if(ir.funcoes.tam == 0) {
+    // com diagnóstico, a raiz pode ter sumido só porque falhou: aí o erro dela já basta
+    if(ir.funcoes.tam == 0 && diagnosticos().empty()) {
         throw std::runtime_error("Nenhuma função raiz: o programa precisa de 'inicio' ou de uma função '@exportar'");
     }
     return ir;
@@ -136,6 +150,7 @@ inline void GeradorIR::registrarFuncoes(const Programa& programa, const std::str
 // de toda função de usuario chamada(direta ou indiretamente) a partir
 // dela. "jaGeradas" evita reprocessar a mesma função mais de uma vez
 // (tanto por seguranca contra recursão infinita quanto por eficiência).
+// Ponto de recuperação por função: o erro da função vira diagnóstico na posição dela e as outras seguem.
 inline void GeradorIR::gerarFuncaoAlcancavel(const char* nome, ProgramaIR& ir, VetorStr& jaGeradas) {
     if(jaGeradas.buscar(nome) >= 0) return; // ja gerada
     jaGeradas.empurrar(nome);
@@ -146,7 +161,16 @@ inline void GeradorIR::gerarFuncaoAlcancavel(const char* nome, ProgramaIR& ir, V
         throw std::runtime_error("Função '" + nomeStr + "' não foi declarada (faltou #incluir a biblioteca correta?)");
     }
     if(corpo->ehExterna) return;
-    FuncaoIR funcaoIR = gerarFuncao(*corpo, ir.dados);
+    FuncaoIR funcaoIR;
+    try {
+        funcaoIR = gerarFuncao(*corpo, ir.dados);
+    } catch(const ErroCompilacao& e) {
+        registrarDiagnostico(e);
+        return;
+    } catch(const std::runtime_error& e) {
+        registrarErroSemantico(e, corpo->arquivo, corpo->linha, corpo->coluna, corpo->tam);
+        return;
+    }
     VetorStr chamadasEncontradas;
     chamadasEncontradas.iniciar();
     coletarChamadasUsuario(funcaoIR.instrucoes, chamadasEncontradas);
@@ -161,6 +185,7 @@ inline void GeradorIR::gerarFuncaoAlcancavel(const char* nome, ProgramaIR& ir, V
 }
 
 inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<DadoEstaticoIR>& dados) {
+    size_t errosAntes = diagnosticos().size();
     FuncaoIR funcaoIR;
     funcaoIR.iniciar();
     bytesArraysAtual = 0;
@@ -219,7 +244,8 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     ctx.variaveisLocais.liberar();
     ctx.liberar();
 
-    alocarRegistradores(funcaoIR);
+    // comando com erro foi descartado do IR(ver gerarBlocoComandos): IR incompleto não passa pelo alocador, e o resultado nem vai ser montado
+    if(diagnosticos().size() == errosAntes) alocarRegistradores(funcaoIR);
     return funcaoIR;
 }
 

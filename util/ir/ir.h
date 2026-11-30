@@ -471,12 +471,18 @@ struct DadoEstaticoIR {
 // uma variável global(campo "estatico" de uma #classe): vai pra seção .data com "valorInicial", "largura" bytes
 struct VariavelGlobalIR {
     char* simbolo; // dono: quem criou a variável(strdup)
-    int largura;
+    int largura; // de cada elemento, se ehArray
     long valorInicial;
+    bool ehArray = false; // array global: ocupa quantidade * largura bytes. Sem valores vai pra .bss(zerado); com valores vai pra .data
+    int quantidade = 1; // total de elementos, usado so se ehArray
+    long* valores = nullptr; // dono(malloc): os primeiros totalValores elementos; o resto do array é zero
+    int totalValores = 0;
 
     void liberar() {
         free(simbolo);
         simbolo = nullptr;
+        free(valores);
+        valores = nullptr;
     }
 };
 

@@ -1,4 +1,4 @@
-// biblis/graficos/opengl/gles.fpb
+// ~graficos/opengl/gles.fpb
 #ligar "GLESv2"
 
 #macro GL_COLOR_BUFFER_BIT 0x4000 #macrofim

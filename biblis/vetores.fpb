@@ -19,7 +19,7 @@
     }
 
     @lista
-    nulo empurrar(T v) {
+    nulo add(T v) {
         se(este.tam == este.cap) {
             este.cap = este.cap ? este.cap * 2 : 8;
             este.dados = mrealocar(este.dados, este.cap * bytes(T));

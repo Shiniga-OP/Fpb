@@ -451,6 +451,11 @@ struct Comando {
     AtribuicaoIndexada atribuicaoIndexada;
     AtribuicaoCampo atribuicaoCampo;
     Expressao expressao;
+    // posição do comando no fonte, pro gerador apontar o erro dele. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo próprio compilador)
+    int arquivo = -1;
+    int linha = 0;
+    int coluna = 0;
+    int tam = 0;
 
     void liberar() {
         if(tipo == Tipo::DECLARACAO_VARIAVEL) declaracaoVariavel.liberar();
@@ -531,6 +536,11 @@ struct DeclaracaoFuncao {
     bool ehVariadica = false; // true se o último parâmetro é "longo... nome"
     bool ehExterna = false;
     bool ehExportada = false;
+    // posição do nome da função no fonte, pros erros da função inteira(ex: faltou "retorne"). arquivo -1 = sem posição
+    int arquivo = -1;
+    int linha = 0;
+    int coluna = 0;
+    int tam = 0;
     
     void iniciar() {
         nome = nullptr;
@@ -539,6 +549,10 @@ struct DeclaracaoFuncao {
         tipoRetorno.ehNulo = true;
         ehVariadica = false;
         ehExterna = false;
+        arquivo = -1;
+        linha = 0;
+        coluna = 0;
+        tam = 0;
     }
     void liberar() {
         free(nome);

@@ -110,15 +110,16 @@ inline void ARM64::emitirCarregarSlot(std::ostringstream& saida, const char* reg
         if(destinoStr != origemStr) saida << "mov " << destinoStr << ", " << origemStr << "\n";
         return;
     }
-    int pos = baseSlots + slot * 16;
+    int larguraMem = (larguraBytes == 1 || larguraBytes == 2 || larguraBytes == 4) ? larguraBytes : 8;
+    std::string operando = operandoPilha(saida, baseSlots + slot * 16, larguraMem);
     if(larguraBytes == 1) {
-        saida << (sinalizado ? "ldrsb " : "ldrb ") << destinoW << ", [sp, #" << pos << "]\n";
+        saida << (sinalizado ? "ldrsb " : "ldrb ") << destinoW << ", " << operando << "\n";
     } else if(larguraBytes == 2) {
-        saida << (sinalizado ? "ldrsh " : "ldrh ") << destinoW << ", [sp, #" << pos << "]\n";
+        saida << (sinalizado ? "ldrsh " : "ldrh ") << destinoW << ", " << operando << "\n";
     } else if(larguraBytes == 4) {
-        saida << "ldr " << destinoW << ", [sp, #" << pos << "]\n";
+        saida << "ldr " << destinoW << ", " << operando << "\n";
     } else {
-        saida << "ldr " << registradorDestino << ", [sp, #" << pos << "]\n";
+        saida << "ldr " << registradorDestino << ", " << operando << "\n";
     }
 }
 
@@ -135,14 +136,16 @@ inline void ARM64::emitirGravarSlot(std::ostringstream& saida, const char* regis
         if(destinoStr != origemStr) saida << "mov " << destinoStr << ", " << origemStr << "\n";
         return;
     }
+    int larguraMem = (larguraBytes == 1 || larguraBytes == 2 || larguraBytes == 4) ? larguraBytes : 8;
+    std::string operando = operandoPilha(saida, baseSlots + slot * 16, larguraMem);
     if(larguraBytes == 2) {
-        saida << "strh " << paraRegistrador32(registradorOrigem) << ", [sp, #" << (baseSlots + slot * 16) << "]\n";
+        saida << "strh " << paraRegistrador32(registradorOrigem) << ", " << operando << "\n";
     } else if(larguraBytes == 1) {
-        saida << "strb " << paraRegistrador32(registradorOrigem) << ", [sp, #" << (baseSlots + slot * 16) << "]\n";
+        saida << "strb " << paraRegistrador32(registradorOrigem) << ", " << operando << "\n";
     } else if(larguraBytes == 4) {
-        saida << "str " << paraRegistrador32(registradorOrigem) << ", [sp, #" << (baseSlots + slot * 16) << "]\n";
+        saida << "str " << paraRegistrador32(registradorOrigem) << ", " << operando << "\n";
     } else {
-        saida << "str " << registradorOrigem << ", [sp, #" << (baseSlots + slot * 16) << "]\n";
+        saida << "str " << registradorOrigem << ", " << operando << "\n";
     }
 }
 

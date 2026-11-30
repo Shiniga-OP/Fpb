@@ -1,0 +1,145 @@
+# Operadores
+
+Todos os operadores da linguagem, com precedência e regras de cada um. Os detalhes de tipos e conversões estão em `tipos.md`, e as condições em `comandos.md`.
+
+## Precedência
+
+Do mais fraco ao mais forte, dentro de uma **expressão**:
+
+| Nível | Operadores | Associa |
+|---|---|---|
+| 1 | `=` (atribuição como valor), `? :` | direita |
+| 2 | `\|` | esquerda |
+| 3 | `^` | esquerda |
+| 4 | `&` | esquerda |
+| 5 | `<<` `>>` | esquerda |
+| 6 | `+` `-` | esquerda |
+| 7 | `*` `/` `%` | esquerda |
+| 8 | unários, `@`, `(tipo)`, `.`, `[ ]`, `( )` | |
+
+Dentro de uma **condição** (`se`, `enquanto`, `por` e antes do `?`):
+
+| Nível | Operadores |
+|---|---|
+| 1 | `\|\|` |
+| 2 | `&&` |
+| 3 | `!` |
+| 4 | `==` `!=` `<` `>` `<=` `>=` (entre duas expressões) |
+
+Parênteses mudam a ordem em qualquer lugar.
+
+## Aritméticos e de bit
+
+`+ - * / % & | ^ << >>`, com as regras de tamanho do resultado, divisão e deslocamento descritas em `tipos.md`. Resumo:
+
+- O resultado tem a maior largura entre os operandos, no mínimo 4 bytes. Nos deslocamentos vale só o lado esquerdo.
+- `/` e `%` são com sinal. Dividir por zero encerra o programa com código 1.
+- `>>` é aritmético se o lado esquerdo tem sinal, lógico se não tem.
+- Quando os dois lados são números, a conta é feita na compilação.
+- `flu` e `dobro` só aceitam `+ - * /`.
+
+Como `&`, `|` e `^` são mais fortes que a comparação, `a & 1 == 0` lê-se `(a & 1) == 0`.
+
+## Comparação
+
+`==  !=  <  >  <=  >=`
+
+- São feitas com sinal. Para flutuantes, qualquer comparação com valor não numérico é falsa, exceto `!=`.
+- Também valem como valor: `int ok = a == b;` vale 1 se for verdadeira e 0 se for falsa, com tipo `int`. É o mesmo que `a == b ? 1 : 0`.
+- Se um dos lados é `flu` ou `dobro`, o outro é convertido.
+- Texto literal não pode ser comparado.
+
+## Lógicos
+
+| Operador | Significado |
+|---|---|
+| `&&` | as duas condições verdadeiras |
+| `\|\|` | pelo menos uma verdadeira |
+| `!` | nega a condição |
+
+`&&` e `||` param assim que o resultado está decidido: em `p != nulo && p.valor > 0`, o campo só é lido se `p` não for nulo.
+
+Os dois também valem como valor, com 1 ou 0: `int ok = a > 0 && b > 0;`.
+
+## Unários
+
+| Forma | Vale |
+|---|---|
+| `-x` | `0 - x` |
+| `~x` | `x ^ -1`: todos os bits invertidos |
+| `!x` | 1 se `x` é zero, 0 caso contrário |
+| `(tipo)x` | `x` convertido para `tipo` |
+| `nulo` | 0 |
+
+Um número negativo escrito direto (`-5`) já é um literal, sem conta.
+
+## Incremento e decremento
+
+| Forma | Vale | Equivale a |
+|---|---|---|
+| `++x` | o valor novo | `x = x + 1` |
+| `--x` | o valor novo | `x = x - 1` |
+| `x++` | o valor antigo | `(x = x + 1) - 1` |
+| `x--` | o valor antigo | `(x = x - 1) + 1` |
+
+O destino pode ser uma variável, um campo ou uma posição de array. Se o destino tem chamada de função dentro (`v[f()]++`), é erro, porque seria avaliado duas vezes.
+
+## Atribuição
+
+`=` é um operador: `a = b = c = 0` associa à direita e vale o valor gravado.
+
+Os compostos `+=  -=  *=  /=  %=  &=  |=  ^=  <<=  >>=` e `++`/`--` como **comando** equivalem a `x = x OP e`. Só `=`, `++` e `--` funcionam como valor dentro de uma expressão: `y = (x += 1)` não é aceito.
+
+Atribuição de espaço por valor só vale como comando (veja `espacos.md`).
+
+## Ternário
+
+`condicao ? valor1 : valor2` associa à direita. O resultado tem a maior largura dos dois valores (flutuante se algum for), no mínimo 4 bytes. Só o lado escolhido é calculado.
+
+Dentro de uma comparação, o ternário precisa de parênteses: `(a ? b : c) == 1`.
+
+## Endereço
+
+| Forma | Vale |
+|---|---|
+| `@nome` | o endereço da variável escalar `nome`. Se `nome` é ponteiro ou objeto, vale o conteúdo dele |
+| `@nome.campo` | o endereço do campo dentro do objeto |
+| `@funcao` | o endereço da função |
+| `@(expr)` | o valor de `expr` tratado como endereço de 8 bytes |
+
+- Uma variável cujo endereço é tomado fica sempre na memória, nunca em registrador.
+- `final` não tem endereço: `@MAXIMO` é erro.
+- `nome[i]` sobre `@x` anda de largura em largura do próprio `x`.
+
+## Acesso
+
+| Forma | Significado |
+|---|---|
+| `p[i]` | o elemento `i` do ponteiro ou array |
+| `p[i].campo` | campo do espaço na posição `i` de um vetor de espaços |
+| `a.b` | campo `b` do objeto `a` (encadeia: `a.b.c`) |
+| `Classe.campo` | campo `estatico` da classe |
+| `a.metodo(args)` | chamada de método (veja `classes.md`) |
+
+`p[i]` anda de `i` em `i` elementos: o endereço é `p + i * tamanho do elemento`.
+
+## Conversão
+
+`(tipo)expressao`: veja as regras de truncamento, extensão e ponteiros em `tipos.md`.
+
+## `bytes`
+
+`bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, já na compilação, como um literal.
+
+## Operadores de classe
+
+Quando o lado esquerdo é um objeto de uma `#classe`, os operadores aritméticos e de bit chamam métodos da classe (`+` chama `somar`, `-` chama `subtrair`...). A tabela completa está em `tipos.md`, e as regras em `classes.md`.
+
+## Armadilhas
+
+- Somar a um ponteiro soma **bytes**, sem escalar pelo tamanho do elemento. Para andar por elementos, use `p[i]`. O resultado da soma não carrega o tipo de ponteiro: para indexar, guarde-o antes numa variável do tipo certo, como em `int* q = (int*)(p + 8);` e depois use `q[0]`.
+- Como valor, `a == b` e `a && b` valem 1 ou 0. Dentro de outra comparação precisam de parênteses: `(a == b) == 1`. Sem eles, `a == b == 1` é erro.
+- Operador composto em destino com chamada de função dentro é erro: use uma variável auxiliar.
+- `!x` fora de condição vale 1 ou 0. Dentro de condição, inverte o operador (`==` vira `!=`, `<` vira `>=`) e troca `&&` por `||`.
+- Um deslocamento maior ou igual à largura do tipo não é calculado na compilação e segue para a execução.
+- Em `se(x = 5)`, a condição não é uma atribuição: use `==` para comparar.

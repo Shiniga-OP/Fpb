@@ -1,0 +1,214 @@
+# Tipos
+
+Os tipos da linguagem e as regras de conversão entre eles.
+
+## Tipos de valor
+
+| Tipo | Tamanho | Sinal | Descrição |
+|---|---|---|---|
+| `int` | 4 bytes | com sinal | inteiro de 32 bits |
+| `longo` | 8 bytes | com sinal | inteiro de 64 bits |
+| `curto` | 2 bytes | com sinal | inteiro de 16 bits |
+| `byte` | 1 byte | com sinal | inteiro de 8 bits |
+| `car` | 1 byte | sem sinal | caractere / byte sem sinal |
+| `bool` | 1 byte | sem sinal | `verdade` (1) ou `falso` (0) |
+| `flu` | 4 bytes | | ponto flutuante de 32 bits |
+| `dobro` | 8 bytes | | ponto flutuante de 64 bits |
+
+O sinal importa só para tipos de 1 e 2 bytes: ao carregar o valor, `car` e `bool` são estendidos com zeros, e `byte` e `curto` são estendidos com o sinal.
+
+```
+int idade = 30;
+car letra = 'A';
+bool pronto = verdade;
+dobro pi = 3.14;
+flu metade = 0.5f;
+```
+
+## Ponteiros
+
+Todo ponteiro ocupa 8 bytes (um endereço). Escreva `*` depois do tipo:
+
+| Tipo | Aponta para |
+|---|---|
+| `int*`, `longo*`, `curto*`, `byte*`, `car*`, `bool*`, `flu*`, `dobro*` | elementos do tipo indicado |
+| `nulo*` | endereço genérico, sem tipo de elemento |
+| `Nome*` | um espaço (ou classe) chamado `Nome` |
+
+Indexar um ponteiro com `p[i]` anda de `i` em `i` elementos, o endereço é `p + i * tamanho do elemento`. Por isso `nulo*` não pode ser indexado sem uma conversão antes.
+
+```
+car* texto = "ola";
+car primeira = texto[0];
+```
+
+`nulo` sozinho não é tipo de valor: serve apenas como tipo de retorno (função sem retorno) ou em `nulo*`. Em uma expressão, `nulo` vale 0.
+
+## Espaços por valor
+
+`Nome x;` declara um espaço (`#espaco` ou `#classe`) por valor: o corpo mora na pilha da função e `x` guarda o endereço base. `Nome* x;` é só um ponteiro. Veja a página de espaços para detalhes.
+
+## Literais
+
+| Forma | Exemplo | Tipo |
+|---|---|---|
+| inteiro decimal | `42`, `-7` | `int` (ou 8 bytes se não cabe em 32 bits com sinal) |
+| inteiro hexadecimal | `0x1F00` | igual ao decimal equivalente |
+| inteiro com `L` | `5L`, `0xFFL` | `longo` (8 bytes), mesmo que caiba em 32 bits |
+| caractere | `'A'`, `'\n'`, `'\0'` | número com o valor do byte (`int`) |
+| decimal | `3.14` | `dobro` |
+| decimal com `f` | `3.14f`, `1f` | `flu` |
+| booleano | `verdade`, `falso` | número 1 e 0 |
+| texto | `"ola\n"` | `car*` (aponta para dado estático) |
+
+Escapes aceitos em texto: `\n`, `\t`, `\"` e `\\`. Em caractere: `\n`, `\t`, `\0`, `\'`, `\"` e `\\`.
+
+O sufixo `L` força um literal inteiro a ter 8 bytes. Sem ele, o literal é `int`, a não ser que não caiba em 32 bits com sinal.
+
+```
+longo a = 1L << 40;          // o deslocamento usa a largura de 1L: 8 bytes
+longo b = 2147483647L + 1;   // 2147483648, sem estourar
+longo c = 0xFFL;             // 255
+```
+
+- Só vale o `L` maiúsculo, depois de um inteiro decimal ou hexadecimal.
+- Em decimais (`1.5L`, `1fL`) é erro: "o sufixo 'L' só vale para números inteiros".
+- Com sinal, o `L` vai no número: `-5L`.
+
+Textos adjacentes são unidos pelo compilador: `"a" "b"` vira `"ab"`. A soma de dois textos literais (`"a" + "b"`) também é resolvida em tempo de compilação.
+
+## Tamanho de um tipo
+
+`bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, calculado em tempo de compilação, e são tratados como um literal inteiro.
+
+```
+int n = bytes(longo); // 8
+int m = bytes(Texto); // tamanho do espaço Texto
+```
+
+## Arrays
+
+`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu` e `dobro`.
+
+```
+int[3] notas = { 7, 8, 9 };
+car[16] buffer;
+```
+
+Se a lista de inicialização tem menos valores que o tamanho, os que faltam ficam zerados. Mais valores que o tamanho é erro. Sem lista, o conteúdo não é inicializado.
+
+Um array também pode ser global, com `estatico`. Ele mora na memória estática do programa, não na pilha:
+
+```
+estatico int[5] primos = { 2, 3, 5, 7, 11 };
+estatico int[4] zerados;
+```
+
+- A lista de um array global só aceita números constantes. Os elementos que faltam, e todos os de um array sem lista, ficam zerados.
+- O tamanho precisa ser maior que zero.
+- Dentro das funções o nome é usado como qualquer array: `primos[2]`, `primos[2] = 50`, `primos[1]++`.
+
+## Constantes
+
+`final tipo nome = valor;` declara uma constante. O valor precisa ser conhecido em tempo de compilação, e a variável não ocupa memória: cada uso vira o próprio número. Não vale para arrays nem para espaços, e a constante não tem endereço (`@nome` é erro).
+
+```
+final int MAXIMO = 100;
+```
+
+## Conversão de tipo
+
+`(tipo)expressao` converte explicitamente.
+
+```
+car c = (car)65;
+int x = (int)3.9; // 3
+dobro d = (dobro)x;
+```
+
+Regras:
+
+- **Inteiro para inteiro menor** trunca. Em constantes, o truncamento acontece em tempo de compilação: `(byte)200` vale -56.
+- **Inteiro para inteiro maior** estende pelo sinal do tipo de origem.
+- **Flutuante para inteiro** trunca em direção a zero.
+- **`(bool)x`** vale 1 se `x != 0` e 0 caso contrário.
+- **Conversão de ponteiro** muda o tamanho do passo na indexação: com `(int*)base`, `p[i]` anda de 4 em 4 bytes, mesmo que `base` fosse `car*`.
+- **`(Nome*)x`** converte para ponteiro de espaço. Em tempo de execução é só um endereço.
+- Um texto literal não pode ser convertido para outro tipo.
+
+Na atribuição e na passagem de argumentos, a conversão entre inteiro e flutuante é feita automaticamente pelo tipo do destino.
+
+```
+dobro d = 5; // 5.0
+int i = 2.7; // 2
+```
+
+## Aritmética
+
+Operadores, do mais fraco ao mais forte:
+
+| Nível | Operadores |
+|---|---|
+| 1 | `\|` |
+| 2 | `^` |
+| 3 | `&` |
+| 4 | `<<` `>>` |
+| 5 | `+` `-` |
+| 6 | `*` `/` `%` |
+
+Todos associam à esquerda. Operadores unários: `-x`, `~x`, `!x`, `++x`, `--x`, `x++`, `x--`.
+
+**Tamanho do resultado:** é a maior largura entre os dois operandos, com mínimo de 4 bytes. Ou seja, `car + car` vira `int`, e `int + longo` vira `longo`. Nos deslocamentos vale só a largura do operando da esquerda.
+
+**Divisão e módulo** são com sinal. Dividir por zero encerra o programa com código de saída 1.
+
+**`>>`** faz deslocamento aritmético se o operando da esquerda tem sinal (`int`, `byte`, `curto`) e lógico se não tem (`car`, `bool`). Uma quantidade de deslocamento fora da largura do tipo não é calculada em tempo de compilação, e segue para a execução.
+
+**Constantes** são calculadas em tempo de compilação quando os dois lados são números.
+
+## Comparação como valor
+
+Uma comparação, `&&` ou `||` pode ser usada onde se espera um valor: vale 1 se for verdadeira e 0 se for falsa, com tipo `int`.
+
+```
+int igual = a == b;
+conferir("topo nulo", topo == 0, 1);
+retorne x > 0 && y > 0;
+```
+
+Por dentro é `condicao ? 1 : 0`, então `&&` e `||` avaliam em curto-circuito.
+
+## Flutuantes
+
+`flu` e `dobro` aceitam apenas `+`, `-`, `*` e `/`. Qualquer outro operador é erro.
+
+Se um lado é flutuante e o outro não, o inteiro é convertido. Se um é `dobro`, o resultado é `dobro`; caso contrário, `flu`. Comparações com um valor não numérico são sempre falsas, exceto `!=`.
+
+Argumentos extras de uma função variádica que sejam `flu` viram `dobro`.
+
+## Operadores sobre classes
+
+Se o operando da esquerda é um objeto de uma `#classe` (ou `Nome*`), `a + b` chama o método `somar` da classe, ou seja, `Nome_somar(a, b)`. Os demais operadores seguem o mesmo padrão (detalhes em `classes.md`):
+
+| Operador | Método |
+|---|---|
+| `+` | `somar` |
+| `-` | `subtrair` |
+| `*` | `multiplicar` |
+| `/` | `dividir` |
+| `%` | `modulo` |
+| `&` | `e_bit` |
+| `\|` | `ou_bit` |
+| `^` | `xou` |
+| `<<` | `desl_esq` |
+| `>>` | `desl_dir` |
+
+O método precisa ter exatamente um parâmetro além de `este` e não pode ser `nulo`.
+
+## Armadilhas
+
+- Uma variável de espaço por valor não pode receber um espaço de outro tipo.
+- Passar um ponteiro de espaço onde se espera outro espaço (que não seja base dele) é erro.
+- `p[i]` com `p` do tipo `nulo*` lê 1 byte por elemento: converta antes para o tipo certo.
+- `1 << 40` não dá o valor esperado, porque o deslocamento usa a largura do lado esquerdo (4 bytes). Escreva `1L << 40`.
+- Uma conta entre dois literais `int` é feita em 4 bytes, mesmo que o destino seja `longo`: `longo x = 2147483647 + 1;` estoura. Use `2147483647L + 1`.

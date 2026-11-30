@@ -2,6 +2,8 @@
 #pragma once
 #include "geradorir.h"
 
+inline void coletarChamadasUsuario(const Vetor<ComandoIR>& bloco, VetorStr& saida); // definida em gerador_funcoes.h
+
 // gera IR pra "retorne;" ou "retorne expr;", validando que a presença(ou
 // ausência) de valor bate com o tipo de retorno declarado da função.
 // "saida" e a lista de instruções da funcao(ou do bloco atual): recebe
@@ -208,6 +210,10 @@ inline bool GeradorIR::gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valo
     CampoEstatico global;
     std::string simbolo;
     if(!buscarGlobalEscalar(nome, global, simbolo)) return false;
+    if(global.tipo == TipoVariavel::ESPACO_PONTEIRO && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, idEspacoDaGlobal(nome))) {
+        std::string nomeStr = nome;
+        throw std::runtime_error("Variável global '" + nomeStr + "' recebe um ponteiro de outro espaço");
+    }
     ArgumentoIR endereco = enderecoDeGlobal(simbolo, global, saida, ctx);
     valor = valorRepresentante(valor, global.tipo, saida, ctx);
     valor = converterParaTipo(valor, tipoEhFlutuante(global.tipo), larguraDoTipo(global.tipo), saida, ctx);
@@ -367,6 +373,7 @@ inline void GeradorIR::gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada
 // "saida" recebe os comandos auxiliares da condição(ex: chamada de
 // função usada como operando) ANTES do proprio ComandoIR::SE, e por
 // fim o ComandoIR::SE em si.
+// Os escopos abertos aqui são fechados mesmo se algo lançar no meio: senão as variáveis do bloco vazariam pro comando seguinte.
 inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::SE;
@@ -375,8 +382,14 @@ inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, Vetor<ComandoI
     
     int marcaEntao = ctx.variaveisLocais.abrirEscopo();
     int marcaLibEntao = ctx.liberarSlot.tam;
-    gerarBlocoComandos(*comandoSe.entao, *comandoIR.instrucaoSe.entao, ctx);
-    emitirLiberacoesDeEscopo(marcaLibEntao, true, *comandoIR.instrucaoSe.entao, ctx);
+    try {
+        gerarBlocoComandos(*comandoSe.entao, *comandoIR.instrucaoSe.entao, ctx);
+        emitirLiberacoesDeEscopo(marcaLibEntao, true, *comandoIR.instrucaoSe.entao, ctx);
+    } catch(...) {
+        ctx.variaveisLocais.fecharEscopo(marcaEntao);
+        ctx.liberarSlot.tam = marcaLibEntao;
+        throw;
+    }
     ctx.variaveisLocais.fecharEscopo(marcaEntao);
 
     if(comandoSe.temSenao) {
@@ -385,8 +398,14 @@ inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, Vetor<ComandoI
         comandoIR.instrucaoSe.senaoCorpo->iniciar();
         int marcaSenao = ctx.variaveisLocais.abrirEscopo();
         int marcaLibSenao = ctx.liberarSlot.tam;
-        gerarBlocoComandos(*comandoSe.senaoCorpo, *comandoIR.instrucaoSe.senaoCorpo, ctx);
-        emitirLiberacoesDeEscopo(marcaLibSenao, true, *comandoIR.instrucaoSe.senaoCorpo, ctx);
+        try {
+            gerarBlocoComandos(*comandoSe.senaoCorpo, *comandoIR.instrucaoSe.senaoCorpo, ctx);
+            emitirLiberacoesDeEscopo(marcaLibSenao, true, *comandoIR.instrucaoSe.senaoCorpo, ctx);
+        } catch(...) {
+            ctx.variaveisLocais.fecharEscopo(marcaSenao);
+            ctx.liberarSlot.tam = marcaLibSenao;
+            throw;
+        }
         ctx.variaveisLocais.fecharEscopo(marcaSenao);
     }
     saida.empurrar(comandoIR);
@@ -403,8 +422,14 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
     
     int marca = ctx.variaveisLocais.abrirEscopo();
     int marcaLib = ctx.liberarSlot.tam;
-    gerarBlocoComandos(*comandoEnquanto.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
-    emitirLiberacoesDeEscopo(marcaLib, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
+    try {
+        gerarBlocoComandos(*comandoEnquanto.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        emitirLiberacoesDeEscopo(marcaLib, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
+    } catch(...) {
+        ctx.variaveisLocais.fecharEscopo(marca);
+        ctx.liberarSlot.tam = marcaLib;
+        throw;
+    }
     ctx.variaveisLocais.fecharEscopo(marca);
     saida.empurrar(comandoIR);
 }
@@ -413,67 +438,117 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
 // corpo de um "enquanto"), empurrando na lista de saida já alocada pelo
 // chamador. "ctx.funcao" e a declaracao da funcao que contem este bloco,
 // usada so pra validar "retorne" aninhado(tipo bate com a assinatura).
+// Ponto de recuperação por comando: o erro de um comando vira diagnóstico na posição dele e a geração segue pro próximo.
 inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     for(int i = 0; i < corpo.tam; i++) {
         const Comando& comando = corpo[i];
         int marcaTemp = ctx.tempSlot.tam;
+        int marcaSaida = saida.tam;
+        // slot do nome antes da declaração: depois de um erro, diz se a própria declaração chegou a definir o nome
+        int slotAntes = -1;
         if(comando.tipo == Comando::Tipo::DECLARACAO_VARIAVEL) {
-            gerarDeclaracaoVariavel(comando.declaracaoVariavel, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::REATRIBUICAO) {
-            gerarReatribuicao(comando.reatribuicao, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::CHAMADA_SISTEMA_CRUA) {
-            gerarChamadaSistemaCrua(comando.chamadaSistemaCrua, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::SE) {
-            gerarComandoSe(comando.comandoSe, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::ENQUANTO) {
-            gerarComandoEnquanto(comando.comandoEnquanto, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::POR) {
-            gerarComandoPor(comando.comandoPor, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::RETORNE) {
-            gerarRetorne(comando.comandoRetorne, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_INDEXADA) {
-            gerarAtribuicaoIndexada(comando.atribuicaoIndexada, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_CAMPO) {
-            gerarAtribuicaoCampo(comando.atribuicaoCampo, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::APAGAR) {
-            gerarApagar(comando.comandoApagar, saida, ctx);
-        } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
-            resolverExpressao(comando.expressao, saida, ctx);
-        } else {
-            // "p.metodo(args);" com "p" campo de "este": reescreve como "este.p.metodo(args);"
-            const ChamadaFuncao& original = comando.chamadaFuncao;
-            const char* ponto = strchr(original.nome, '.');
-            ArgumentoIR este;
-            bool reescrever = false;
-            std::string base;
-            if(ponto && ponto != original.nome) {
-                base = std::string(original.nome, ponto - original.nome);
-                ArgumentoIR local;
-                reescrever = !ctx.variaveisLocais.buscar(base.c_str(), &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str());
-            }
-            if(reescrever) {
-                Expressao identificadorEste;
-                identificadorEste.tipo = Expressao::Tipo::IDENTIFICADOR;
-                identificadorEste.valor = strdup("este");
-                Expressao receptor;
-                receptor.tipo = Expressao::Tipo::ACESSO_CAMPO;
-                receptor.valor = strdup(base.c_str());
-                receptor.esquerda = new Expressao(identificadorEste);
-                receptor.direita = nullptr;
-                ChamadaFuncao reescrita;
-                reescrita.iniciar();
-                reescrita.nome = strdup(ponto);
-                reescrita.argumentos.empurrar(receptor);
-                for(int a = 0; a < original.argumentos.tam; a++) reescrita.argumentos.empurrar(original.argumentos[a]);
-                gerarChamadaFuncao(reescrita, saida, ctx);
-                free(reescrita.nome);
-                receptor.liberar();
-                reescrita.argumentos.liberar();
-            } else {
-                gerarChamadaFuncao(comando.chamadaFuncao, saida, ctx);
-            }
+            ArgumentoIR anterior;
+            if(!ctx.variaveisLocais.buscar(comando.declaracaoVariavel.nome, &anterior, &slotAntes)) slotAntes = -1;
         }
-        emitirLiberacaoTemporarios(marcaTemp, true, saida, ctx);
+        // descarta o IR parcial e os temporários do comando que falhou. Declaração que falhou ainda deixa o nome no
+        // escopo, com o tipo declarado: senão todo uso seguinte daria "não foi declarada" em cascata.
+        auto recuperar = [&]() {
+            saida.tam = marcaSaida;
+            ctx.tempSlot.tam = marcaTemp;
+            if(comando.tipo != Comando::Tipo::DECLARACAO_VARIAVEL) return;
+            const DeclaracaoVariavel& decl = comando.declaracaoVariavel;
+            ArgumentoIR existente;
+            int slotDepois = -1;
+            if(ctx.variaveisLocais.buscar(decl.nome, &existente, &slotDepois) && slotDepois != slotAntes) return; // a declaração já tinha definido o nome antes de falhar
+            int slot = ctx.variaveisLocais.proximoSlot++;
+            ArgumentoIR substituto = argumentoSlot(slot, decl.tipo);
+            if(decl.nomeEspaco) substituto.idEspaco = espacos.buscar(decl.nomeEspaco);
+            if(decl.tipo == TipoVariavel::ESPACO) substituto.espacoPorValor = true;
+            ctx.variaveisLocais.definirComSlot(decl.nome, substituto, slot);
+        };
+        try {
+            if(comando.tipo == Comando::Tipo::DECLARACAO_VARIAVEL) {
+                gerarDeclaracaoVariavel(comando.declaracaoVariavel, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::REATRIBUICAO) {
+                gerarReatribuicao(comando.reatribuicao, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::CHAMADA_SISTEMA_CRUA) {
+                gerarChamadaSistemaCrua(comando.chamadaSistemaCrua, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::SE) {
+                gerarComandoSe(comando.comandoSe, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::ENQUANTO) {
+                gerarComandoEnquanto(comando.comandoEnquanto, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::POR) {
+                gerarComandoPor(comando.comandoPor, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::RETORNE) {
+                gerarRetorne(comando.comandoRetorne, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_INDEXADA) {
+                gerarAtribuicaoIndexada(comando.atribuicaoIndexada, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_CAMPO) {
+                gerarAtribuicaoCampo(comando.atribuicaoCampo, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::APAGAR) {
+                gerarApagar(comando.comandoApagar, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
+                resolverExpressao(comando.expressao, saida, ctx);
+            } else {
+                // "p.metodo(args);" com "p" campo de "este": reescreve como "este.p.metodo(args);"
+                const ChamadaFuncao& original = comando.chamadaFuncao;
+                const char* ponto = strchr(original.nome, '.');
+                ArgumentoIR este;
+                bool reescrever = false;
+                std::string base;
+                if(ponto && ponto != original.nome) {
+                    base = std::string(original.nome, ponto - original.nome);
+                    ArgumentoIR local;
+                    reescrever = !ctx.variaveisLocais.buscar(base.c_str(), &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str());
+                }
+                if(reescrever) {
+                    Expressao identificadorEste;
+                    identificadorEste.tipo = Expressao::Tipo::IDENTIFICADOR;
+                    identificadorEste.valor = strdup("este");
+                    Expressao receptor;
+                    receptor.tipo = Expressao::Tipo::ACESSO_CAMPO;
+                    receptor.valor = strdup(base.c_str());
+                    receptor.esquerda = new Expressao(identificadorEste);
+                    receptor.direita = nullptr;
+                    ChamadaFuncao reescrita;
+                    reescrita.iniciar();
+                    reescrita.nome = strdup(ponto);
+                    reescrita.argumentos.empurrar(receptor);
+                    for(int a = 0; a < original.argumentos.tam; a++) reescrita.argumentos.empurrar(original.argumentos[a]);
+                    gerarChamadaFuncao(reescrita, saida, ctx);
+                    free(reescrita.nome);
+                    receptor.liberar();
+                    reescrita.argumentos.liberar();
+                } else {
+                    gerarChamadaFuncao(comando.chamadaFuncao, saida, ctx);
+                }
+            }
+            // chamada a função que não existe só seria notada em gerarFuncaoAlcancavel, já sem a posição do comando: confere aqui
+            Vetor<ComandoIR> novos;
+            novos.iniciar();
+            for(int k = marcaSaida; k < saida.tam; k++) novos.empurrar(saida[k]);
+            VetorStr chamadas;
+            chamadas.iniciar();
+            coletarChamadasUsuario(novos, chamadas);
+            novos.liberar(); // só o array: os comandos continuam sendo de "saida"
+            std::string faltando;
+            for(int k = 0; k < chamadas.tam && faltando.empty(); k++) {
+                int tamNome;
+                const char* texto = chamadas.obter(k, &tamNome);
+                std::string nomeChamada(texto, tamNome);
+                const DeclaracaoFuncao* declarada;
+                if(!corposFuncoesUsuario.buscar(nomeChamada.c_str(), &declarada)) faltando = nomeChamada;
+            }
+            chamadas.liberar();
+            if(!faltando.empty()) throw std::runtime_error("Função '" + faltando + "' não foi declarada (faltou #incluir a biblioteca correta?)");
+            emitirLiberacaoTemporarios(marcaTemp, true, saida, ctx);
+        } catch(const ErroCompilacao& e) {
+            registrarDiagnostico(e);
+            recuperar();
+        } catch(const std::runtime_error& e) {
+            registrarErroSemantico(e, comando.arquivo, comando.linha, comando.coluna, comando.tam);
+            recuperar();
+        }
     }
 }
 
@@ -485,17 +560,24 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
 inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     int marca = ctx.variaveisLocais.abrirEscopo(); // a variável do inicio só existe dentro do "por"
     int marcaPor = ctx.liberarSlot.tam;
-    gerarBlocoComandos(*comandoPor.inicio, saida, ctx);
-    int marcaCorpo = ctx.liberarSlot.tam;
-
     ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::ENQUANTO;
-    comandoIR.instrucaoEnquanto.iniciar();
-    resolverCondicao(comandoPor.condicao, *comandoIR.instrucaoEnquanto.comandosCondicao, ctx, comandoIR.instrucaoEnquanto.esquerda, comandoIR.instrucaoEnquanto.operador, comandoIR.instrucaoEnquanto.direita);
+    try {
+        gerarBlocoComandos(*comandoPor.inicio, saida, ctx);
+        int marcaCorpo = ctx.liberarSlot.tam;
 
-    gerarBlocoComandos(*comandoPor.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
-    emitirLiberacoesDeEscopo(marcaCorpo, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
-    gerarBlocoComandos(*comandoPor.passo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        comandoIR.tipo = ComandoIR::Tipo::ENQUANTO;
+        comandoIR.instrucaoEnquanto.iniciar();
+        resolverCondicao(comandoPor.condicao, *comandoIR.instrucaoEnquanto.comandosCondicao, ctx, comandoIR.instrucaoEnquanto.esquerda, comandoIR.instrucaoEnquanto.operador, comandoIR.instrucaoEnquanto.direita);
+
+        gerarBlocoComandos(*comandoPor.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        emitirLiberacoesDeEscopo(marcaCorpo, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        gerarBlocoComandos(*comandoPor.passo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+    } catch(...) {
+        // erro na condição(o resto já se recupera por comando): fecha o escopo do "por" antes de repassar, senão a variável do inicio vazaria pro bloco de fora
+        ctx.variaveisLocais.fecharEscopo(marca);
+        ctx.liberarSlot.tam = marcaPor;
+        throw;
+    }
     ctx.variaveisLocais.fecharEscopo(marca);
     saida.empurrar(comandoIR);
     emitirLiberacoesDeEscopo(marcaPor, true, saida, ctx);

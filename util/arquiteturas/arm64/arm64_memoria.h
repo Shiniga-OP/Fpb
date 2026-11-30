@@ -68,12 +68,12 @@ inline void ARM64::emitirEscritaIndexada(std::ostringstream& saida, const Instru
 // emite "slot = endereco de um array local": os arrays ficam no frame,
 // depois da area de x29/x30(baseArrays), e o slot guarda o ponteiro pra eles.
 inline void ARM64::emitirEnderecoFrame(std::ostringstream& saida, const InstrucaoEnderecoFrame& instrucao) {
-    saida << "add x9, sp, #" << (baseArrays + instrucao.posArray) << "\n";
+    emitirAddSubImediato(saida, "add", "x9", "sp", baseArrays + instrucao.posArray);
     emitirGravarSlot(saida, "x9", instrucao.slotDestino, 8);
 }
 // emite "slot destino = endereco do slot de origem": o slot de origem mora na pilha(o alocador de registradores nunca dá registrador
 // físico a um slot com ENDERECO_SLOT), em [sp, baseSlots + slot*16].
 inline void ARM64::emitirEnderecoSlot(std::ostringstream& saida, const InstrucaoEnderecoSlot& instrucao) {
-    saida << "add x9, sp, #" << (baseSlots + instrucao.slotOrigem * 16) << "\n";
+    emitirAddSubImediato(saida, "add", "x9", "sp", baseSlots + instrucao.slotOrigem * 16);
     emitirGravarSlot(saida, "x9", instrucao.slotDestino, 8);
 }

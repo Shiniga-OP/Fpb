@@ -1,0 +1,18 @@
+#incluir "~impressao.fpb"
+/*
+* Este teste cria uma variável "x" que pode ter dois
+* valores, "verdade" e "falso", e uma condição:
+*   se a variável "x" tiver o valor "verdade" então:
+*       imprima a mensagem entre aspas.
+*   senão, ou seja, se a variável "x" não for verdade, então:
+*       imprima a segunda mensagem entre aspas.
+*/
+nulo inicio() {
+    bool x = verdade; // mude para "falso" caso queira testar
+    
+    se(x) {
+        escreverl("A variável X é verdadeira");
+    } senao {
+        escreverl("A variável X não é verdadeira");
+    }
+}

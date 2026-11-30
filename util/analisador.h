@@ -26,6 +26,8 @@ public:
     Inclusao analisarInclusao(TipoToken diretiva = TipoToken::INCLUIR);
     bool ehTokenTipoValor(TipoToken tipo);
     TipoVariavel analisarTipoValor(const char* mensagemErro);
+    void sincronizar(size_t inicio, bool topo);
+    void analisarComandoSeguro(Vetor<Comando>& corpo);
 
     // === analise_funcoes.h ===
     DeclaracaoFuncao analisarFuncao();
@@ -38,30 +40,44 @@ public:
     void analisarClasse(Programa& programa);
     bool ehInicioDeclaracaoEspaco();
 
-    // === analisador_comandos.h ===
+    // === analise_comandos.h ===
     Comando analisarComando();
+    Comando analisarComandoCadeia();
+    bool ehIndexacaoSeguidaDePonto();
+    void analisarBloco(Vetor<Comando>& corpo);
+
+    // === analise_atribuicoes.h ===
+    Expressao montarOperacaoComposta(TipoToken op, const Expressao& lido);
+    Expressao montarIncremento(const Expressao& destino, OperadorAritmetico op);
+    Expressao analisarPosfixo(Expressao base);
     AtribuicaoIndexada analisarAtribuicaoIndexada();
     AtribuicaoCampo analisarAtribuicaoCampo();
     Reatribuicao analisarReatribuicao();
+    bool ehTokenReatribuicao(TipoToken tipo);
+
+    // === analise_declaracoes.h ===
+    DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
+
+    // === analise_controle.h ===
     ComandoRetorne analisarRetorne();
     ComandoSe analisarSe();
     ComandoEnquanto analisarEnquanto();
-    void analisarBloco(Vetor<Comando>& corpo);
-    bool ehTokenReatribuicao(TipoToken tipo);
     void analisarPartePor(Vetor<Comando>& destino, bool ehInicio);
     ComandoPor analisarPor();
-    DeclaracaoVariavel analisarDeclaracaoVariavel();
+    ComandoApagar analisarApagar();
+
+    // === analise_chamadas.h ===
     ChamadaSistemaCrua analisarNucleoChamadaSistema();
     ChamadaSistemaCrua analisarChamadaSistemaCrua();
     ChamadaSistemaCrua analisarChamadaSistemaComDestino();
     ChamadaFuncao analisarChamadaFuncao();
     bool ehChamadaMetodo();
-    bool ehIndexacaoSeguidaDePonto();
     ChamadaFuncao analisarChamadaMetodo();
-    ComandoApagar analisarApagar();
-    Expressao montarOperacaoComposta(TipoToken op, const Expressao& lido);
+    void analisarArgumentos(Vetor<Expressao>& destino);
+    Expressao analisarChamadaFuncaoComoExpressao();
+    Expressao analisarChamadaMetodoComoExpressao();
 
-    // === analisador_condicoes.h ===
+    // === analise_condicoes.h ===
     OperadorComparacao analisarOperadorComparacao(const char* nomeConstrucao);
     bool ehTokenComparacao(TipoToken tipo);
     bool ehCondicaoAgrupada();
@@ -70,31 +86,42 @@ public:
     Condicao analisarCondicaoE(const char* nomeConstrucao);
     Condicao analisarCondicaoBase(const char* nomeConstrucao);
 
-    // === analisador_expressoes.h ===
+    // === analise_expressoes.h ===
     bool operadorDoNivel(int nivel, OperadorAritmetico& op);
     Expressao analisarBinaria(int nivel);
     Expressao analisarExpressaoAditiva();
+    Expressao analisarExpressaoSemTernario();
     Expressao analisarConversao();
     Expressao analisarExpressaoParentesizada();
     Expressao analisarBytes();
     Expressao analisarExpressaoPrimaria();
+
+    // === analise_primarias.h ===
+    Expressao analisarPrimariaSemPosfixo();
+    Expressao analisarRegistradorSistema();
+    Expressao analisarLista();
+    Expressao analisarNovo();
+    Expressao analisarEndereco();
+    Expressao analisarIncrementoPrefixo();
+    Expressao analisarComplemento();
+    Expressao analisarNumeroNegativo();
+    Expressao analisarMenosUnario();
+    Expressao analisarNegacao();
+    Expressao continuarCadeia(Expressao base);
     Expressao analisarIndexacao();
     Expressao montarAcessoCampo(const char* nome, const char* campo);
-    Expressao analisarChamadaFuncaoComoExpressao();
-    Expressao analisarChamadaMetodoComoExpressao();
-    Expressao analisarExpressaoSemTernario();
-    void analisarArgumentos(Vetor<Expressao>& destino);
-    Expressao analisarPosfixo(Expressao base);
-    Expressao montarIncremento(const Expressao& destino, OperadorAritmetico op);
-    Expressao analisarPrimariaSemPosfixo();
-    Expressao continuarCadeia(Expressao base);
-    Comando analisarComandoCadeia();
 };
 
 // definições dos métodos(cada arquivo inclui este de volta; #pragma once evita ciclo)
+#include "analise/analise_auxiliares.h"
 #include "analise/analise_base.h"
 #include "analise/analise_funcoes.h"
 #include "analise/analise_espacos.h"
 #include "analise/analise_comandos.h"
+#include "analise/analise_atribuicoes.h"
+#include "analise/analise_declaracoes.h"
+#include "analise/analise_controle.h"
+#include "analise/analise_chamadas.h"
 #include "analise/analise_condicoes.h"
 #include "analise/analise_expressoes.h"
+#include "analise/analise_primarias.h"

@@ -1,4 +1,4 @@
-// biblis/graficos/opengl/egl.fpb
+// ~graficos/opengl/egl.fpb
 #ligar "EGL"
 #incluir "~mem.fpb"
 

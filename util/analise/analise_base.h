@@ -6,28 +6,34 @@ inline Programa Analisador::analisar() {
     Programa programa;
     programa.iniciar();
     while(!verificar(TipoToken::FIM_ARQUIVO)) {
-        if(verificar(TipoToken::INCLUIR)) {
-            programa.inclusoes.empurrar(analisarInclusao());
-        } else if(verificar(TipoToken::LIGAR)) {
-            programa.ligacoes.empurrar(analisarInclusao(TipoToken::LIGAR));
-        } else if(verificar(TipoToken::ALVO)) {
-            programa.alvo = analisarInclusao(TipoToken::ALVO).caminho;
-        } else if(verificar(TipoToken::ESPACO)) {
-            programa.espacos.empurrar(analisarEspaco());
-        } else if(verificar(TipoToken::CLASSE)) {
-            analisarClasse(programa);
-        } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::VEZES)) {
-            programa.funcoes.empurrar(analisarFuncao());
-        } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "exportar") == 0) {
-            pos += 2;
-            DeclaracaoFuncao funcao = analisarFuncao();
-            funcao.ehExportada = true;
-            programa.funcoes.empurrar(funcao);
-        } else if(verificar(TipoToken::ESTATICO)) {
-            pos++;
-            programa.variaveisGlobais.empurrar(analisarDeclaracaoVariavel());
-        } else {
-            erro("Esperado '#incluir' ou declaração de função");
+        size_t inicio = pos;
+        try {
+            if(verificar(TipoToken::INCLUIR)) {
+                programa.inclusoes.empurrar(analisarInclusao());
+            } else if(verificar(TipoToken::LIGAR)) {
+                programa.ligacoes.empurrar(analisarInclusao(TipoToken::LIGAR));
+            } else if(verificar(TipoToken::ALVO)) {
+                programa.alvo = analisarInclusao(TipoToken::ALVO).caminho;
+            } else if(verificar(TipoToken::ESPACO)) {
+                programa.espacos.empurrar(analisarEspaco());
+            } else if(verificar(TipoToken::CLASSE)) {
+                analisarClasse(programa);
+            } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::VEZES)) {
+                programa.funcoes.empurrar(analisarFuncao());
+            } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "exportar") == 0) {
+                pos += 2;
+                DeclaracaoFuncao funcao = analisarFuncao();
+                funcao.ehExportada = true;
+                programa.funcoes.empurrar(funcao);
+            } else if(verificar(TipoToken::ESTATICO)) {
+                pos++;
+                programa.variaveisGlobais.empurrar(analisarDeclaracaoVariavel(true));
+            } else {
+                erro("Esperado '#incluir' ou declaração de função");
+            }
+        } catch(const ErroCompilacao& e) {
+            registrarDiagnostico(e);
+            sincronizar(inicio, true);
         }
     }
     return programa;
@@ -86,4 +92,56 @@ inline TipoVariavel Analisador::analisarTipoValor(const char* mensagemErro) {
         return ponteiroDoTipo(tipo);
     }
     return tipo;
+}
+
+// pula tokens até um ponto seguro pra voltar a analisar depois de um erro. "inicio" é onde o trecho começou: serve pra contar as chaves e parênteses já abertos.
+// topo: recomeça depois do '}' ou ';' que fecha a declaração, ou numa diretiva(#incluir, #espaco...).
+// senão(dentro de bloco): recomeça depois do ';' ou '}' do comando, ou num comando novo, e para ANTES do '}' que fecha o bloco.
+// sempre anda pelo menos um token, então o laço de quem chama nunca trava.
+inline void Analisador::sincronizar(size_t inicio, bool topo) {
+    int chaves = 0;
+    int parenteses = 0;
+    for(size_t i = inicio; i < pos && i < (size_t)tokens.tam; i++) {
+        TipoToken t = tokens[i].tipo;
+        if(t == TipoToken::ABRE_CHAVE) chaves++;
+        else if(t == TipoToken::FECHA_CHAVE && chaves > 0) chaves--;
+        else if(t == TipoToken::ABRE_PARENTESE) parenteses++;
+        else if(t == TipoToken::FECHA_PARENTESE && parenteses > 0) parenteses--;
+    }
+    bool primeiro = pos == inicio;
+    while(!verificar(TipoToken::FIM_ARQUIVO)) {
+        TipoToken t = atual().tipo;
+        if(!primeiro) {
+            if(chaves == 0 && parenteses == 0) {
+                if(topo && (t == TipoToken::INCLUIR || t == TipoToken::LIGAR || t == TipoToken::ALVO || t == TipoToken::ESPACO || t == TipoToken::CLASSE)) return;
+                if(!topo && (t == TipoToken::SE || t == TipoToken::ENQUANTO || t == TipoToken::POR || t == TipoToken::RETORNE || t == TipoToken::APAGAR)) return;
+            }
+            if(!topo && t == TipoToken::FECHA_CHAVE && chaves == 0) return;
+        }
+        primeiro = false;
+        pos++;
+        if(t == TipoToken::ABRE_CHAVE) {
+            chaves++;
+        } else if(t == TipoToken::ABRE_PARENTESE) {
+            parenteses++;
+        } else if(t == TipoToken::FECHA_PARENTESE) {
+            if(parenteses > 0) parenteses--;
+        } else if(t == TipoToken::FECHA_CHAVE) {
+            if(chaves > 0) chaves--;
+            if(chaves == 0 && parenteses == 0) return;
+        } else if(t == TipoToken::PONTO_VIRGULA && chaves == 0 && parenteses == 0) {
+            return;
+        }
+    }
+}
+
+// um comando de um bloco: se der erro, registra, pula pro próximo comando e segue.
+inline void Analisador::analisarComandoSeguro(Vetor<Comando>& corpo) {
+    size_t inicio = pos;
+    try {
+        corpo.empurrar(analisarComando());
+    } catch(const ErroCompilacao& e) {
+        registrarDiagnostico(e);
+        sincronizar(inicio, false);
+    }
 }

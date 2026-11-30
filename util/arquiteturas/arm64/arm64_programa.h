@@ -2,6 +2,34 @@
 #pragma once
 #include "arm64.h"
 
+// "op destino, origem, #valor" com qualquer valor positivo: o imediato de add/sub só vai até 4095, ou até 4095 << 12
+inline void emitirAddSubImediato(std::ostringstream& saida, const char* op, const char* destino, const char* origem, long valor, const char* rascunho = "x16") {
+    if(valor <= 4095) {
+        saida << op << " " << destino << ", " << origem << ", #" << valor << "\n";
+        return;
+    }
+    if(valor <= 0xFFFFFF) {
+        long alto = valor >> 12;
+        long baixo = valor & 0xFFF;
+        saida << op << " " << destino << ", " << origem << ", #" << alto << ", lsl #12\n";
+        if(baixo) saida << op << " " << destino << ", " << destino << ", #" << baixo << "\n";
+        return;
+    }
+    // acima de 16MB: monta no rascunho e usa a forma com registrador, que aceita sp
+    saida << "movz " << rascunho << ", #" << (valor & 0xFFFF) << "\n";
+    if((valor >> 16) & 0xFFFF) saida << "movk " << rascunho << ", #" << ((valor >> 16) & 0xFFFF) << ", lsl #16\n";
+    if((valor >> 32) & 0xFFFF) saida << "movk " << rascunho << ", #" << ((valor >> 32) & 0xFFFF) << ", lsl #32\n";
+    saida << op << " " << destino << ", " << origem << ", " << rascunho << "\n";
+}
+
+// operando de memória "[sp, #pos]" pra um ldr/str de "largura" bytes(1, 2, 4 ou 8): o deslocamento imediato vai até 4095 * largura.
+// Passou disso, calcula o endereço em x17(rascunho, fora do pool de slots e do x16 do blr) e devolve "[x17]".
+inline std::string operandoPilha(std::ostringstream& saida, long pos, int largura) {
+    if(pos <= 4095L * largura) return "[sp, #" + std::to_string(pos) + "]";
+    emitirAddSubImediato(saida, "add", "x17", "sp", pos, "x17");
+    return "[x17]";
+}
+
 // sobe "maior" pros bytes de pilha da maior chamada do bloco(e dos aninhados) que passa dos x0-x7/v0-v7 (8 bytes cada)
 inline void acumularBytesArgsSaida(const Vetor<ComandoIR>& bloco, int& maior) {
     for(int i = 0; i < bloco.tam; i++) {
@@ -40,14 +68,37 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
         saida << dado.simbolo << ": .asciz \"" << escaparParaAsm(dado.valor, dado.tamanho) << "\"\n";
     }
     if(programa.globais.tam > 0) {
+        bool temBss = false;
         saida << "\n.section .data\n";
         for(int i = 0; i < programa.globais.tam; i++) {
             const VariavelGlobalIR& global = programa.globais[i];
+            if(global.ehArray && global.totalValores == 0) {
+                temBss = true;
+                continue;
+            }
             const char* diretiva = global.largura == 1 ? ".byte" : global.largura == 2 ? ".hword" : global.largura == 4 ? ".word" : ".quad";
             saida << ".weak " << global.simbolo << "\n";
             saida << ".hidden " << global.simbolo << "\n";
             saida << ".balign " << global.largura << "\n";
-            saida << global.simbolo << ": " << diretiva << " " << global.valorInicial << "\n";
+            if(!global.ehArray) {
+                saida << global.simbolo << ": " << diretiva << " " << global.valorInicial << "\n";
+                continue;
+            }
+            saida << global.simbolo << ":\n";
+            for(int k = 0; k < global.totalValores; k++) saida << diretiva << " " << global.valores[k] << "\n";
+            int restante = global.quantidade - global.totalValores;
+            if(restante > 0) saida << ".zero " << (long)restante * global.largura << "\n";
+        }
+        if(temBss) {
+            saida << "\n.section .bss\n";
+            for(int i = 0; i < programa.globais.tam; i++) {
+                const VariavelGlobalIR& global = programa.globais[i];
+                if(!global.ehArray || global.totalValores != 0) continue;
+                saida << ".weak " << global.simbolo << "\n";
+                saida << ".hidden " << global.simbolo << "\n";
+                saida << ".balign " << global.largura << "\n";
+                saida << global.simbolo << ": .zero " << (long)global.quantidade * global.largura << "\n";
+            }
         }
     }
     saida << "\n.section .text\n";
@@ -82,7 +133,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
 
         // 'inicio' tambem precisa de frame (slots e arrays moram em [sp, ...]),
         // mas nao salva x29/x30 nem callee-saved: ninguem espera nada de volta.
-        saida << "sub sp, sp, #" << tamFrame << "\n";
+        emitirAddSubImediato(saida, "sub", "sp", "sp", tamFrame);
         if(!funcao.ehInicio) {
             saida << "stp x29, x30, [sp, #" << posFp << "]\n";
             saida << "add x29, sp, #" << posFp << "\n";
@@ -103,7 +154,9 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
                 if(contador >= 8) {
                     contador++;
                     // args alem do 8o ficam logo acima do frame, na area de saida do chamador
-                    saida << "ldr x9, [sp, #" << (tamFrame + totalPilha++ * 8) << "]\n";
+                    int posArg = tamFrame + totalPilha++ * 8;
+                    std::string operandoArg = operandoPilha(saida, posArg, 8);
+                    saida << "ldr x9, " << operandoArg << "\n";
                     emitirGravarSlot(saida, "x9", p, largura);
                 } else if(flu) {
                     saida << "fmov " << (largura == 4 ? "w9, s" : "x9, d") << totalFlutuantes++ << "\n";
@@ -131,7 +184,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             saida << "_fim_" << funcao.nome << ":\n";
             emitirPuxarPegarSalvo(saida, registradoresUsados, totalRegistradoresUsados, posSalvos, false);
             saida << "ldp x29, x30, [sp, #" << posFp << "]\n";
-            saida << "add sp, sp, #" << tamFrame << "\n";
+            emitirAddSubImediato(saida, "add", "sp", "sp", tamFrame);
             saida << "ret\n\n";
         }
         funcaoAtual = nullptr;

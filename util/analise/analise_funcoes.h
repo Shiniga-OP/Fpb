@@ -20,8 +20,8 @@ inline void Analisador::analisarParametrosECorpo(DeclaracaoFuncao& funcao) {
         return;
     }
     consumir(TipoToken::ABRE_CHAVE, "esperado '{' para iniciar corpo da função");
-    while(!verificar(TipoToken::FECHA_CHAVE)) {
-        funcao.corpo.empurrar(analisarComando());
+    while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
+        analisarComandoSeguro(funcao.corpo);
     }
     consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar corpo da função");
 }
@@ -37,6 +37,11 @@ inline DeclaracaoFuncao Analisador::analisarFuncao() {
     funcao.iniciar();
     funcao.nome = strdup(nome.valor);
     funcao.tipoRetorno = tipoRetorno;
+    // a posição da função é o nome: é ele que o erro da função inteira sublinha(ex: faltou "retorne")
+    funcao.arquivo = nome.arquivo;
+    funcao.linha = nome.linha;
+    funcao.coluna = nome.coluna;
+    funcao.tam = nome.tam;
     analisarParametrosECorpo(funcao);
     return funcao;
 }

@@ -23,9 +23,16 @@ inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const c
         // "p[i]" com "p" global escalar(car*, int*...): lê o ponteiro da memória
         CampoEstatico global;
         std::string simbolo;
-        if(!campo && buscarGlobalEscalar(nome, global, simbolo)) return resolverAcessoEstatico(simbolo, global, saida, ctx);
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+        if(!campo && buscarGlobalEscalar(nome, global, simbolo)) {
+            ArgumentoIR leitura = resolverAcessoEstatico(simbolo, global, saida, ctx);
+            leitura.idEspaco = idEspacoDaGlobal(nome);
+            return indexarRepresentante(leitura, saida, ctx);
+        }
+        // "g.campo[i]" com "g" global "Nome*"
+        if(!(campo && baseGlobalDeEspaco(nome, base, saida, ctx))) {
+            std::string nomeStr = nome;
+            throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+        }
     }
     if(!campo) return indexarRepresentante(base, saida, ctx);
     if(base.idEspaco < 0) {

@@ -78,6 +78,8 @@ inline const CampoEspaco* GeradorIR::campoRepresentante(int idEspaco) {
 // objeto de classe com "representante" usado onde se espera o tipo do representante(ex: Texto onde se espera car*): vale o campo, não o objeto.
 inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) return valor;
+    // destino é espaço(Nome ou Nome*): o próprio objeto já é o valor esperado. Sem isso, em Vetor<Vetor<int>> o representante(Vetor_int*) bate com o "este"(ESPACO_PONTEIRO) e o objeto é trocado pelo campo "dados"
+    if(tipoDestino == TipoVariavel::ESPACO || tipoDestino == TipoVariavel::ESPACO_PONTEIRO) return valor;
     const CampoEspaco* representante = campoRepresentante(valor.idEspaco);
     if(!representante || representante->tipo != tipoDestino) return valor;
     return lerCampoDeBase(valor, representante->nome, saida, ctx);
@@ -365,6 +367,7 @@ inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, Ve
         base = lerCampoDeBase(esteBase, expressao.esquerda->valor, saida, ctx);
         achouBase = true;
     }
+    if(!achouBase) achouBase = baseGlobalDeEspaco(expressao.esquerda->valor, base, saida, ctx);
     if(!achouBase) {
         std::string nomeStr = expressao.esquerda->valor;
         if(espacos.buscar(expressao.esquerda->valor) >= 0) {
@@ -417,6 +420,7 @@ inline ArgumentoIR GeradorIR::gravarEmCampo(const char* nome, const char* campo,
         base = lerCampoDeBase(esteBase, nome, saida, ctx);
         achouBase = true;
     }
+    if(!achouBase) achouBase = baseGlobalDeEspaco(nome, base, saida, ctx);
     if(!achouBase) {
         std::string nomeStr = nome;
         if(espacos.buscar(nome) >= 0) {

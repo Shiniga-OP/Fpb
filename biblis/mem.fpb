@@ -24,7 +24,8 @@ bool mliberar(nulo* ptr) {
     
     // escreverf("bytes alocados: %i\n", tam);
     
-    retorne #chamada_sistema LIBERAR, bruto, tam;
+    longo r = #chamada_sistema LIBERAR, bruto, tam;
+    retorne r == 0;
 }
 
 nulo* mrealocar(nulo* ptr, longo bytes) {
@@ -37,7 +38,7 @@ nulo* mrealocar(nulo* ptr, longo bytes) {
     nulo* nov = malocar(bytes);
     car* destino = (car*)nov;
     longo i = 0;
-    enquanto(i < n) {
+    enq(i < n) {
         destino[i] = origem[i];
         i++;
     }

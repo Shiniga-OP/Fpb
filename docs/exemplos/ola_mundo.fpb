@@ -1,0 +1,9 @@
+#incluir "~impressao.fpb"
+/*
+* Este teste usa a função "escreverl",
+* para imprimir uma mensagem escrita entre as aspas, e
+* pular uma linha.
+*/
+nulo inicio() {
+    escreverl("Olá mundo");
+}

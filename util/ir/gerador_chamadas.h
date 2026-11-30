@@ -68,7 +68,16 @@ inline bool GeradorIR::desdobrarChamadaMetodo(const char* nome, const Vetor<Expr
     std::string base(nome, ponto - nome);
     std::string metodo = ponto + 1;
     ArgumentoIR variavel;
-    if(ctx.variaveisLocais.buscar(base.c_str(), &variavel)) {
+    bool ehVariavel = ctx.variaveisLocais.buscar(base.c_str(), &variavel);
+    if(!ehVariavel) {
+        int idGlobal = idEspacoDaGlobal(base.c_str());
+        if(idGlobal >= 0) {
+            variavel = argumentoSlotLargura(0, 8); // só carrega o idEspaco: o "este" é lido da global por resolverExpressao
+            variavel.idEspaco = idGlobal;
+            ehVariavel = true;
+        }
+    }
+    if(ehVariavel) {
         if(variavel.idEspaco < 0) {
             throw std::runtime_error("Variável '" + base + "' não é um espaço, não tem métodos");
         }

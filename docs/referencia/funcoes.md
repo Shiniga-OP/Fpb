@@ -1,0 +1,181 @@
+# Funções
+
+Uma função é um bloco de comandos com nome, parâmetros e um tipo de retorno. A ordem de declaração não importa: uma função pode chamar outra declarada mais abaixo no arquivo.
+
+## Declaração
+
+Sintaxe: `tipoRetorno nome(parametros) { corpo }`
+
+```
+int somar(int a, int b) {
+    retorne a + b;
+}
+
+nulo avisar(car* texto) {
+    escreverl(texto);
+}
+```
+
+O tipo de retorno pode ser:
+
+- `nulo`: a função não devolve valor.
+- Um tipo de valor (`int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro`).
+- Um ponteiro (`car*`, `int*`, `nulo*`, `Nome*`...).
+
+Espaço por valor não pode ser retornado: use `Ponto* f()` (veja `espacos.md`).
+
+Os nomes de função são únicos no programa inteiro, inclusive entre o arquivo principal e as bibliotecas incluídas. Repetir um nome é erro.
+
+## `inicio`
+
+`nulo inicio()` é o ponto de entrada do programa.
+
+- Se o corpo não termina com uma chamada de sistema de saída, o compilador acrescenta uma saída com código 0.
+- Um programa sem `inicio` (no arquivo principal ou nos incluídos) é compilado como **biblioteca** (`.so`), e todas as funções dela ficam exportadas.
+
+## Parâmetros
+
+Cada parâmetro é `tipo nome`. Os tipos aceitos:
+
+| Forma | O que a função recebe |
+|---|---|
+| `int x`, `car x`, `flu x`... | uma cópia do valor |
+| `int* p`, `car* t`, `nulo* p` | um endereço |
+| `Nome* p` | o endereço de um objeto |
+| `Nome x` | uma **cópia** do objeto, feita pelo chamador (veja `espacos.md` e `classes.md`) |
+
+Na chamada, a conversão entre inteiro e flutuante é automática pelo tipo do parâmetro: `dobrar(5)` com um parâmetro `dobro` recebe 5.0.
+
+### Parâmetros variádicos
+
+`longo... nome` aceita qualquer quantidade de argumentos extras. Só pode ser o último parâmetro, e só existe com o tipo `longo`.
+
+```
+longo somar(int quantidade, longo... valores) {
+    longo total = 0;
+    por(int i = 0; i < quantidade; i++) {
+        total += valores[i];
+    }
+    retorne total;
+}
+
+nulo inicio() {
+    longo r = somar(3, 10, 20, 30);
+}
+```
+
+Dentro da função, `valores` é um `longo*`: cada extra ocupa 8 bytes. A função não sabe sozinha quantos extras vieram, então passe a quantidade em outro parâmetro. Um argumento `flu` entre os extras vira `dobro`.
+
+## Retorno
+
+```
+int dobrar(int x) {
+    retorne x * 2;
+}
+```
+
+- Em função tipada, o **último comando do corpo** precisa ser `retorne valor;`. Senão é erro: "precisa terminar com 'retorne <valor>;'".
+- Um `retorne` no meio do corpo (dentro de `se` ou de um laço) é permitido.
+- O valor é convertido para o tipo declarado.
+- Antes de sair, os destrutores das variáveis de classe ainda vivas rodam (veja `classes.md`).
+
+Mais detalhes de `retorne` em `comandos.md`.
+
+## Chamada
+
+```
+int s = somar(2, 3);
+escreverl("ola");
+```
+
+- A quantidade de argumentos precisa bater com a de parâmetros. Em função variádica, precisa ser pelo menos a dos parâmetros fixos.
+- Os argumentos são avaliados da esquerda para a direita.
+- Como comando, o valor de retorno é descartado.
+- Uma função `nulo` não pode ser usada como valor: `int x = avisar("a");` é erro.
+- Chamar uma função que não foi declarada nem veio de uma biblioteca incluída é erro: "Função 'nome' não foi declarada (faltou #incluir a biblioteca correta?)".
+
+Chamadas de método (`obj.metodo()`) estão em `classes.md`.
+
+### Limites de argumentos
+
+Os 8 primeiros argumentos inteiros e os 8 primeiros flutuantes vão em registradores. Os que passam disso vão pela pilha, sem limite fixo.
+
+## Funções por endereço
+
+`@nome` dá o endereço de uma função. Uma variável que guarda esse endereço pode ser chamada como se fosse a função:
+
+```
+int dobrar(int x) {
+    retorne x * 2;
+}
+
+nulo inicio() {
+    nulo* f = @dobrar;
+    int r = f(4);
+}
+```
+
+Não há conferência de assinatura: o compilador só verifica que a variável tem 8 bytes. O retorno é tratado como `longo` (8 bytes), e a chamada aceita no máximo 8 argumentos inteiros e 8 flutuantes.
+
+`@(endereco)` trata um número como endereço, útil para chamar código em um endereço conhecido (veja `operadores.md`).
+
+## Funções externas
+
+Uma função declarada sem corpo, terminando em `;`, é externa: o compilador não gera código para ela e só emite a chamada. Combine com `#ligar` para linkar a biblioteca que a define (veja `diretivas.md`).
+
+```
+#ligar "minhabibli"
+
+int calcular(int valor);
+
+nulo inicio() {
+    int r = calcular(3);
+}
+```
+
+## `@exportar`
+
+`@exportar` antes de uma função a torna visível para quem carrega o programa ou a biblioteca. Ela também vira uma raiz de compilação, como `inicio`.
+
+```
+@exportar
+int somar(int a, int b) {
+    retorne a + b;
+}
+```
+
+## Só o que é usado é gerado
+
+O compilador gera código apenas para as funções alcançáveis a partir de `inicio` e das funções `@exportar`. Uma função do arquivo principal que ninguém chama não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
+
+## Variáveis globais
+
+`estatico tipo nome = valor;` fora de qualquer função declara uma variável global.
+
+```
+estatico int contador = 0;
+estatico car* titulo = "FPB";
+estatico final int MAXIMO = 100;
+
+nulo contar() {
+    contador++;
+}
+```
+
+- Globais escalares (`int`, `car*`...) aceitam um número ou um texto constante como valor inicial. Texto só vale em ponteiro.
+- A variável é lida e gravada direto na memória a cada uso.
+- `estatico final` é uma constante: vira um número em cada uso.
+- `estatico Nome x = expressao;` declara um objeto global (veja `espacos.md`).
+- `estatico Nome* x;` e `estatico Nome* x = nulo;` declaram um ponteiro global que começa nulo, e que recebe o objeto depois com `=` (veja `espacos.md`).
+- `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global. A lista só aceita números constantes (veja `tipos.md`).
+- Um parâmetro ou uma variável local com o mesmo nome sombreia a global.
+- A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.
+
+## Armadilhas
+
+- Função tipada sem `retorne` no fim do corpo é erro, mesmo que todos os caminhos já retornem antes.
+- `nulo` sozinho só serve como retorno ou em `nulo*`. Parâmetro `nulo x` é erro.
+- `longo... nome` só aceita `longo`. Para outro tipo, use `longo` e converta.
+- Passar um objeto por valor a uma função de classe com destrutor exige o método `copiar` (veja `classes.md`).
+- Chamada por endereço não confere argumentos nem retorno: errar a assinatura não gera erro de compilação.
+- Nomes que começam com `.` são internos e não podem ser escritos no código fonte.

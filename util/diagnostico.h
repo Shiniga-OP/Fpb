@@ -14,6 +14,7 @@ inline constexpr const char* ERRO_LEXICO = "erro léxico";
 inline constexpr const char* ERRO_SINTAXE = "erro de sintaxe";
 inline constexpr const char* ERRO_PRE = "erro de pré-processamento";
 inline constexpr const char* ERRO_INCLUSAO = "erro de inclusão";
+inline constexpr const char* ERRO_SEMANTICO = "erro semântico";
 
 inline constexpr const char* COR_RESET = "\033[0m";
 inline constexpr const char* COR_NEGRITO = "\033[1m";
@@ -177,4 +178,63 @@ inline void imprimirErro(const ErroCompilacao& e) {
 // erros sem posição(ex: os do GeradorIR por enquanto).
 inline void imprimirErroSimples(const char* mensagem) {
     std::cerr << cor(COR_VERMELHO) << "erro" << cor(COR_RESET) << cor(COR_NEGRITO) << ": " << mensagem << cor(COR_RESET) << "\n";
+}
+
+struct Diagnostico {
+    std::string tipo;
+    int arquivo;
+    int linha;
+    int coluna;
+    int tam;
+    char severidade;
+    std::string mensagem;
+    std::string nota;
+};
+
+inline std::vector<Diagnostico>& diagnosticos() {
+    static std::vector<Diagnostico> lista;
+    return lista;
+}
+
+// ignora repetido na mesma posição: os níveis de recuperação aninhados podem ver o mesmo erro (ex: '}' faltando no fim do arquivo).
+inline void registrarDiagnostico(const std::string& tipo, const std::string& mensagem, int arquivo, int linha, int coluna, int tam, const std::string& nota = "", char severidade = 'E') {
+    std::vector<Diagnostico>& lista = diagnosticos();
+    for(const Diagnostico& d : lista) {
+        if(d.arquivo == arquivo && d.linha == linha && d.coluna == coluna) return;
+    }
+    lista.push_back({tipo, arquivo, linha, coluna, tam, severidade, mensagem, nota});
+}
+
+inline void registrarDiagnostico(const ErroCompilacao& e, char severidade = 'E') {
+    registrarDiagnostico(e.tipo, e.what(), e.arquivo, e.linha, e.coluna, e.tam, e.nota, severidade);
+}
+
+// erro do gerador sem posição(std::runtime_error) registrado na posição de quem o capturou: o comando ou a função.
+inline void registrarErroSemantico(const std::exception& e, int arquivo, int linha, int coluna, int tam) {
+    registrarDiagnostico(ERRO_SEMANTICO, e.what(), arquivo, linha, coluna, tam);
+}
+
+// saída normal: todos os diagnósticos, no formato bonito.
+inline void imprimirDiagnosticos() {
+    for(const Diagnostico& d : diagnosticos()) {
+        imprimirErro(ErroCompilacao(d.tipo, d.mensagem, d.arquivo, d.linha, d.coluna, d.tam, d.nota));
+    }
+}
+
+// saída do -diag: "linha:colIni:colFim:E:mensagem", base 0, só do arquivo principal.
+// erro sem arquivo(ex: inicialização de global) sai na linha 0: senão o editor veria o código de saída 1 sem mensagem nenhuma.
+inline void imprimirDiagnosticosEditor(int arquivoPrincipal) {
+    for(const Diagnostico& d : diagnosticos()) {
+        bool semArquivo = d.arquivo < 0;
+        if(!semArquivo && (d.arquivo != arquivoPrincipal || d.linha < 1)) continue;
+        int linha = semArquivo ? 0 : d.linha - 1;
+        int colIni = !semArquivo && d.coluna > 0 ? d.coluna - 1 : 0;
+        int colFim = colIni + (!semArquivo && d.tam > 0 ? d.tam : 1);
+        std::string texto = d.mensagem;
+        if(!d.nota.empty()) texto += " (" + d.nota + ")";
+        for(char& c : texto) {
+            if(c == '\n' || c == '\r') c = ' ';
+        }
+        std::cout << linha << ":" << colIni << ":" << colFim << ":" << d.severidade << ":" << texto << "\n";
+    }
 }

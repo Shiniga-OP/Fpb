@@ -37,7 +37,8 @@ nulo escreverhex64(longo num) {
     #chamada_sistema ESCREVER, 1, txt, 16;
 }
 
-// formato: %i(int), %h(hex de 8 dígitos), %t(texto), %c(caractere), %%(porcentagem).
+// formato: %i(int), %l(longo), %f(flu ou dobro, 6 casas), %.N f(N casas, até 18),
+// %h(hex de 8 dígitos), %H(hex de 16 dígitos), %t(texto), %c(caractere), %%(porcentagem).
 // os argumentos extras chegam empacotados em "args"(cada um ocupa 8 bytes).
 nulo escreverf(car* fmt, longo... args) {
     car[1] um;
@@ -48,15 +49,38 @@ nulo escreverf(car* fmt, longo... args) {
         se(fmt[i] == '%' && fmt[i + 1] != 0) {
             #chamada_sistema 1, 1, (car*)((longo)fmt + inicio), i - inicio;
             i++;
-            se(fmt[i] == 'i') {
+
+            int casas = 6;
+            se(fmt[i] == '.') {
+                i++;
+                casas = 0;
+                enq(fmt[i] >= '0' && fmt[i] <= '9') {
+                    casas = casas * 10 + (fmt[i] - '0');
+                    i++;
+                }
+                se(casas > 18) casas = 18;
+            }
+            se(fmt[i] == 't') {
+                escrever((car*)args[prox]);
+                prox++;
+            } senao se(fmt[i] == 'i') {
                 escreverint((int)args[prox]);
+                prox++;
+            } senao se(fmt[i] == 'l') {
+                car[24] tl;
+                longotex(args[prox], tl);
+                escrever(tl);
                 prox++;
             } senao se(fmt[i] == 'f') {
                 longo bits = args[prox];
                 dobro* ponteiro = (dobro*)@bits;
                 car[48] tex;
-                dobrotex(ponteiro[0], 6, tex);
+                dobrotex(ponteiro[0], casas, tex);
                 escrever(tex);
+                prox++;
+            } senao se(fmt[i] == 'c') {
+                um[0] = (car)args[prox];
+                #chamada_sistema 1, 1, um, 1;
                 prox++;
             } senao se(fmt[i] == 'h') {
                 escreverhex((int)args[prox]);
@@ -64,17 +88,10 @@ nulo escreverf(car* fmt, longo... args) {
             } senao se(fmt[i] == 'H') {
                 escreverhex64(args[prox]);
                 prox++;
-            } senao se(fmt[i] == 't') {
-                escrever((car*)args[prox]);
-                prox++;
-            } senao se(fmt[i] == 'c') {
-                um[0] = (car)args[prox];
-                #chamada_sistema 1, 1, um, 1;
-                prox++;
             } senao se(fmt[i] == '%') {
                 escrever("%");
             }
-            i++;
+            se(fmt[i] != 0) i++;
             inicio = i;
         } senao {
             i++;

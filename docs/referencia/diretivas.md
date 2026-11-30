@@ -175,12 +175,25 @@ nulo inicio() {
 - Vários parâmetros se separam por vírgula: `Par<A, B>`. Modelos podem usar outros modelos (`Par<Caixa<int>, int>`).
 - Cada combinação é gerada uma vez.
 - O modelo pode ser declarado numa biblioteca e usado no arquivo principal.
-- `novo Caixa<int>()` ainda não é suportado: o erro é "tipos genéricos (Nome<tipo>) ainda não são suportados".
+- `Caixa<Caixa<int>>` é aceito: o `>>` que fecha dois modelos é lido como dois `>`.
+- Cada tipo usado como argumento aceita no máximo um `*`: `Caixa<car*>` vale, mas `Caixa<int**>` não é lido.
+- Um número errado de tipos é erro: "O modelo 'X' espera N tipo(s)".
+
+### `novo` com modelos
+
+`novo Caixa<int>(args)` funciona como o `novo` de uma classe comum: aloca na memória RAM, chama o construtor e devolve um `Caixa_int*`. Libere com `apagar`.
+
+```
+Caixa<int>* p = novo Caixa<int>();
+p.valor = 3;
+apagar p;
+```
 
 ## Armadilhas
 
 - `#macro` troca texto, não valores: sem parênteses, a precedência do uso pode mudar o resultado.
 - `#se` testa se o nome está definido, não o valor dele: `#se(X)` vale mesmo com `#macro X 0`.
+- O nome do parâmetro de tipo (`T`) é trocado em todo o corpo do modelo: não use esse nome para campo, variável ou método.
 - Esquecer `#sefim` ou `#macrofim` é erro, e o erro aponta para o início do bloco.
 - `#alvo` só é lido no arquivo principal.
 - Um caminho `"~..."` sem `FPB_RAIZ` definida é procurado a partir da pasta atual.

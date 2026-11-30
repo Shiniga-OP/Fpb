@@ -26,4 +26,24 @@
         }
         este.dados[este.tam++] = v;
     }
+    
+    nulo rm(int i) {
+        se(i < 0 || i >= este.tam) retorne;
+        
+        por(int j = i; j < este.tam - 1; j++) {
+            este.dados[j] = este.dados[j + 1];
+        }
+        este.tam--;
+        
+        se(este.cap > 8 && este.tam < este.cap / 4) {
+            este.cap /= 2;
+            este.dados = mrealocar(este.dados, este.cap * bytes(T));
+        }
+    }
+    
+    bool def(int i, T val) {
+        se(i < 0 || i >= este.tam) retorne falso;
+        este.dados[i] = val;
+        retorne verdade;
+    }
 }

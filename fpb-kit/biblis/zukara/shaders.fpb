@@ -1,5 +1,6 @@
-#incluir "~graficos/opengl/gles.fpb"
-#incluir "~graficos/opengl/egl.fpb"
+// ~zukara/shaders.fpb
+#incluir "~opengl/gles.fpb"
+#incluir "~opengl/egl.fpb"
 #incluir "~mem.fpb"
 #incluir "util.fpb"
 #incluir "modeloutil.fpb"

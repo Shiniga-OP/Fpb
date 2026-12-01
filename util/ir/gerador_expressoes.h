@@ -101,6 +101,10 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
         // "novo Nome(args)": malocar do corpo, depois "Nome_.criar(objeto, args...)". Sem construtor, zera os campos.
         // Não é temporário: quem recebe o ponteiro é o dono e libera com "apagar".
         int id = obterIdEspaco(expressao.nomeFuncao);
+        if(espacos.declaracoes[id]->ehInterface) {
+            std::string nomeStr = expressao.nomeFuncao;
+            throw std::runtime_error("'" + nomeStr + "' é #interface: não pode ser criada com 'novo'");
+        }
         int slot = ctx.variaveisLocais.proximoSlot++;
         emitirAlocar(slot, id, saida);
         ArgumentoIR objeto = argumentoEspaco(slot, id);
@@ -507,6 +511,11 @@ inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, Veto
     valor.elementoSinalizado = elementoEhSinalizado(expressao.tipoConversao);
     valor.larguraElemento = larguraElementoApontado(expressao.tipoConversao); // a conversão muda o tipo do ponteiro: "nome[indice]" após a conversão precisa usar o passo do tipo NOVO, nao do tipo antigo(ex: (int*)baseCar precisa indexar de 4 em 4, mesmo que baseCar fosse car*)
     valor.elementoFlutuante = elementoEhFlutuante(expressao.tipoConversao);
+    if(expressao.valor && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR) {
+        // "(Nome*)expr": o resultado passa a ser um Nome*
+        valor.idEspaco = obterIdEspaco(expressao.valor);
+        valor.espacoPorValor = false;
+    }
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) {
         // trunca em tempo de compilação, estendendo o sinal quando o tipo é com sinal(ex: (byte)200 vale -56).
         if(valor.larguraBytes == 1) valor.imediato = sinalNovo ? (long)(signed char)valor.imediato : (valor.imediato & 0xFF);

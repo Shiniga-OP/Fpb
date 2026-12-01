@@ -268,7 +268,7 @@ inline ComandoIR GeradorIR::gerarSairImplicito() {
     ArgumentoIR idSair;
     idSair.tipo = ArgumentoIR::Tipo::IMEDIATO;
     idSair.simbolo = nullptr;
-    idSair.imediato = static_cast<long>(ChamadaSistemaId::SAIR);
+    idSair.imediato = static_cast<long>(ChamadaSistemaId::SAIR_GRUPO);
     comandoIR.chamadaSistemaCrua.argumentos.empurrar(idSair);
 
     ArgumentoIR codigo;

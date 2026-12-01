@@ -54,6 +54,8 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
     return espaco;
 }
 
+// analisa: #interface Nome { tipoRetorno metodo(params); ... }
+// igual a #classe, mas só com métodos sem corpo. Não gera função: a chamada "obj.metodo(args)" lê a função em obj[0][posição do método] e chama por endereço.
 // analisa: #classe Nome [herda Base] { campos e métodos }
 // vira um #espaco Nome(só os campos) + uma função "Nome_metodo" por método, com "este"(Nome*) como parâmetro 0, exceto nos "estatico".
 // Campo: "tipo nome;". Campo estático: "estatico tipo nome [= constante];"(variável global, não entra no espaço). Método: "[@sobrepor] [estatico] tipoRetorno nome(params) { corpo }".
@@ -61,13 +63,16 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
 // Nomes com '#' não podem ser escritos no fonte, então nunca conflitam com um método do usuário.
 // Empurra o espaço e as funções direto em "programa".
 inline void Analisador::analisarClasse(Programa& programa) {
-    consumir(TipoToken::CLASSE, "esperado #classe");
+    bool ehInterface = verificar(TipoToken::INTERFACE);
+    consumir(ehInterface ? TipoToken::INTERFACE : TipoToken::CLASSE, "esperado #classe ou #interface");
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da classe após #classe");
     std::string nomeClasse = nome.valor;
     DeclaracaoEspaco espaco;
     espaco.iniciar();
     espaco.nome = strdup(nomeClasse.c_str());
+    espaco.ehInterface = ehInterface;
     if(verificar(TipoToken::HERDA)) {
+        if(ehInterface) erro("#interface não herda de outra classe");
         pos++;
         const Token& base = consumir(TipoToken::IDENTIFICADOR, "esperado nome da classe base após 'herda'");
         espaco.base = strdup(base.valor);
@@ -76,9 +81,19 @@ inline void Analisador::analisarClasse(Programa& programa) {
     while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
         size_t inicio = pos;
         try {
+            if(ehInterface && verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, "iid") == 0 && tokens[pos + 1].tipo == TipoToken::NUMERO) {
+                pos++;
+                espaco.iid0 = (long)strtoull(consumir(TipoToken::NUMERO, "esperado o primeiro número do iid").valor, nullptr, 0);
+                consumir(TipoToken::VIRGULA, "esperado ',' entre os dois números do iid");
+                espaco.iid1 = (long)strtoull(consumir(TipoToken::NUMERO, "esperado o segundo número do iid").valor, nullptr, 0);
+                consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após o iid");
+                espaco.temIid = true;
+                continue;
+            }
             bool ehEstatico = false;
             bool ehSobrepor = false;
             bool ehLista = false;
+            bool ehConsulta = false;
             bool ehFinal = false;
             bool ehRepresentante = false;
             while(true) {
@@ -88,6 +103,9 @@ inline void Analisador::analisarClasse(Programa& programa) {
                 } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "lista") == 0) {
                     pos += 2;
                     ehLista = true;
+                } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "consulta") == 0) {
+                    pos += 2;
+                    ehConsulta = true;
                 } else if(verificar(TipoToken::ESTATICO)) {
                     pos++;
                     ehEstatico = true;
@@ -129,8 +147,10 @@ inline void Analisador::analisarClasse(Programa& programa) {
             }
             size_t posNomeFim = pos;
             if(verificar(TipoToken::ABRE_PARENTESE)) {
+                if(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante)) erro("#interface só aceita métodos comuns");
                 if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");
                 if(ehSobrepor && ehEstatico) erro("'@sobrepor' não vale para método estatico");
+                if(ehConsulta && !ehInterface) erro("'@consulta' só vale em método de #interface");
                 if(ehLista && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@lista' só vale para método comum(não estatico, construtor nem destrutor)");
                 if(ehFinal) erro("'final' não vale para método");
                 if(ehRepresentante) erro("'representante' só vale para campo");
@@ -139,6 +159,7 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     metodo.nome = strdup(nomeMembro.c_str());
                     metodo.ehSobrepor = ehSobrepor;
                     metodo.ehLista = ehLista;
+                    metodo.ehConsulta = ehConsulta;
                     espaco.metodos.empurrar(metodo);
                 }
                 DeclaracaoFuncao funcao;
@@ -161,10 +182,13 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     funcao.parametros.empurrar(este);
                 }
                 analisarParametrosECorpo(funcao);
+                if(ehInterface && !funcao.ehExterna) erro("método de #interface não tem corpo: termine com ';'");
+                if(ehConsulta && funcao.parametros.tam != 3) erro("'@consulta' exige exatamente 2 parâmetros: (iid, destino)");
                 if(ehLista && funcao.parametros.tam != 2) erro("'@lista' exige exatamente 1 parâmetro além de 'este'");
                 if(ehDestrutor && funcao.parametros.tam != 1) erro("destrutor não recebe parâmetros");
                 programa.funcoes.empurrar(funcao);
             } else if(ehEstatico) {
+                if(ehInterface) erro("#interface só tem métodos");
                 if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
                 if(ehRepresentante) erro("'representante' não vale para campo estatico");
                 if(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
@@ -203,8 +227,9 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     }
                 }
                 espaco.estaticos.empurrar(estatico);
-                consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo estatico");
+                if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo estatico");
             } else {
+                if(ehInterface) erro("#interface só tem métodos");
                 if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
                 if(ehFinal) erro("'final' em campo de instância não é suportado: use 'estatico final'");
                 CampoEspaco campo;
@@ -229,7 +254,7 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     outro.nome = strdup(outroNome.valor);
                     espaco.campos.empurrar(outro);
                 }
-                consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
+                if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
             }
         } catch(const ErroCompilacao& e) {
             registrarDiagnostico(e);

@@ -1,9 +1,9 @@
-# graficos/opengl/gles.fpb
+# opengl/gles.fpb
 
 Desenho com OpenGL ES 2. A biblioteca liga `libGLESv2` (`#ligar "GLESv2"`) e precisa de um contexto criado antes (veja `egl.md`).
 
 ```
-#incluir "~graficos/opengl/gles.fpb"
+#incluir "~opengl/gles.fpb"
 ```
 
 Há dois níveis: as funções `gl...` declaradas como externas (`glClear`, `glDrawArrays`...), com os nomes originais da biblioteca, e a classe `GL20`, que dá a elas nomes em português. As duas formas fazem a mesma coisa.

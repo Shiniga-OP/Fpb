@@ -1,9 +1,9 @@
-# graficos/opengl/egl.fpb
+# opengl/egl.fpb
 
 Liga o desenho à tela: escolhe a configuração, cria a superfície e o contexto. Vem antes de qualquer chamada de `gles.fpb`.
 
 ```
-#incluir "~graficos/opengl/egl.fpb"
+#incluir "~opengl/egl.fpb"
 ```
 
 A biblioteca liga `libEGL` (`#ligar "EGL"`), então o executável é dinâmico (veja `diretivas.md`).

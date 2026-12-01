@@ -69,6 +69,7 @@ static const PalavraReservada DIRETIVAS[] = {
     {"#sefim", TipoToken::PRE_FIM},
     {"#espaco", TipoToken::ESPACO},
     {"#classe", TipoToken::CLASSE},
+    {"#interface", TipoToken::INTERFACE},
     {"#chamada_sistema", TipoToken::CHAMADA_SISTEMA},
     {"#ligar", TipoToken::LIGAR},
     {"#alvo", TipoToken::ALVO},

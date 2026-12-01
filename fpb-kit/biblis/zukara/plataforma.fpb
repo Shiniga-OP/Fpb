@@ -1,4 +1,4 @@
-// graficos/zukara/plataforma.fpb
+// ~zukara/plataforma.fpb
 #incluir "~mem.fpb"
 #incluir "~threads.fpb"
 #incluir "~impressao.fpb"

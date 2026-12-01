@@ -1,3 +1,4 @@
+// ~zukara/util.fpb
 #classe Liberavel {
     bool liberado;
     

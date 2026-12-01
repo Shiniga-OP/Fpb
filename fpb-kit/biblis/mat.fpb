@@ -34,6 +34,39 @@
         int xi = (int)x;
         retorne x < xi ? xi - 1 : xi;
     }
+    
+    // seno por redução de ângulo + Taylor (até x^11)
+    estatico flu seno(flu x) {
+        flu pi = 3.14159265358979323846;
+        flu doisPi = 6.28318530717958647692;
+        flu meioPi = 1.57079632679489661923;
+
+        // 1) reduzir para [-pi, pi]
+        int k = Mat.piso(x / doisPi + 0.5);
+        flu r = x - (flu)k * doisPi;
+
+        // 2) reduzir para [-pi/2, pi/2] usando sin(pi - r) = sin(r)
+        se(r > meioPi) {
+            r = pi - r;
+        } senao {
+            se(r < -meioPi) {
+                r = -pi - r;
+            }
+        }
+        // 3) Taylor: r - r^3/3! + r^5/5! - r^7/7! + r^9/9! - r^11/11!
+        flu r2 = r * r;
+        flu s = -1.0 / 39916800.0;
+        s = s * r2 + 1.0 / 362880.0;
+        s = s * r2 - 1.0 / 5040.0;
+        s = s * r2 + 1.0 / 120.0;
+        s = s * r2 - 1.0 / 6.0;
+        s = s * r2 + 1.0;
+        retorne r * s;
+    }
+
+    estatico flu cosseno(flu x) {
+        retorne Mat.seno(x + 1.57079632679489661923);
+    }
 
     estatico int abs(int x) {
         retorne x < 0 ? -x : x;

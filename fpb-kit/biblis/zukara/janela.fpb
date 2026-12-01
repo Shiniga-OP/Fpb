@@ -1,6 +1,6 @@
-// graficos/zukara/janela.fpb
+// ~zukara/janela.fpb
 #incluir "~mem.fpb"
-#incluir "~graficos/opengl/egl.fpb"
+#incluir "~opengl/egl.fpb"
 
 #classe Janela {
     nulo* idTela;

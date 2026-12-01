@@ -70,6 +70,10 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
         // cada valor da lista vira uma escrita em base + posicao do campo.
         int id = referenciaSlot.idEspaco;
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+        if(espaco.ehInterface) {
+            std::string nomeStr = espaco.nome;
+            throw std::runtime_error("'" + nomeStr + "' é #interface: use um ponteiro('" + nomeStr + "* x')");
+        }
         bool listaDeElementos = decl.temLista && aceitaListaDeElementos(id);
         if(decl.temLista && !listaDeElementos && !temConstrutor(id) && decl.listaInicial.tam != espaco.campos.tam) {
             std::string nomeStr = espaco.nome;
@@ -130,6 +134,10 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
         // "Nome* x = { ... };": objeto no heap. Quem libera é o "apagar", então não entra na lista de liberação de escopo.
         int id = referenciaSlot.idEspaco;
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+        if(espaco.ehInterface) {
+            std::string nomeStr = espaco.nome;
+            throw std::runtime_error("'" + nomeStr + "' é #interface: não tem lista de inicialização");
+        }
         if(!temConstrutor(id) && decl.listaInicial.tam != espaco.campos.tam) {
             std::string nomeStr = espaco.nome;
             throw std::runtime_error("Espaço '" + nomeStr + "' tem " + std::to_string(espaco.campos.tam) + " campo(s), mas a lista de inicialização tem " + std::to_string(decl.listaInicial.tam) + " valor(es)");

@@ -215,6 +215,7 @@ inline long ARM64::numSistema(ChamadaSistemaId id) {
         case ChamadaSistemaId::POSICIONAR: return 62;
         case ChamadaSistemaId::CLONE: return 220; // clone
         case ChamadaSistemaId::FUTEX: return 98;
+        case ChamadaSistemaId::SAIR_GRUPO: return 94; // saída em grupo
         default: throw std::runtime_error("Arquitetura ARM64: chamada de sistema sem mapeamento");
     }
 }

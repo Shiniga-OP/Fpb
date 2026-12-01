@@ -10,7 +10,8 @@ enum class ChamadaSistemaId {
     ALOCAR = 3, LIBERAR = 4,
     ALEATORIO = 5,
     ABRIR = 6, FECHAR = 7, LER = 8, POSICIONAR = 9,
-    CLONE = 10, FUTEX = 11
+    CLONE = 10, FUTEX = 11,
+    SAIR_GRUPO = 12
 };
 
 // uma instrução IR genérica: "chame o sistema X com estes argumentos".

@@ -96,7 +96,7 @@ int thid(Thread* th) {
 // espera a thread terminar, sem liberar nada
 nulo thesperar(Thread* th) {
     int v = th.tid;
-    enquanto(v != 0) {
+    enq(v != 0) {
         #chamada_sistema FUTEX, @th.tid, 0, v, 0, 0, 0;
         v = th.tid;
     }

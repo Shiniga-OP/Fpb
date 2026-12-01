@@ -81,7 +81,7 @@ inline void ARM64::emitirChecagemDivisorZero(std::ostringstream& saida) {
     std::string rotuloContinua = "_divisor_ok_" + std::to_string(idRotulo);
     saida << "cbnz x10, " << rotuloContinua << "\n";
     saida << "mov x0, 1\n"; // codigo de saida: erro(divisao por zero)
-    saida << "mov x8, " << numSistema(ChamadaSistemaId::SAIR) << "\n";
+    saida << "mov x8, " << numSistema(ChamadaSistemaId::SAIR_GRUPO) << "\n";
     saida << "svc 0\n";
     saida << rotuloContinua << ":\n";
 }

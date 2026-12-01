@@ -1,0 +1,8 @@
+Para usar o compilador de forma estável,
+define a variável de ambiente $FPB_RAIZ
+direcionando ela para o caminho onde a pasta
+"biblis" da biblioteca padrão está.
+
+Exemplo:
+
+FPB_RAIZ=/casa/fpb/biblis/

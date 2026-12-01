@@ -20,7 +20,7 @@ mkdir -p $DESTINO
 if [ -f fpbc ]; then
   mv -f fpbc $DESTINO/
 fi
-cp -rf biblis $DESTINO/
+cp -rf fpb-kit/biblis $DESTINO/
 export FPB_RAIZ=$DESTINO/biblis
 echo tempo de compilação
 time $DESTINO/fpbc $CODIGO.fpb -s $SAIDA -asm

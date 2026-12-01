@@ -109,12 +109,14 @@ inline Expressao Analisador::analisarExpressaoSemTernario() {
 inline Expressao Analisador::analisarConversao() {
     consumir(TipoToken::ABRE_PARENTESE, "esperado '(' no inicio da conversao de tipo");
     TipoVariavel tipoAlvo;
+    char* nomeEspaco = nullptr; // "(Nome*)expr": o resultado carrega o espaço, então "((Nome*)p).metodo()" e "((Nome*)p).campo" funcionam
     if(verificar(TipoToken::NULO)) {
         pos++;
         consumir(TipoToken::VEZES, "esperado '*' apos 'nulo' na conversao de tipo(nulo sozinho nao e' um tipo de valor valido)");
         tipoAlvo = TipoVariavel::NULO_PONTEIRO;
     } else if(verificar(TipoToken::IDENTIFICADOR)) {
         // "(Nome*)expr": ponteiro pra espaço. Em tempo de execução é só um endereço de 8 bytes, igual a "(nulo*)expr"
+        nomeEspaco = strdup(atual().valor);
         pos++;
         consumir(TipoToken::VEZES, "esperado '*' apos o nome do espaço na conversao de tipo");
         tipoAlvo = TipoVariavel::NULO_PONTEIRO;
@@ -125,7 +127,7 @@ inline Expressao Analisador::analisarConversao() {
 
     Expressao e;
     e.tipo = Expressao::Tipo::CONVERSAO;
-    e.valor = nullptr;
+    e.valor = nomeEspaco;
     e.tipoConversao = tipoAlvo;
     e.esquerda = new Expressao(analisarExpressaoPrimaria());
     e.direita = nullptr;

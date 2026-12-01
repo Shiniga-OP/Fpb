@@ -130,6 +130,7 @@ public:
     ArgumentoIR enderecoDeGlobal(const std::string& simbolo, const CampoEstatico& estatico, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverAcessoEstatico(const std::string& simbolo, const CampoEstatico& estatico, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void validarHeranca();
+    ArgumentoIR enderecoDoIid(int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR valorRepresentante(ArgumentoIR valor, const ArgumentoIR& destino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     
@@ -177,6 +178,8 @@ public:
     void resolverArgumentosChamada(const char* nome, const Vetor<Expressao>& argumentos, Vetor<ArgumentoIR>& destino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     bool prepararChamadaIndireta(const char* nome, const Vetor<Expressao>& argumentos, InstrucaoChamadaFuncaoUsuario& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverChamadaFuncaoComoValor(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR lerPosTabela(const ArgumentoIR& base, int pos, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    bool chamarPorInterface(const char* nome, const Vetor<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_ponteiros.h ===
     ArgumentoIR resolverPonteiroIndexado(const char* nome, const char* campo, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);

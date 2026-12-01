@@ -347,12 +347,48 @@ inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char
     return referenciaSlot;
 }
 
+// "Interface.iid": endereço de um array de 2 longos no .data com o IID da interface(emitido uma vez por interface)
+inline ArgumentoIR GeradorIR::enderecoDoIid(int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
+    std::string simbolo = std::string("_iid_") + espaco.nome;
+    bool jaExiste = false;
+    for(int i = 0; i < globais.tam; i++) {
+        if(simbolo == globais[i].simbolo) jaExiste = true;
+    }
+    if(!jaExiste) {
+        VariavelGlobalIR global;
+        global.simbolo = strdup(simbolo.c_str());
+        global.largura = 8;
+        global.valorInicial = 0;
+        global.ehArray = true;
+        global.quantidade = 2;
+        global.totalValores = 2;
+        global.valores = (long*)malloc(sizeof(long) * 2);
+        global.valores[0] = espaco.iid0;
+        global.valores[1] = espaco.iid1;
+        globais.empurrar(global);
+    }
+    CampoEstatico campo;
+    campo.tipo = TipoVariavel::LONGO_PONTEIRO;
+    campo.nome = nullptr;
+    campo.valorInicial = 0;
+    campo.ehFinal = false;
+    return enderecoDeGlobal(simbolo, campo, saida, ctx);
+}
+
 // resolve "nome.campo" (ou "qualquer.coisa.campo") como valor de leitura. "nome" pode ser um espaço por valor ou um parâmetro/variável "Nome*": nos dois o
 // slot guarda o endereço base, então o acesso é o mesmo.
 inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(expressao.esquerda->tipo != Expressao::Tipo::IDENTIFICADOR) {
         ArgumentoIR baseComposta = resolverExpressao(*expressao.esquerda, saida, ctx);
         return lerCampoDeBase(baseComposta, expressao.valor, saida, ctx);
+    }
+    if(strcmp(expressao.valor, "iid") == 0) {
+        ArgumentoIR variavelIid;
+        int idIid = espacos.buscar(expressao.esquerda->valor);
+        if(idIid >= 0 && espacos.declaracoes[idIid]->temIid && !ctx.variaveisLocais.buscar(expressao.esquerda->valor, &variavelIid)) {
+            return enderecoDoIid(idIid, saida, ctx);
+        }
     }
     std::string simbolo;
     const CampoEstatico* estatico = nullptr;

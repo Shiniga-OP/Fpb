@@ -594,6 +594,7 @@ struct CampoEstatico {
 struct MetodoDeclarado {
     char* nome; // dono: quem criou o método(strdup)
     bool ehSobrepor;
+    bool ehConsulta = false; // "@consulta" numa #interface: "obj.metodo(Tipo)" passa o iid de Tipo, guarda o resultado num buffer e devolve o ponteiro(0 se falhou)
     bool ehLista = false; // true se veio marcado com "@lista": é o método que recebe cada item de "Nome x = { a, b };"
 
     void liberar() {
@@ -610,9 +611,17 @@ struct DeclaracaoEspaco {
     char* base; // dono: quem criou a declaracao(strdup). nullptr se não herda
     Vetor<CampoEstatico> estaticos;
     Vetor<MetodoDeclarado> metodos; // só os não estáticos
+    bool temIid = false; // "#interface" com "iid n1, n2;": identificador de 16 bytes da interface, lido por "Interface.iid"
+    long iid0 = 0;
+    long iid1 = 0;
+    bool ehInterface = false; // "#interface": só métodos sem corpo, chamados pela tabela de funções do objeto(obj[0]); a posição na tabela é a ordem de declaração
 
     void iniciar() {
         nome = nullptr;
+        ehInterface = false;
+        temIid = false;
+        iid0 = 0;
+        iid1 = 0;
         campos.iniciar();
         base = nullptr;
         estaticos.iniciar();

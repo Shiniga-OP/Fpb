@@ -18,6 +18,7 @@ inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<Co
         oculta.argumentos.liberar();
         return;
     }
+    if(chamarPorInterface(chamada.nome, chamada.argumentos, false, nullptr, saida, ctx)) return;
     std::string nomeMetodo;
     ChamadaFuncao reescrita;
     reescrita.iniciar();
@@ -45,6 +46,134 @@ inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<Co
     ComandoIR comandoIR = montarChamada(chamada.nome, {});
     resolverArgumentosChamada(chamada.nome, chamada.argumentos, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
     saida.empurrar(comandoIR);
+}
+
+// lê o endereço de 8 bytes na posição "pos" do que "base" aponta
+inline ArgumentoIR GeradorIR::lerPosTabela(const ArgumentoIR& base, int pos, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ComandoIR comando;
+    comando.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
+    comando.instrucaoLeituraIndexada.slotDestino = slot;
+    comando.instrucaoLeituraIndexada.ponteiro = copiarArgumento(base);
+    comando.instrucaoLeituraIndexada.ponteiro.larguraElemento = 8;
+    comando.instrucaoLeituraIndexada.indice = imediatoInt(pos);
+    saida.empurrar(comando);
+    ArgumentoIR lido = argumentoSlotLargura(slot, 8);
+    lido.ehPonteiro = true;
+    lido.larguraElemento = 8;
+    return lido;
+}
+
+// "nome.metodo(args)" com "nome" do tipo "Interface*"(#interface): carrega a tabela(obj[0]), a função(tabela[pos]) e chama por endereço com "nome" como
+// primeiro argumento. A posição é a ordem de declaração do método na interface. Devolve false se "nome" não é uma interface(segue o caminho normal).
+// Empurra o comando em "saida"; com "comoValor" devolve o retorno em "resultado".
+inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    const char* ponto = strchr(nome, '.');
+    if(!ponto || ponto == nome) return false;
+    std::string base(nome, ponto - nome);
+    std::string metodo = ponto + 1;
+    ArgumentoIR variavel;
+    int id = -1;
+    if(ctx.variaveisLocais.buscar(base.c_str(), &variavel)) id = variavel.idEspaco;
+    else id = idEspacoDaGlobal(base.c_str());
+    if(id < 0 || !espacos.declaracoes[id]->ehInterface) return false;
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+    std::string nomeEspacoStr = espaco.nome;
+    int pos = -1;
+    for(int i = 0; i < espaco.metodos.tam; i++) {
+        if(strcmp(espaco.metodos[i].nome, metodo.c_str()) == 0) {
+            pos = i;
+            break;
+        }
+    }
+    if(pos < 0) throw std::runtime_error("A interface '" + nomeEspacoStr + "' não tem o método '" + metodo + "'");
+    std::string nomeFuncao = nomeEspacoStr + "_" + metodo;
+    TipoRetorno tipoRetorno;
+    funcoesUsuario.buscarTipoRetorno(nomeFuncao.c_str(), &tipoRetorno);
+    if(comoValor && tipoRetorno.ehNulo) throw std::runtime_error("O método '" + nomeFuncao + "' é 'nulo' e não pode ser usado como valor de expressão");
+
+    if(espaco.metodos[pos].ehConsulta && argumentos.tam == 1 && argumentos[0].tipo == Expressao::Tipo::IDENTIFICADOR) {
+        // "obj.obterInterface(Tipo)": o iid vem do próprio Tipo e o resultado é o ponteiro já tipado(0 se a chamada falhou)
+        int idAlvo = espacos.buscar(argumentos[0].valor);
+        ArgumentoIR local;
+        if(idAlvo >= 0 && espacos.declaracoes[idAlvo]->temIid && !ctx.variaveisLocais.buscar(argumentos[0].valor, &local)) {
+            Expressao esteConsulta;
+            esteConsulta.tipo = Expressao::Tipo::IDENTIFICADOR;
+            esteConsulta.valor = strdup(base.c_str());
+            ArgumentoIR objeto;
+            try {
+                objeto = resolverExpressao(esteConsulta, saida, ctx);
+            } catch(...) {
+                free(esteConsulta.valor);
+                throw;
+            }
+            free(esteConsulta.valor);
+            ArgumentoIR tabela = lerPosTabela(objeto, 0, saida, ctx);
+            ArgumentoIR funcao = lerPosTabela(tabela, pos, saida, ctx);
+            int slotBuffer = ctx.variaveisLocais.proximoSlot++;
+            reservarNoFrame(8, slotBuffer, saida);
+            ArgumentoIR buffer = argumentoSlotLargura(slotBuffer, 8);
+            buffer.larguraElemento = 8;
+            buffer.elementoSinalizado = true;
+            ComandoIR zerar;
+            zerar.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
+            zerar.instrucaoEscritaIndexada.ponteiro = copiarArgumento(buffer);
+            zerar.instrucaoEscritaIndexada.indice = imediatoInt(0);
+            zerar.instrucaoEscritaIndexada.valor = imediatoInt(0);
+            zerar.instrucaoEscritaIndexada.valor.larguraBytes = 8;
+            saida.empurrar(zerar);
+            ComandoIR chamada;
+            chamada.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
+            chamada.chamadaFuncaoUsuario.iniciar();
+            chamada.chamadaFuncaoUsuario.indireta = true;
+            chamada.chamadaFuncaoUsuario.enderecoAlvo = funcao;
+            chamada.chamadaFuncaoUsuario.argumentos.empurrar(objeto);
+            chamada.chamadaFuncaoUsuario.argumentos.empurrar(enderecoDoIid(idAlvo, saida, ctx));
+            chamada.chamadaFuncaoUsuario.argumentos.empurrar(copiarArgumento(buffer));
+            saida.empurrar(chamada);
+            ArgumentoIR lido = lerPosTabela(buffer, 0, saida, ctx);
+            lido.idEspaco = idAlvo;
+            if(comoValor) *resultado = lido;
+            return true;
+        }
+    }
+
+    Vetor<Expressao> args;
+    args.iniciar();
+    Expressao este;
+    este.tipo = Expressao::Tipo::IDENTIFICADOR;
+    este.valor = strdup(base.c_str());
+    args.empurrar(este);
+    for(int i = 0; i < argumentos.tam; i++) args.empurrar(argumentos[i]);
+
+    ComandoIR comando;
+    comando.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
+    comando.chamadaFuncaoUsuario.iniciar();
+    try {
+        ArgumentoIR objeto = resolverExpressao(args[0], saida, ctx);
+        ArgumentoIR tabela = lerPosTabela(objeto, 0, saida, ctx);
+        comando.chamadaFuncaoUsuario.indireta = true;
+        comando.chamadaFuncaoUsuario.enderecoAlvo = lerPosTabela(tabela, pos, saida, ctx);
+        resolverArgumentosChamada(nomeFuncao.c_str(), args, comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    } catch(...) {
+        free(este.valor);
+        args.liberar();
+        throw;
+    }
+    free(este.valor);
+    args.liberar();
+    int totalInteiros = 0;
+    int totalFlutuantes = 0;
+    for(int i = 0; i < comando.chamadaFuncaoUsuario.argumentos.tam; i++) {
+        if(comando.chamadaFuncaoUsuario.argumentos[i].ehFlutuante) totalFlutuantes++;
+        else totalInteiros++;
+    }
+    if(totalInteiros > 8 || totalFlutuantes > 8) {
+        throw std::runtime_error("Chamada por '" + nomeFuncao + "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
+    }
+    if(comoValor) *resultado = capturarChamada(comando, tipoRetorno.tipo, saida, ctx);
+    else saida.empurrar(comando);
+    return true;
 }
 
 // "X.metodo(args)" com X qualquer expressão (o parser manda ".metodo" e X em argumentos[0]): resolve X uma vez, guarda numa
@@ -211,6 +340,8 @@ inline ArgumentoIR GeradorIR::resolverChamadaFuncaoComoValor(const Expressao& ex
         restantes.liberar();
         return resultadoOculto;
     }
+    ArgumentoIR viaInterface;
+    if(chamarPorInterface(expressao.nomeFuncao, *expressao.argumentosFuncao, true, &viaInterface, saida, ctx)) return viaInterface;
     std::string nomeMetodo;
     Vetor<Expressao> novos;
     novos.iniciar();

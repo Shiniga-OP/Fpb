@@ -27,6 +27,7 @@ inline bool ehExpressaoPura(const Expressao& e) {
 inline Expressao clonarExpressaoPura(const Expressao& e) {
     Expressao c = e;
     Expressao::Tipo t = e.tipo;
+    if(t == Expressao::Tipo::CONVERSAO && e.valor) c.valor = strdup(e.valor);
     if(t == Expressao::Tipo::BYTES) {
         if(e.bytesNomeVariavel) c.bytesNomeVariavel = strdup(e.bytesNomeVariavel);
     } else if(t == Expressao::Tipo::NUMERO_LITERAL || t == Expressao::Tipo::DECIMAL_LITERAL || t == Expressao::Tipo::TEXTO_LITERAL || t == Expressao::Tipo::IDENTIFICADOR || t == Expressao::Tipo::ACESSO_CAMPO) {

@@ -10,3 +10,4 @@
 #macro POSICIONAR 9 #macrofim
 #macro CLONE 10 #macrofim
 #macro FUTEX 11 #macrofim
+#macro SAIR_GRUPO 12 #macrofim

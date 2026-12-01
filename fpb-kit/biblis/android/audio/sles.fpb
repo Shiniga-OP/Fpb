@@ -1,0 +1,75 @@
+// android/audio/sles.fpb
+#ligar "OpenSLES"
+
+#macro SL_OK 0 #macrofim
+
+int slCreateEngine(longo* saida, int nOpcoes, nulo* opcoes, int nIfaces, nulo* ids, nulo* req);
+
+// a posição do método na tabela é a ordem de declaração
+#interface SLObjeto {
+    int realizar(int async);
+    int retomar(int async);
+    int obterEstado(nulo* estado);
+    @consulta int obterInterface(nulo* iid, nulo* destino);
+    int registrarRetorno(nulo* f, nulo* contexto);
+    int abortar();
+    nulo destruir();
+}
+
+#interface SLMotor {
+    iid 0x11DBDDD48D97C260, 0x1BC5D5A50200958F;
+    int reservado0();
+    int reservado1();
+    int criarPlayer(longo* saida, SLFonte* fonte, SLFonte* destino, int nIfaces, longo* ids, longo* req);
+    int reservado3();
+    int reservado4();
+    int reservado5();
+    int reservado6();
+    int criarMix(longo* saida, int nIfaces, nulo* ids, nulo* req);
+}
+
+#interface SLTocar {
+    iid 0x11DBDDD7EF0BD9C0, 0x1BC5D5A50200BF49;
+    int definirEstado(int estado);
+    int obterEstado(nulo* estado);
+}
+
+#interface SLFila {
+    iid 0x11DBDDD42BC99CC0, 0x1BC5D5A502008D99;
+    int enfileirar(nulo* dados, int tam);
+    int limpar();
+    int obterEstado(SLFilaEstado* estado);
+}
+
+#espaco SLFilaLoc {
+    int tipo;
+    int numBuffers;
+}
+#espaco SLPcmFmt {
+    int tipo;
+    int canais;
+    int taxaMilihz;
+    int bits;
+    int container;
+    int mascara;
+    int endian;
+}
+#espaco SLFonte {
+    nulo* loc;
+    nulo* fmt;
+}
+#espaco SLMixLoc {
+    int tipo;
+    int pad;
+    nulo* mix;
+}
+#espaco SLFilaEstado {
+    int contagem;
+    int indice;
+}
+
+#classe SLES {
+    estatico int criarMotor(longo* saida, int nOpcoes, nulo* opcoes, int nIfaces, nulo* ids, nulo* req) {
+        retorne slCreateEngine(saida, nOpcoes, opcoes, nIfaces, ids, req);
+    }
+}

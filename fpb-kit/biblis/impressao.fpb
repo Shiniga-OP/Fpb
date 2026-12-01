@@ -101,5 +101,5 @@ nulo escreverf(car* fmt, longo... args) {
 }
 
 nulo sair(int codigo) {
-    #chamada_sistema SAIR, codigo;
+    #chamada_sistema SAIR_GRUPO, codigo;
 }

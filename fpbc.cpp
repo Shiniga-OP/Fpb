@@ -16,6 +16,7 @@
 #include "util/arquiteturas/arq.h"
 #include "util/arquiteturas/arm64/arm64.h"
 #include "util/ligador.h"
+#include "otimi/registro.h"
 
 // informações:
 static std::string versaoAtual = "0.0.2";
@@ -42,6 +43,8 @@ struct Opcoes {
     bool manterAsm = false;
     bool usarPie = false;
     bool modoDiag = false;
+    int nivelOtimizacao = 0;
+    bool otimiVerboso = false;
 };
 
 // registro de arquiteturas disponiveis. Para adicionar uma nova arquitetura,
@@ -114,6 +117,12 @@ static int lerOpcoes(int argc, char** argv, Opcoes& opcoes) {
             opcoes.modoDiag = true;
         } else if(argumento == "--arquivo") {
             opcoes.caminhoReal = argv[++i];
+        } else if(argumento == "-O0") {
+            opcoes.nivelOtimizacao = 0;
+        } else if(argumento == "-O1") {
+            opcoes.nivelOtimizacao = 1;
+        } else if(argumento == "-otimi-info") {
+            opcoes.otimiVerboso = true;
         } else if(argumento == "-" || argumento[0] != '-') {
             opcoes.caminhoFonte = argumento;
         }
@@ -183,6 +192,12 @@ int main(int argc, char** argv) {
         auto programa = analisador.analisar();
         if(!diagnosticos().empty()) return relatar(opcoes.modoDiag, idPrincipal);
         auto programaIR = geradorIR.gerar(programa);
+        
+        Otimizador otimizador;
+        registrarOtimizacoes(otimizador);
+        otimizador.nivel = opcoes.nivelOtimizacao;
+        otimizador.verboso = opcoes.otimiVerboso;
+        otimizador.executar(programaIR);
         if(opcoes.modoDiag || !diagnosticos().empty()) return relatar(opcoes.modoDiag, idPrincipal);
 
         // libera memoria manual da AST/tokens(sem RAII, entao liberamos explicitamente)

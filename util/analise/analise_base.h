@@ -18,13 +18,16 @@ inline Programa Analisador::analisar() {
                 programa.espacos.empurrar(analisarEspaco());
             } else if(verificar(TipoToken::CLASSE) || verificar(TipoToken::INTERFACE)) {
                 analisarClasse(programa);
-            } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::VEZES)) {
+            } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
                 programa.funcoes.empurrar(analisarFuncao());
-            } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "exportar") == 0) {
-                pos += 2;
-                DeclaracaoFuncao funcao = analisarFuncao();
-                funcao.ehExportada = true;
-                programa.funcoes.empurrar(funcao);
+            } else if(consumirAnotacao("exportar")) {
+                if(verificar(TipoToken::CLASSE) || verificar(TipoToken::INTERFACE)) {
+                    analisarClasse(programa, true);
+                } else {
+                    DeclaracaoFuncao funcao = analisarFuncao();
+                    funcao.ehExportada = true;
+                    programa.funcoes.empurrar(funcao);
+                }
             } else if(verificar(TipoToken::ESTATICO)) {
                 pos++;
                 programa.variaveisGlobais.empurrar(analisarDeclaracaoVariavel(true));
@@ -43,6 +46,13 @@ inline const Token& Analisador::atual() {
     return tokens[pos];
 }
 
+// tipo do token "desl" posições à frente de "pos"; fora do vetor devolve FIM_ARQUIVO.
+inline TipoToken Analisador::tipoEm(int desl) {
+    size_t i = pos + desl;
+    if(i >= (size_t)tokens.tam) return TipoToken::FIM_ARQUIVO;
+    return tokens[i].tipo;
+}
+
 inline bool Analisador::verificar(TipoToken tipo) {
     return atual().tipo == tipo;
 }
@@ -52,6 +62,23 @@ inline const Token& Analisador::consumir(TipoToken tipo, const char* mensagemErr
     return tokens[pos++];
 }
 
+// o ';' final é opcional em quase todo comando.
+inline void Analisador::pularPontoVirgula() {
+    if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+}
+
+// true se o token atual é "@nome".
+inline bool Analisador::ehAnotacao(const char* nome) {
+    return verificar(TipoToken::ARROBA) && tipoEm(1) == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, nome) == 0;
+}
+
+// consome "@nome" se ele for o atual.
+inline bool Analisador::consumirAnotacao(const char* nome) {
+    if(!ehAnotacao(nome)) return false;
+    pos += 2;
+    return true;
+}
+
 inline void Analisador::erro(const char* mensagem) {
     throw erroNoToken(ERRO_SINTAXE, mensagem, atual(), notaEncontrado(atual()));
 }
@@ -59,7 +86,7 @@ inline void Analisador::erro(const char* mensagem) {
 inline Inclusao Analisador::analisarInclusao(TipoToken diretiva) {
     pos++;
     const Token& caminho = consumir(TipoToken::TEXTO, "esperado texto entre aspas após a diretiva");
-    if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+    pularPontoVirgula();
     Inclusao inc;
     inc.caminho = strdup(caminho.valor);
     inc.linha = caminho.linha;

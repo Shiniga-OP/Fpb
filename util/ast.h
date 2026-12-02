@@ -108,20 +108,20 @@ struct Expressao {
         NOVO, // "novo Nome(args)": nomeFuncao = nome da classe, argumentosFuncao = argumentos do construtor
         REGISTRADOR_SISTEMA, // "#ler_reg<NOME>" (esquerda == nullptr) ou "#escrever_reg<NOME, valor>" (esquerda = valor). valor = nome do registrador
         LISTA // "{ a, b, c }": argumentosFuncao = itens(cada item pode ser outra LISTA). Só vale na inicialização de variável de espaço com método "@lista"
-    } tipo;
-    char* valor; // dono: quem criou a expressao(strdup). usado quando tipo != BINARIA e tipo != CONVERSAO e tipo != CHAMADA_FUNCAO e tipo != BYTES e tipo != INDEXACAO e tipo != CHAMADA_SISTEMA
-    OperadorAritmetico operadorAritmetico; // usado quando tipo == BINARIA
-    TipoVariavel tipoConversao; // usado quando tipo == CONVERSAO: tipo alvo da conversão, ex: (car) ou (int)
-    Expressao* esquerda; // dono: quem criou a expressao(alocado com new). valido se tipo == BINARIA(operando esquerdo), CONVERSAO(subexpressao convertida) ou INDEXACAO(ponteiro sendo indexado, ex: "txt" em txt[i])
-    Expressao* direita; // dono: idem. válido se tipo == BINARIA ou INDEXACAO(indice, ex: "i" em txt[i])
-    char* nomeFuncao; // dono: quem criou a expressao(strdup). usado quando tipo == CHAMADA_FUNCAO
-    Vetor<Expressao>* argumentosFuncao; // dono: quem criou a expressao(alocado com new). usado quando tipo == CHAMADA_FUNCAO
-    bool bytesEhTipoLiteral; // usado quando tipo == BYTES: true se veio de bytes(int/car/car*), false se veio de bytes(variavel)
-    TipoVariavel bytesTipoLiteral; // usado quando tipo == BYTES e bytesEhTipoLiteral == true
-    char* bytesNomeVariavel; // dono: quem criou a expressao(strdup). usado quando tipo == BYTES e bytesEhTipoLiteral == false
-    bool enderecoDeValor; // usado quando tipo == ENDERECO: true em "@(expr)"(o valor de expr é tratado como endereço), false em "@nome"(endereço da variável "nome"). "esquerda" guarda expr ou o IDENTIFICADOR
-    ChamadaSistemaCrua* chamadaSistema; // dono: quem criou a expressao(alocado com new). usado quando tipo == CHAMADA_SISTEMA: "#chamada_sistema id, arg1, ...;" usada como EXPRESSAO(ex: "retorne #chamada_sistema ...;", "escrever(#chamada_sistema ...)", dentro de "se(#chamada_sistema ... == 0)"). O valor da expressao e' o retorno da syscall(x0), igual "nome = #chamada_sistema ..." na declaracao/reatribuicao, so que aqui embutido dentro de outra expressao maior em vez de sozinho num comando.
-    Condicao* condicaoTernaria; // dono: quem criou a expressao(alocado com new). usado quando tipo == TERNARIA: "esquerda" é o valor se verdadeira e "direita" o valor se falsa
+    } tipo = Tipo::IDENTIFICADOR;
+    char* valor = nullptr; // dono: quem criou a expressao(strdup). usado quando tipo != BINARIA e tipo != CONVERSAO e tipo != CHAMADA_FUNCAO e tipo != BYTES e tipo != INDEXACAO e tipo != CHAMADA_SISTEMA
+    OperadorAritmetico operadorAritmetico{}; // usado quando tipo == BINARIA
+    TipoVariavel tipoConversao{}; // usado quando tipo == CONVERSAO: tipo alvo da conversão, ex: (car) ou (int)
+    Expressao* esquerda = nullptr; // dono: quem criou a expressao(alocado com new). valido se tipo == BINARIA(operando esquerdo), CONVERSAO(subexpressao convertida) ou INDEXACAO(ponteiro sendo indexado, ex: "txt" em txt[i])
+    Expressao* direita = nullptr; // dono: idem. válido se tipo == BINARIA ou INDEXACAO(indice, ex: "i" em txt[i])
+    char* nomeFuncao = nullptr; // dono: quem criou a expressao(strdup). usado quando tipo == CHAMADA_FUNCAO
+    Vetor<Expressao>* argumentosFuncao = nullptr; // dono: quem criou a expressao(alocado com new). usado quando tipo == CHAMADA_FUNCAO
+    bool bytesEhTipoLiteral = false; // usado quando tipo == BYTES: true se veio de bytes(int/car/car*), false se veio de bytes(variavel)
+    TipoVariavel bytesTipoLiteral{}; // usado quando tipo == BYTES e bytesEhTipoLiteral == true
+    char* bytesNomeVariavel = nullptr; // dono: quem criou a expressao(strdup). usado quando tipo == BYTES e bytesEhTipoLiteral == false
+    bool enderecoDeValor = false; // usado quando tipo == ENDERECO: true em "@(expr)"(o valor de expr é tratado como endereço), false em "@nome"(endereço da variável "nome"). "esquerda" guarda expr ou o IDENTIFICADOR
+    ChamadaSistemaCrua* chamadaSistema = nullptr; // dono: quem criou a expressao(alocado com new). usado quando tipo == CHAMADA_SISTEMA: "#chamada_sistema id, arg1, ...;" usada como EXPRESSAO(ex: "retorne #chamada_sistema ...;", "escrever(#chamada_sistema ...)", dentro de "se(#chamada_sistema ... == 0)"). O valor da expressao e' o retorno da syscall(x0), igual "nome = #chamada_sistema ..." na declaracao/reatribuicao, so que aqui embutido dentro de outra expressao maior em vez de sozinho num comando.
+    Condicao* condicaoTernaria = nullptr; // dono: quem criou a expressao(alocado com new). usado quando tipo == TERNARIA: "esquerda" é o valor se verdadeira e "direita" o valor se falsa
     
     void liberar() {
         free(valor);
@@ -175,6 +175,23 @@ struct Expressao {
     void liberarChamadaSistemaDeExpressao(); // implementada apos ChamadaSistemaCrua estar definida por completo(ver mais abaixo no arquivo)
     void liberarCondicaoTernaria(); // implementada apos Condicao estar definida por completo
 };
+
+// "nome" como expressão IDENTIFICADOR(copia o texto: quem recebe libera com liberar() ou free(valor)).
+inline Expressao criarIdentificador(const char* nome) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::IDENTIFICADOR;
+    e.valor = strdup(nome);
+    return e;
+}
+
+// "base.campo" como expressão ACESSO_CAMPO(esquerda = IDENTIFICADOR base). liberar() solta tudo.
+inline Expressao criarAcessoCampo(const char* base, const char* campo) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::ACESSO_CAMPO;
+    e.valor = strdup(campo);
+    e.esquerda = new Expressao(criarIdentificador(base));
+    return e;
+}
 
 // uma chamada de funcao dentro de um corpo: escrever("Ola\n");
 struct ChamadaFuncao {
@@ -568,7 +585,7 @@ struct DeclaracaoFuncao {
 struct CampoEspaco {
     TipoVariavel tipo;
     char* nome; // dono: quem criou o campo(strdup)
-    char* nomeEspaco;
+    char* nomeEspaco = nullptr; // nome do #espaco quando tipo == ESPACO_PONTEIRO, senão nullptr
     bool ehRepresentante = false; // true se declarado com "representante": é o campo que "xs[i]" indexa
 
     void liberar() {
@@ -596,6 +613,12 @@ struct MetodoDeclarado {
     bool ehSobrepor;
     bool ehConsulta = false; // "@consulta" numa #interface: "obj.metodo(Tipo)" passa o iid de Tipo, guarda o resultado num buffer e devolve o ponteiro(0 se falhou)
     bool ehLista = false; // true se veio marcado com "@lista": é o método que recebe cada item de "Nome x = { a, b };"
+    bool ehUnico = false; // "@unico": nenhuma subclasse pode sobrepor este método
+    // posição do nome do método no fonte(no destrutor, "~Nome"), pros erros de validarHeranca. arquivo -1 = sem posição
+    int arquivo = -1;
+    int linha = 0;
+    int coluna = 0;
+    int tam = 0;
 
     void liberar() {
         free(nome);
@@ -615,10 +638,12 @@ struct DeclaracaoEspaco {
     long iid0 = 0;
     long iid1 = 0;
     bool ehInterface = false; // "#interface": só métodos sem corpo, chamados pela tabela de funções do objeto(obj[0]); a posição na tabela é a ordem de declaração
+    bool ehExportada = false; // "@exportar #classe": os métodos são exportados da .so e quem usa a classe não sabe quem a sobrepõe, então o método sem "@unico" sempre vai pela tabela
 
     void iniciar() {
         nome = nullptr;
         ehInterface = false;
+        ehExportada = false;
         temIid = false;
         iid0 = 0;
         iid1 = 0;

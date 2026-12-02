@@ -1,21 +1,22 @@
 // util/ir/gerador_espacos.h
 #pragma once
 #include "geradorir.h"
+#include "emissao_ir.h"
+#include "../diagnostico.h"
+#include <vector>
+#include <string>
 
-// registra cada #espaco de "programa" na tabela global, checando nome de espaço repetido(programa principal ou biblioteca
-// anterior) e nome de campo repetido dentro do mesmo espaço. "origem" é usada só na mensagem de erro.
+// registra cada #espaco de "programa" na tabela global, checando nome de espaço e de campo repetidos. "origem" só entra na mensagem de erro.
 inline void GeradorIR::registrarEspacos(const Programa& programa, const std::string& origem) {
     for(int i = 0; i < programa.espacos.tam; i++) {
         const DeclaracaoEspaco& espaco = programa.espacos[i];
-        std::string nomeStr = espaco.nome;
         if(espacos.buscar(espaco.nome) >= 0) {
-            throw std::runtime_error("Espaço '" + nomeStr + "' definido mais de uma vez (conflito ao incluir '" + origem + "')");
+            falhar("Espaço '", espaco.nome, "' definido mais de uma vez (conflito ao incluir '", origem, "')");
         }
         for(int a = 0; a < espaco.campos.tam; a++) {
             for(int b = a + 1; b < espaco.campos.tam; b++) {
                 if(strcmp(espaco.campos[a].nome, espaco.campos[b].nome) == 0) {
-                    std::string campoStr = espaco.campos[a].nome;
-                    throw std::runtime_error("Espaço '" + nomeStr + "' tem o campo '" + campoStr + "' repetido");
+                    falhar("Espaço '", espaco.nome, "' tem o campo '", espaco.campos[a].nome, "' repetido");
                 }
             }
         }
@@ -26,14 +27,11 @@ inline void GeradorIR::registrarEspacos(const Programa& programa, const std::str
 // id do espaço de nome "nome"(erro se não existir).
 inline int GeradorIR::obterIdEspaco(const char* nome) {
     int id = espacos.buscar(nome);
-    if(id < 0) {
-        std::string nomeStr = nome;
-        throw std::runtime_error("Espaço '" + nomeStr + "' não foi declarado (faltou #incluir a biblioteca correta?)");
-    }
+    if(id < 0) falhar("Espaço '", nome, "' não foi declarado (faltou #incluir a biblioteca correta?)");
     return id;
 }
 
-// id da base de "idEspaco"(#classe Nome herda Base), ou -1 se não herda. validarHeranca já garantiu que a base existe.
+// id da base de "idEspaco", ou -1 se não herda. validarHeranca já garantiu que a base existe.
 inline int GeradorIR::baseDoEspaco(int idEspaco) {
     const char* base = espacos.declaracoes[idEspaco]->base;
     if(!base) return -1;
@@ -78,7 +76,7 @@ inline const CampoEspaco* GeradorIR::campoRepresentante(int idEspaco) {
 // objeto de classe com "representante" usado onde se espera o tipo do representante(ex: Texto onde se espera car*): vale o campo, não o objeto.
 inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) return valor;
-    // destino é espaço(Nome ou Nome*): o próprio objeto já é o valor esperado. Sem isso, em Vetor<Vetor<int>> o representante(Vetor_int*) bate com o "este"(ESPACO_PONTEIRO) e o objeto é trocado pelo campo "dados"
+    // destino espaço(Nome ou Nome*): o próprio objeto já serve. Sem isso, em Vetor<Vetor<int>> o representante bateria com o "este" e seria trocado pelo campo "dados"
     if(tipoDestino == TipoVariavel::ESPACO || tipoDestino == TipoVariavel::ESPACO_PONTEIRO) return valor;
     const CampoEspaco* representante = campoRepresentante(valor.idEspaco);
     if(!representante || representante->tipo != tipoDestino) return valor;
@@ -98,66 +96,121 @@ inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, const Argume
 
 // true se "idEspaco" é "idBase" ou herda dele(direta ou indiretamente): um Derivada* serve onde se espera Base*.
 inline bool GeradorIR::ehSubespaco(int idEspaco, int idBase) {
-    int id = idEspaco;
-    while(id >= 0) {
+    for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
         if(id == idBase) return true;
-        id = baseDoEspaco(id);
     }
     return false;
 }
 
 // acha a função "Classe_metodo" subindo da classe pela cadeia de bases. Sem despacho virtual: vale a classe do tipo declarado da variável.
 inline bool GeradorIR::buscarMetodo(int idEspaco, const char* metodo, std::string& nomeFuncao) {
-    int id = idEspaco;
-    while(id >= 0) {
-        std::string candidato = std::string(espacos.declaracoes[id]->nome) + "_" + metodo;
+    for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        std::string candidato = juntar(espacos.declaracoes[id]->nome, "_", metodo);
         int totalParametros;
         if(funcoesUsuario.buscar(candidato.c_str(), &totalParametros)) {
             nomeFuncao = candidato;
             return true;
         }
-        id = baseDoEspaco(id);
+    }
+    return false;
+}
+
+// true se a classe tem alguma função(método ou construtor) marcada "@exportar": ela cruza a fronteira do .so.
+inline bool GeradorIR::classeExportada(int idEspaco) {
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
+    for(int m = 0; m < espaco.metodos.tam; m++) {
+        std::string nomeFuncao = juntar(espaco.nome, "_", espaco.metodos[m].nome);
+        const DeclaracaoFuncao* declaracao = nullptr;
+        if(corposFuncoesUsuario.buscar(nomeFuncao.c_str(), &declaracao) && declaracao && declaracao->ehExportada) return true;
+    }
+    return false;
+}
+
+// regra do .so: quem compila a biblioteca não vê as subclasses do cliente, e o cliente não vê o que a biblioteca chama direto. Então um método de classe
+// exportada(ou de qualquer base dela) que não é "@unico" sempre vai pela tabela. Construtor, destrutor e #interface ficam de fora.
+// Vale igual na biblioteca e no executável: o layout(ponteiro na posição 0) tem que bater nos dois lados.
+inline bool GeradorIR::metodoForcadoPorExportacao(int idEspaco, const char* metodo) {
+    if(metodo[0] == '.') return false;
+    if(espacos.declaracoes[idEspaco]->ehInterface) return false;
+    if(metodoEhUnico(idEspaco, metodo)) return false;
+    for(int i = 0; i < espacos.declaracoes.tam; i++) {
+        if(ehSubespaco(i, idEspaco) && classeExportada(i)) return true;
+    }
+    return false;
+}
+
+// true se alguma subclasse(direta ou indireta) de "idEspaco" sobrepõe "metodo". Chamar com o tipo declarado da variável: com Derivada*, só as subclasses de Derivada contam.
+inline bool GeradorIR::metodoEhSobreposto(int idEspaco, const char* metodo) {
+    if(metodoForcadoPorExportacao(idEspaco, metodo)) return true;
+    for(int i = 0; i < espacos.declaracoes.tam; i++) {
+        if(i == idEspaco || !ehSubespaco(i, idEspaco)) continue;
+        const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
+        for(int m = 0; m < espaco.metodos.tam; m++) {
+            if(espaco.metodos[m].ehSobrepor && strcmp(espaco.metodos[m].nome, metodo) == 0) return true;
+        }
+    }
+    return false;
+}
+
+// true se o método visto por "idEspaco"(o declarado na própria classe ou na base mais próxima) é "@unico".
+inline bool GeradorIR::metodoEhUnico(int idEspaco, const char* metodo) {
+    for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+        for(int m = 0; m < espaco.metodos.tam; m++) {
+            if(strcmp(espaco.metodos[m].nome, metodo) == 0) return espaco.metodos[m].ehUnico;
+        }
     }
     return false;
 }
 
 // campo estatico "campo" da classe ou de uma base. "simbolo" recebe o nome da variável global(da classe que declarou o campo).
+// Campo estatico não-final é a global escalar "Classe.campo"(registrada em globaisDeclarados): vem em campoGlobalAtual.
 inline const CampoEstatico* GeradorIR::buscarEstatico(int idEspaco, const char* campo, std::string& simbolo) {
-    int id = idEspaco;
-    while(id >= 0) {
+    for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
         for(int i = 0; i < espaco.estaticos.tam; i++) {
             if(strcmp(espaco.estaticos[i].nome, campo) == 0) {
-                simbolo = std::string("_estatico_") + espaco.nome + "_" + campo;
+                simbolo = juntar("_estatico_", espaco.nome, "_", campo);
                 return &espaco.estaticos[i];
             }
         }
-        id = baseDoEspaco(id);
+        std::string completo = juntar(espaco.nome, ".", campo);
+        if(buscarGlobalEscalar(completo.c_str(), campoGlobalAtual, simbolo)) return &campoGlobalAtual;
     }
     return nullptr;
 }
 
-// "nomeBase.campo" é um campo estatico? "nomeBase" pode ser o nome de uma classe ou uma variável de espaço(que não tenha um campo de instância com esse nome).
-inline bool GeradorIR::localizarEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx, std::string& simbolo, const CampoEstatico** estatico) {
-    int id;
+// id da classe de "nomeBase.campo" estatico: "nomeBase" é o nome de uma classe ou uma variável de espaço(sem campo de instância com esse nome). -1 se não for.
+inline int GeradorIR::idClasseDoEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx) {
     ArgumentoIR variavel;
     if(ctx.variaveisLocais.buscar(nomeBase, &variavel)) {
-        if(variavel.idEspaco < 0) return false;
-        if(existeCampo(variavel.idEspaco, campo)) return false;
-        id = variavel.idEspaco;
-    } else {
-        id = espacos.buscar(nomeBase);
-        if(id < 0) return false;
+        if(variavel.idEspaco < 0 || existeCampo(variavel.idEspaco, campo)) return -1;
+        return variavel.idEspaco;
     }
+    return espacos.buscar(nomeBase);
+}
+
+// "nomeBase.campo" é um campo estatico escalar(constante "final" ou global "Classe.campo")?
+inline bool GeradorIR::localizarEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx, std::string& simbolo, const CampoEstatico** estatico) {
+    int id = idClasseDoEstatico(nomeBase, campo, ctx);
+    if(id < 0) return false;
     *estatico = buscarEstatico(id, campo, simbolo);
     return *estatico != nullptr;
 }
 
+// "nomeBase.campo" estatico que é array ou espaço por valor: vincularGlobais já ligou a global a um slot chamado "Classe.campo"(sobe pelas bases).
+inline bool GeradorIR::localizarGlobalDeClasse(const char* nomeBase, const char* campo, ContextoFuncao& ctx, ArgumentoIR* resultado) {
+    int id = idClasseDoEstatico(nomeBase, campo, ctx);
+    for(int i = id; i >= 0; i = baseDoEspaco(i)) {
+        std::string completo = juntar(espacos.declaracoes[i]->nome, ".", campo);
+        if(ctx.variaveisLocais.buscar(completo.c_str(), resultado)) return true;
+    }
+    return false;
+}
+
 // guarda a variável global na lista que vai pro ProgramaIR(só as usadas são emitidas, sem repetir).
 inline void GeradorIR::registrarGlobalUsada(const std::string& simbolo, int largura, long valorInicial) {
-    for(int i = 0; i < globais.tam; i++) {
-        if(simbolo == globais[i].simbolo) return;
-    }
+    if(temGlobal(globais, simbolo)) return;
     VariavelGlobalIR global;
     global.simbolo = strdup(simbolo.c_str());
     global.largura = largura;
@@ -177,12 +230,7 @@ inline ArgumentoIR GeradorIR::enderecoDeGlobal(const std::string& simbolo, const
     textoSimbolo.larguraBytes = 8;
     textoSimbolo.ehPonteiro = true;
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    comandoIR.instrucaoReatribuicao.slotDestino = slot;
-    comandoIR.instrucaoReatribuicao.valor = textoSimbolo;
-    comandoIR.instrucaoReatribuicao.larguraDestino = 8;
-    saida.empurrar(comandoIR);
+    empurrarReatribuicao(saida, slot, textoSimbolo, 8);
 
     ArgumentoIR endereco = argumentoSlotLargura(slot, 8);
     endereco.ehPonteiro = true;
@@ -195,90 +243,154 @@ inline ArgumentoIR GeradorIR::resolverAcessoEstatico(const std::string& simbolo,
     if(estatico.ehFinal) return constanteDoTipo(estatico.valorInicial, estatico.tipo); // constante: sem global, sem leitura
     ArgumentoIR endereco = enderecoDeGlobal(simbolo, estatico, saida, ctx);
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
-    comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
-    comandoIR.instrucaoLeituraIndexada.ponteiro = endereco;
-    comandoIR.instrucaoLeituraIndexada.indice = imediatoInt(0);
-    saida.empurrar(comandoIR);
-
+    empurrarLeituraIndexada(saida, slot, endereco, imediatoInt(0));
     return argumentoSlot(slot, estatico.tipo);
 }
 
-// confere a herança depois que todos os espaços(do programa e das bibliotecas) foram registrados: base existe, sem ciclo, sem campo repetido
-// na cadeia, campo estatico sem conflito e "@sobrepor" batendo com um método da base("criar" é construtor: não precisa de "@sobrepor").
+// erro de um método em validarHeranca: registra apontando o nome do método no fonte e deixa a validação seguir pros outros métodos.
+// Método sem posição(montado pelo compilador, arquivo -1) não tem onde apontar: aborta.
+inline void erroNoMetodo(const MetodoDeclarado& metodo, const std::string& mensagem) {
+    if(metodo.arquivo < 0) throw std::runtime_error(mensagem);
+    registrarDiagnostico(ERRO_SINTAXE, mensagem.c_str(), metodo.arquivo, metodo.linha, metodo.coluna, metodo.tam);
+}
+
+// confere a herança depois que todos os espaços foram registrados: base existe, sem ciclo, sem campo repetido na cadeia, estatico sem conflito e
+// "@sobrepor" batendo com um método da base("criar" é construtor: não precisa de "@sobrepor").
+// Os erros de método são registrados com a posição do método e não param a validação; os outros abortam.
 inline void GeradorIR::validarHeranca() {
     int total = espacos.declaracoes.tam;
     for(int i = 0; i < total; i++) {
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
         if(!espaco.base) continue;
-        std::string nomeStr = espaco.nome;
-        std::string baseStr = espaco.base;
         if(espacos.buscar(espaco.base) < 0) {
-            throw std::runtime_error("Classe '" + nomeStr + "' herda de '" + baseStr + "', que não foi declarada (faltou #incluir a biblioteca correta?)");
+            falhar("Classe '", espaco.nome, "' herda de '", espaco.base, "', que não foi declarada (faltou #incluir a biblioteca correta?)");
         }
         int id = i;
         int passos = 0;
         while(id >= 0) {
-            if(++passos > total) throw std::runtime_error("Herança circular envolvendo '" + nomeStr + "'");
+            if(++passos > total) falhar("Herança circular envolvendo '", espaco.nome, "'");
             id = baseDoEspaco(id);
         }
     }
     for(int i = 0; i < total; i++) {
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
-        std::string nomeStr = espaco.nome;
         int idBase = baseDoEspaco(i);
         for(int c = 0; c < espaco.campos.tam; c++) {
             if(idBase >= 0 && existeCampo(idBase, espaco.campos[c].nome)) {
-                std::string campoStr = espaco.campos[c].nome;
-                throw std::runtime_error("O campo '" + campoStr + "' de '" + nomeStr + "' já existe numa classe base");
+                falhar("O campo '", espaco.campos[c].nome, "' de '", espaco.nome, "' já existe numa classe base");
             }
         }
         for(int e = 0; e < espaco.estaticos.tam; e++) {
-            std::string estaticoStr = espaco.estaticos[e].nome;
-            if(existeCampo(i, espaco.estaticos[e].nome)) {
-                throw std::runtime_error("'" + nomeStr + "." + estaticoStr + "' é campo estatico e campo de instância ao mesmo tempo");
+            const char* nomeEstatico = espaco.estaticos[e].nome;
+            if(existeCampo(i, nomeEstatico)) {
+                falhar("'", espaco.nome, ".", nomeEstatico, "' é campo estatico e campo de instância ao mesmo tempo");
             }
             for(int f = e + 1; f < espaco.estaticos.tam; f++) {
-                if(strcmp(espaco.estaticos[e].nome, espaco.estaticos[f].nome) == 0) {
-                    throw std::runtime_error("Classe '" + nomeStr + "' tem o campo estatico '" + estaticoStr + "' repetido");
+                if(strcmp(nomeEstatico, espaco.estaticos[f].nome) == 0) {
+                    falhar("Classe '", espaco.nome, "' tem o campo estatico '", nomeEstatico, "' repetido");
                 }
             }
         }
         for(int m = 0; m < espaco.metodos.tam; m++) {
             const MetodoDeclarado& metodo = espaco.metodos[m];
-            std::string metodoStr = metodo.nome;
+            bool ehConstrutor = metodo.nome[0] == '.'; // construtor e destrutor não precisam de @sobrepor
+            if(metodo.ehUnico && ehConstrutor) {
+                erroNoMetodo(metodo, juntar("'@unico' não vale em construtor nem destrutor ('", espaco.nome, ".", metodo.nome, "')"));
+                continue;
+            }
+            if(metodo.ehUnico && espaco.ehInterface) {
+                erroNoMetodo(metodo, juntar("'@unico' não vale em método de #interface ('", espaco.nome, ".", metodo.nome, "')"));
+                continue;
+            }
             bool achou = false;
-            std::string donoStr;
-            int ancestral = idBase;
-            while(ancestral >= 0 && !achou) {
+            bool ancestralUnico = false;
+            const char* dono = nullptr;
+            for(int ancestral = idBase; ancestral >= 0 && !achou; ancestral = baseDoEspaco(ancestral)) {
                 const DeclaracaoEspaco& espacoAncestral = *espacos.declaracoes[ancestral];
                 for(int k = 0; k < espacoAncestral.metodos.tam; k++) {
                     if(strcmp(espacoAncestral.metodos[k].nome, metodo.nome) == 0) {
                         achou = true;
-                        donoStr = espacoAncestral.nome;
+                        ancestralUnico = espacoAncestral.metodos[k].ehUnico;
+                        dono = espacoAncestral.nome;
                         break;
                     }
                 }
-                ancestral = baseDoEspaco(ancestral);
             }
-            bool ehConstrutor = metodo.nome[0] == '.'; // construtor e destrutor não precisam de @sobrepor
-            if(achou && !metodo.ehSobrepor && !ehConstrutor) {
-                throw std::runtime_error("O método '" + nomeStr + "." + metodoStr + "' já existe em '" + donoStr + "': marque com @sobrepor");
-            }
-            if(!achou && metodo.ehSobrepor) {
-                throw std::runtime_error("'@sobrepor' em '" + nomeStr + "." + metodoStr + "', mas nenhuma classe base tem esse método");
+            if(achou && ancestralUnico && !ehConstrutor) {
+                erroNoMetodo(metodo, juntar("O método '", dono, ".", metodo.nome, "' é @unico e não pode ser sobreposto em '", espaco.nome, "'"));
+            } else if(achou && !metodo.ehSobrepor && !ehConstrutor) {
+                erroNoMetodo(metodo, juntar("O método '", espaco.nome, ".", metodo.nome, "' já existe em '", dono, "': marque com @sobrepor"));
+            } else if(!achou && metodo.ehSobrepor) {
+                erroNoMetodo(metodo, juntar("'@sobrepor' em '", espaco.nome, ".", metodo.nome, "', mas nenhuma classe base tem esse método"));
             }
         }
     }
 }
 
-// posição(em bytes, a partir do endereço base) e tipo do campo "campo" do espaço "idEspaco". Layout calculado na hora, sem guardar: os campos da base
-// vêm primeiro(mesmas posições na derivada, então um Derivada* serve como Base*) e cada campo é alinhado à própria largura(larguraDoTipo), então a posição
-// é sempre múltipla da largura. Isso é o que permite reusar LEITURA_INDEXADA/ESCRITA_INDEXADA com índice imediato = pos / largura, sem instrução nova no IR.
+// classe mais acima da cadeia de bases de "idEspaco"(ela mesma, se não herda).
+inline int GeradorIR::raizDaHierarquia(int idEspaco) {
+    int id = idEspaco;
+    while(baseDoEspaco(id) >= 0) id = baseDoEspaco(id);
+    return id;
+}
+
+// true se a hierarquia de "idEspaco" tem polimorfismo(algum "@sobrepor" na raiz ou abaixo dela): só então o objeto ganha o ponteiro da tabela
+// de métodos na posição 0. A decisão é da hierarquia inteira: Derivada* precisa servir como Base*, então todas têm o mesmo layout.
+inline bool GeradorIR::temTabela(int idEspaco) {
+    int raiz = raizDaHierarquia(idEspaco);
+    for(int i = 0; i < espacos.declaracoes.tam; i++) {
+        if(!ehSubespaco(i, raiz)) continue;
+        const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
+        for(int m = 0; m < espaco.metodos.tam; m++) {
+            if(espaco.metodos[m].ehSobrepor || metodoForcadoPorExportacao(i, espaco.metodos[m].nome)) return true;
+        }
+    }
+    return false;
+}
+
+// bytes reservados no começo do objeto: 8 pro ponteiro da tabela(posição 0), ou 0 se a hierarquia não tem polimorfismo.
+inline int GeradorIR::tamCabecalho(int idEspaco) {
+    return temTabela(idEspaco) ? 8 : 0;
+}
+
+// nomes dos métodos que ocupam a tabela da hierarquia de "idEspaco": os que algum "@sobrepor" da hierarquia sobrepõe, na ordem do primeiro "@sobrepor".
+// Mesma lista pra toda classe da hierarquia, então a posição de um método é a mesma em Base e Derivada.
+inline void GeradorIR::listarMetodosDaTabela(int idEspaco, std::vector<std::string>& nomes) {
+    int raiz = raizDaHierarquia(idEspaco);
+    // passada 0: métodos forçados pela exportação; passada 1: os "@sobrepor". A ordem mantém as posições dos métodos da biblioteca iguais na biblioteca e no cliente.
+    for(int passada = 0; passada < 2; passada++) {
+        for(int i = 0; i < espacos.declaracoes.tam; i++) {
+            if(!ehSubespaco(i, raiz)) continue;
+            const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
+            for(int m = 0; m < espaco.metodos.tam; m++) {
+                bool entra = passada == 0 ? metodoForcadoPorExportacao(i, espaco.metodos[m].nome) : espaco.metodos[m].ehSobrepor;
+                if(!entra) continue;
+                std::string nome = espaco.metodos[m].nome;
+                bool jaTem = false;
+                for(size_t k = 0; k < nomes.size(); k++) {
+                    if(nomes[k] == nome) jaTem = true;
+                }
+                if(!jaTem) nomes.push_back(nome);
+            }
+        }
+    }
+}
+
+// posição(índice de 8 bytes) de "metodo" na tabela da hierarquia de "idEspaco", ou -1 se o método não está na tabela.
+inline int GeradorIR::posicaoNaTabela(int idEspaco, const char* metodo) {
+    std::vector<std::string> nomes;
+    listarMetodosDaTabela(idEspaco, nomes);
+    for(size_t k = 0; k < nomes.size(); k++) {
+        if(nomes[k] == metodo) return (int)k;
+    }
+    return -1;
+}
+
+// posição(em bytes, a partir do endereço base) e tipo do campo "campo" do espaço "idEspaco". Os campos da base vêm primeiro(mesmas posições na derivada)
+// e cada campo é alinhado à própria largura, então a posição é múltipla da largura: dá pra reusar LEITURA_INDEXADA/ESCRITA_INDEXADA com índice = pos / largura.
 inline void GeradorIR::posicaoDoCampo(int idEspaco, const char* campo, int* posSaida, TipoVariavel* tipoSaida) {
     int total = totalCampos(idEspaco);
-    int pos = 0;
+    int pos = tamCabecalho(idEspaco); // com tabela, os campos começam depois do ponteiro(posição 0)
     for(int i = 0; i < total; i++) {
         const CampoEspaco& atual = campoDoIndice(idEspaco, i);
         int largura = larguraDoTipo(atual.tipo);
@@ -290,16 +402,14 @@ inline void GeradorIR::posicaoDoCampo(int idEspaco, const char* campo, int* posS
         }
         pos += largura;
     }
-    std::string nomeStr = espacos.declaracoes[idEspaco]->nome;
-    std::string campoStr = campo;
-    throw std::runtime_error("Espaço '" + nomeStr + "' não tem o campo '" + campoStr + "'");
+    falhar("Espaço '", espacos.declaracoes[idEspaco]->nome, "' não tem o campo '", campo, "'");
 }
 
 // tamanho total em bytes do espaço(com os campos da base), arredondado pro maior alinhamento entre os campos.
 inline int GeradorIR::tamDoEspaco(int idEspaco) {
     int total = totalCampos(idEspaco);
-    int pos = 0;
-    int maiorLargura = 1;
+    int pos = tamCabecalho(idEspaco);
+    int maiorLargura = pos > 0 ? 8 : 1;
     for(int i = 0; i < total; i++) {
         int largura = larguraDoTipo(campoDoIndice(idEspaco, i).tipo);
         pos = ((pos + largura - 1) / largura) * largura + largura;
@@ -320,25 +430,19 @@ inline int GeradorIR::idEspacoDoCampo(int idEspaco, const char* campo) {
     return -1;
 }
 
-// lê o campo "campo" do espaço cujo endereço base está em "base": emite LEITURA_INDEXADA(base + pos do campo) num slot novo e devolve
-// REGISTRADOR com a largura e o sinal do campo. Campo "Nome*" devolve o idEspaco, pra permitir a.b.c.
+// lê o campo "campo" do espaço cujo endereço base está em "base": emite LEITURA_INDEXADA num slot novo e devolve REGISTRADOR com a largura e o sinal
+// do campo. Campo "Nome*" devolve o idEspaco, pra permitir a.b.c.
 inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char* campo, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(base.idEspaco < 0) {
-        throw std::runtime_error(std::string("O valor à esquerda de '.") + campo + "' não é um espaço, não tem campos");
-    }
+    if(base.idEspaco < 0) falhar("O valor à esquerda de '.", campo, "' não é um espaço, não tem campos");
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
     int largura = larguraDoTipo(tipoCampo);
 
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
-    comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
-    comandoIR.instrucaoLeituraIndexada.ponteiro = copiarArgumento(base);
-    comandoIR.instrucaoLeituraIndexada.ponteiro.larguraElemento = largura;
-    comandoIR.instrucaoLeituraIndexada.indice = imediatoInt(posCampo / largura);
-    saida.empurrar(comandoIR);
+    ArgumentoIR ponteiro = copiarArgumento(base);
+    ponteiro.larguraElemento = largura;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(posCampo / largura));
 
     ArgumentoIR referenciaSlot = argumentoSlot(slot, tipoCampo);
     if(tipoCampo == TipoVariavel::ESPACO_PONTEIRO) {
@@ -350,12 +454,8 @@ inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char
 // "Interface.iid": endereço de um array de 2 longos no .data com o IID da interface(emitido uma vez por interface)
 inline ArgumentoIR GeradorIR::enderecoDoIid(int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
-    std::string simbolo = std::string("_iid_") + espaco.nome;
-    bool jaExiste = false;
-    for(int i = 0; i < globais.tam; i++) {
-        if(simbolo == globais[i].simbolo) jaExiste = true;
-    }
-    if(!jaExiste) {
+    std::string simbolo = juntar("_iid_", espaco.nome);
+    if(!temGlobal(globais, simbolo)) {
         VariavelGlobalIR global;
         global.simbolo = strdup(simbolo.c_str());
         global.largura = 8;
@@ -366,6 +466,44 @@ inline ArgumentoIR GeradorIR::enderecoDoIid(int idEspaco, Vetor<ComandoIR>& said
         global.valores = (long*)malloc(sizeof(long) * 2);
         global.valores[0] = espaco.iid0;
         global.valores[1] = espaco.iid1;
+        globais.empurrar(global);
+    }
+    CampoEstatico campo;
+    campo.tipo = TipoVariavel::LONGO_PONTEIRO;
+    campo.nome = nullptr;
+    campo.valorInicial = 0;
+    campo.ehFinal = false;
+    return enderecoDeGlobal(simbolo, campo, saida, ctx);
+}
+
+// endereço da tabela de métodos da classe "idEspaco": registra "_tabela_Classe" no .data uma vez(uma entrada por método de listarMetodosDaTabela, na
+// mesma ordem pra toda a hierarquia) e devolve REGISTRADOR com o endereço, pronto pra ser gravado na posição 0 do objeto na criação.
+// Cada entrada é a função que a classe enxerga pra aquele método(a própria ou a da base mais próxima, via buscarMetodo).
+// Os métodos entram como símbolo de função: o fecho de alcançabilidade em "gerar" olha as tabelas registradas, senão o tree shaking os descarta.
+inline ArgumentoIR GeradorIR::enderecoDaTabela(int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
+    if(!temTabela(idEspaco)) {
+        falhar("A classe '", espaco.nome, "' não tem tabela de métodos(a hierarquia não tem nenhum '@sobrepor')");
+    }
+    std::string simbolo = juntar("_tabela_", espaco.nome);
+    if(!temGlobal(globais, simbolo)) {
+        std::vector<std::string> nomes;
+        listarMetodosDaTabela(idEspaco, nomes);
+        VariavelGlobalIR global;
+        global.simbolo = strdup(simbolo.c_str());
+        global.largura = 8;
+        global.valorInicial = 0;
+        global.ehArray = true;
+        global.quantidade = (int)nomes.size();
+        global.totalValores = (int)nomes.size();
+        global.valores = nullptr;
+        global.ehTabela = true;
+        global.simbolosValores = (char**)malloc(sizeof(char*) * (nomes.size() > 0 ? nomes.size() : 1));
+        for(size_t k = 0; k < nomes.size(); k++) {
+            std::string nomeFuncao;
+            if(buscarMetodo(idEspaco, nomes[k].c_str(), nomeFuncao)) global.simbolosValores[k] = strdup(nomeFuncao.c_str());
+            else global.simbolosValores[k] = nullptr;
+        }
         globais.empurrar(global);
     }
     CampoEstatico campo;
@@ -393,8 +531,12 @@ inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, Ve
     std::string simbolo;
     const CampoEstatico* estatico = nullptr;
     if(localizarEstatico(expressao.esquerda->valor, expressao.valor, ctx, simbolo, &estatico)) {
-        return resolverAcessoEstatico(simbolo, *estatico, saida, ctx);
+        ArgumentoIR valorEstatico = resolverAcessoEstatico(simbolo, *estatico, saida, ctx);
+        if(estatico->tipo == TipoVariavel::ESPACO_PONTEIRO && estatico->nome) valorEstatico.idEspaco = idEspacoDaGlobal(estatico->nome); // "Classe.ptr.campo" e "Classe.ptr.metodo()"
+        return valorEstatico;
     }
+    ArgumentoIR globalDaClasse;
+    if(localizarGlobalDeClasse(expressao.esquerda->valor, expressao.valor, ctx, &globalDaClasse)) return globalDaClasse; // array ou espaço por valor
     ArgumentoIR base;
     ArgumentoIR esteBase;
     bool achouBase = ctx.variaveisLocais.buscar(expressao.esquerda->valor, &base);
@@ -405,16 +547,12 @@ inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, Ve
     }
     if(!achouBase) achouBase = baseGlobalDeEspaco(expressao.esquerda->valor, base, saida, ctx);
     if(!achouBase) {
-        std::string nomeStr = expressao.esquerda->valor;
         if(espacos.buscar(expressao.esquerda->valor) >= 0) {
-            throw std::runtime_error("Classe '" + nomeStr + "' não tem o campo estatico '" + expressao.valor + "'");
+            falhar("Classe '", expressao.esquerda->valor, "' não tem o campo estatico '", expressao.valor, "'");
         }
-        throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+        falhar("Variável '", expressao.esquerda->valor, "' não foi declarada");
     }
-    if(base.idEspaco < 0) {
-        std::string nomeStr = expressao.esquerda->valor;
-        throw std::runtime_error("Variável '" + nomeStr + "' não é um espaço, não tem campos");
-    }
+    if(base.idEspaco < 0) falhar("Variável '", expressao.esquerda->valor, "' não é um espaço, não tem campos");
     return lerCampoDeBase(base, expressao.valor, saida, ctx);
 }
 
@@ -423,13 +561,9 @@ inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, Ve
 inline void GeradorIR::emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, Vetor<ComandoIR>& saida) {
     int largura = larguraDoTipo(tipoCampo);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = largura;
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
-    comandoIR.instrucaoEscritaIndexada.ponteiro = copiarArgumento(base);
-    comandoIR.instrucaoEscritaIndexada.ponteiro.larguraElemento = largura;
-    comandoIR.instrucaoEscritaIndexada.indice = imediatoInt(posCampo / largura);
-    comandoIR.instrucaoEscritaIndexada.valor = valor;
-    saida.empurrar(comandoIR);
+    ArgumentoIR ponteiro = copiarArgumento(base);
+    ponteiro.larguraElemento = largura;
+    empurrarEscritaIndexada(saida, ponteiro, imediatoInt(posCampo / largura), valor);
 }
 
 // grava "valor"(já resolvido) em "nome.campo": campo estático(global) ou de instância(base + posição).
@@ -437,15 +571,34 @@ inline ArgumentoIR GeradorIR::gravarEmCampo(const char* nome, const char* campo,
     std::string simbolo;
     const CampoEstatico* estatico = nullptr;
     if(localizarEstatico(nome, campo, ctx, simbolo, &estatico)) {
-        if(estatico->ehFinal) {
-            std::string nomeStr = nome;
-            std::string campoStr = campo;
-            throw std::runtime_error("'" + nomeStr + "." + campoStr + "' é final e não pode ser alterado");
-        }
+        if(estatico->ehFinal) falhar("'", nome, ".", campo, "' é final e não pode ser alterado");
         ArgumentoIR endereco = enderecoDeGlobal(simbolo, *estatico, saida, ctx);
+        if(estatico->tipo == TipoVariavel::ESPACO_PONTEIRO && estatico->nome && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, idEspacoDaGlobal(estatico->nome))) {
+            falhar("'", nome, ".", campo, "' recebe um ponteiro de outro espaço");
+        }
+        valor = valorRepresentante(valor, estatico->tipo, saida, ctx);
         valor = converterParaTipo(valor, tipoEhFlutuante(estatico->tipo), larguraDoTipo(estatico->tipo), saida, ctx);
         if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = larguraDoTipo(estatico->tipo);
         emitirEscritaCampo(endereco, 0, estatico->tipo, valor, saida);
+        return valor;
+    }
+    ArgumentoIR globalDaClasse;
+    if(localizarGlobalDeClasse(nome, campo, ctx, &globalDaClasse)) {
+        // campo estatico por valor("estatico Nome x;"): mesma regra de gravarEmVariavel numa variável por valor. Array não é atribuível
+        int idDestino = globalDaClasse.idEspaco;
+        if(idDestino < 0) falhar("'", nome, ".", campo, "' é array e não pode ser atribuído");
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != idDestino) {
+            falhar("'", nome, ".", campo, "' só pode receber um espaço do mesmo tipo");
+        }
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == idDestino) {
+            if(valor.registrador == globalDaClasse.registrador) return valor; // x = x
+            emitirLiberar(globalDaClasse, idDestino, saida);
+            if(valor.ehTemporario) moverEspaco(valor, globalDaClasse, idDestino, saida, ctx);
+            else copiarObjeto(valor, globalDaClasse, idDestino, saida, ctx);
+            return valor;
+        }
+        emitirLiberar(globalDaClasse, idDestino, saida);
+        emitirCriar(globalDaClasse, valor, idDestino, saida);
         return valor;
     }
     ArgumentoIR base;
@@ -458,25 +611,16 @@ inline ArgumentoIR GeradorIR::gravarEmCampo(const char* nome, const char* campo,
     }
     if(!achouBase) achouBase = baseGlobalDeEspaco(nome, base, saida, ctx);
     if(!achouBase) {
-        std::string nomeStr = nome;
-        if(espacos.buscar(nome) >= 0) {
-            std::string campoStr = campo;
-            throw std::runtime_error("Classe '" + nomeStr + "' não tem o campo estatico '" + campoStr + "'");
-        }
-        throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+        if(espacos.buscar(nome) >= 0) falhar("Classe '", nome, "' não tem o campo estatico '", campo, "'");
+        falhar("Variável '", nome, "' não foi declarada");
     }
-    if(base.idEspaco < 0) {
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' não é um espaço, não tem campos");
-    }
+    if(base.idEspaco < 0) falhar("Variável '", nome, "' não é um espaço, não tem campos");
     return gravarEmCampoBase(base, campo, valor, saida, ctx);
 }
 
 // grava "valor"(já resolvido) no campo "campo" do espaço cujo endereço base está em "base".
 inline ArgumentoIR GeradorIR::gravarEmCampoBase(const ArgumentoIR& base, const char* campo, ArgumentoIR valor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(base.idEspaco < 0) {
-        throw std::runtime_error(std::string("O valor à esquerda de '.") + campo + "' não é um espaço, não tem campos");
-    }
+    if(base.idEspaco < 0) falhar("O valor à esquerda de '.", campo, "' não é um espaço, não tem campos");
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);

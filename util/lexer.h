@@ -116,6 +116,22 @@ inline bool buscarPalavraReservada(const BufAcumulador& buf, const PalavraReserv
     return false;
 }
 
+// símbolos de 1 a 3 caracteres, do mais longo pro mais curto: o primeiro que casar com o fonte vence.
+static const PalavraReservada SIMBOLOS[] = {
+    {"<<=", TipoToken::MENOR_MENOR_IGUAL}, {">>=", TipoToken::MAIOR_MAIOR_IGUAL}, {"...", TipoToken::RETICENCIAS},
+    {"==", TipoToken::IGUAL_IGUAL}, {"!=", TipoToken::DIFERENTE}, {"++", TipoToken::MAIS_MAIS}, {"--", TipoToken::MENOS_MENOS},
+    {"+=", TipoToken::MAIS_IGUAL}, {"-=", TipoToken::MENOS_IGUAL}, {"*=", TipoToken::VEZES_IGUAL}, {"/=", TipoToken::DIVIDIR_IGUAL},
+    {"%=", TipoToken::PORCENTAGEM_IGUAL}, {"&=", TipoToken::TAMBEM_IGUAL}, {"|=", TipoToken::OU_IGUAL}, {"^=", TipoToken::CIRCUNFLEXO_IGUAL},
+    {"&&", TipoToken::TAMBEM_TAMBEM}, {"||", TipoToken::OU_OU}, {">=", TipoToken::MAIOR_IGUAL}, {"<=", TipoToken::MENOR_IGUAL},
+    {">>", TipoToken::MAIOR_MAIOR}, {"<<", TipoToken::MENOR_MENOR},
+    {"(", TipoToken::ABRE_PARENTESE}, {")", TipoToken::FECHA_PARENTESE}, {"{", TipoToken::ABRE_CHAVE}, {"}", TipoToken::FECHA_CHAVE},
+    {"[", TipoToken::ABRE_COLCHETE}, {"]", TipoToken::FECHA_COLCHETE}, {",", TipoToken::VIRGULA}, {";", TipoToken::PONTO_VIRGULA},
+    {"=", TipoToken::IGUAL}, {"+", TipoToken::MAIS}, {"-", TipoToken::MENOS}, {"*", TipoToken::VEZES}, {"/", TipoToken::DIVIDIR},
+    {"%", TipoToken::PORCENTAGEM}, {"!", TipoToken::EXCLAMACAO}, {"&", TipoToken::TAMBEM}, {"|", TipoToken::OU}, {">", TipoToken::MAIOR},
+    {"<", TipoToken::MENOR}, {"^", TipoToken::CIRCUNFLEXO}, {".", TipoToken::PONTO}, {"~", TipoToken::TIL}, {"@", TipoToken::ARROBA},
+    {"?", TipoToken::INTERROGACAO}, {":", TipoToken::DOIS_PONTOS},
+};
+
 class Lexer {
 public:
     char* fonte; // não possui: apenas le, quem chamou e dono
@@ -407,239 +423,17 @@ public:
     }
 
     Token lerSimbolo(int linhaAtual) {
-        char c = avancar();
         Token t;
         t.linha = linhaAtual;
-        switch(c) {
-            case '(':
-                t.tipo = TipoToken::ABRE_PARENTESE;
-                t.valor = strdup("(");
-                return t;
-            case ')':
-                t.tipo = TipoToken::FECHA_PARENTESE;
-                t.valor = strdup(")");
-                return t;
-            case '{':
-                t.tipo = TipoToken::ABRE_CHAVE;
-                t.valor = strdup("{");
-                return t;
-            case '}':
-                t.tipo = TipoToken::FECHA_CHAVE;
-                t.valor = strdup("}");
-                return t;
-            case '[':
-                t.tipo = TipoToken::ABRE_COLCHETE;
-                t.valor = strdup("[");
-                return t;
-            case ']':
-                t.tipo = TipoToken::FECHA_COLCHETE;
-                t.valor = strdup("]");
-                return t;
-            case ',':
-                t.tipo = TipoToken::VIRGULA;
-                t.valor = strdup(",");
-                return t;
-            case ';':
-                t.tipo = TipoToken::PONTO_VIRGULA;
-                t.valor = strdup(";");
-                return t;
-            case '=':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::IGUAL_IGUAL;
-                    t.valor = strdup("==");
-                    return t;
-                }
-                t.tipo = TipoToken::IGUAL;
-                t.valor = strdup("=");
-                return t;
-            case '+':
-                if(!fimDoArquivo() && atual() == '+') {
-                    avancar();
-                    t.tipo = TipoToken::MAIS_MAIS;
-                    t.valor = strdup("++");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::MAIS_IGUAL;
-                    t.valor = strdup("+=");
-                    return t;
-                }
-                t.tipo = TipoToken::MAIS;
-                t.valor = strdup("+");
-                return t;
-            case '-':
-                if(!fimDoArquivo() && atual() == '-') {
-                    avancar();
-                    t.tipo = TipoToken::MENOS_MENOS;
-                    t.valor = strdup("--");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::MENOS_IGUAL;
-                    t.valor = strdup("-=");
-                    return t;
-                }
-                t.tipo = TipoToken::MENOS;
-                t.valor = strdup("-");
-                return t;
-            case '*':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::VEZES_IGUAL;
-                    t.valor = strdup("*=");
-                    return t;
-                }
-                t.tipo = TipoToken::VEZES;
-                t.valor = strdup("*");
-                return t;
-            case '/':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::DIVIDIR_IGUAL;
-                    t.valor = strdup("/=");
-                    return t;
-                }
-                t.tipo = TipoToken::DIVIDIR;
-                t.valor = strdup("/");
-                return t;
-            case '%':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::PORCENTAGEM_IGUAL;
-                    t.valor = strdup("%=");
-                    return t;
-                }
-                t.tipo = TipoToken::PORCENTAGEM;
-                t.valor = strdup("%");
-                return t;
-            case '!':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::DIFERENTE;
-                    t.valor = strdup("!=");
-                    return t;
-                }
-                t.tipo = TipoToken::EXCLAMACAO;
-                t.valor = strdup("!");
-                return t;
-            case '&':
-                if(!fimDoArquivo() && atual() == '&') {
-                    avancar();
-                    t.tipo = TipoToken::TAMBEM_TAMBEM;
-                    t.valor = strdup("&&");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::TAMBEM_IGUAL;
-                    t.valor = strdup("&=");
-                    return t;
-                }
-                t.tipo = TipoToken::TAMBEM;
-                t.valor = strdup("&");
-                return t;
-            case '|':
-                if(!fimDoArquivo() && atual() == '|') {
-                    avancar();
-                    t.tipo = TipoToken::OU_OU;
-                    t.valor = strdup("||");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::OU_IGUAL;
-                    t.valor = strdup("|=");
-                    return t;
-                }
-                t.tipo = TipoToken::OU;
-                t.valor = strdup("|");
-                return t;
-            case '>':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::MAIOR_IGUAL;
-                    t.valor = strdup(">=");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '>') {
-                    avancar();
-                    if(!fimDoArquivo() && atual() == '=') {
-                        avancar();
-                        t.tipo = TipoToken::MAIOR_MAIOR_IGUAL;
-                        t.valor = strdup(">>=");
-                        return t;
-                    }
-                    t.tipo = TipoToken::MAIOR_MAIOR;
-                    t.valor = strdup(">>");
-                    return t;
-                }
-                t.tipo = TipoToken::MAIOR;
-                t.valor = strdup(">");
-                return t;
-            case '<':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::MENOR_IGUAL;
-                    t.valor = strdup("<=");
-                    return t;
-                }
-                if(!fimDoArquivo() && atual() == '<') {
-                    avancar();
-                    if(!fimDoArquivo() && atual() == '=') {
-                        avancar();
-                        t.tipo = TipoToken::MENOR_MENOR_IGUAL;
-                        t.valor = strdup("<<=");
-                        return t;
-                    }
-                    t.tipo = TipoToken::MENOR_MENOR;
-                    t.valor = strdup("<<");
-                    return t;
-                }
-                t.tipo = TipoToken::MENOR;
-                t.valor = strdup("<");
-                return t;
-            case '^':
-                if(!fimDoArquivo() && atual() == '=') {
-                    avancar();
-                    t.tipo = TipoToken::CIRCUNFLEXO_IGUAL;
-                    t.valor = strdup("^=");
-                    return t;
-                }
-                t.tipo = TipoToken::CIRCUNFLEXO;
-                t.valor = strdup("^");
-                return t;
-            case '.':
-                if(!fimDoArquivo() && atual() == '.' && pos + 1 < tamFonte && fonte[pos + 1] == '.') {
-                    avancar();
-                    avancar();
-                    t.tipo = TipoToken::RETICENCIAS;
-                    t.valor = strdup("...");
-                    return t;
-                }
-                t.tipo = TipoToken::PONTO;
-                t.valor = strdup(".");
-                return t;
-            case '~':
-                t.tipo = TipoToken::TIL;
-                t.valor = strdup("~");
-                return t;
-            case '@':
-                t.tipo = TipoToken::ARROBA;
-                t.valor = strdup("@");
-                return t;
-            case '?':
-                t.tipo = TipoToken::INTERROGACAO;
-                t.valor = strdup("?");
-                return t;
-            case ':':
-                t.tipo = TipoToken::DOIS_PONTOS;
-                t.valor = strdup(":");
-                return t;
-            default:
-                erro(std::string("caractere inesperado '") + c + "'", linhaAtual, colunaToken, 1);
+        for(const PalavraReservada& simbolo : SIMBOLOS) {
+            size_t tamSimbolo = strlen(simbolo.texto);
+            if(pos + tamSimbolo > tamFonte || strncmp(fonte + pos, simbolo.texto, tamSimbolo) != 0) continue;
+            for(size_t k = 0; k < tamSimbolo; k++) avancar();
+            t.tipo = simbolo.tipo;
+            t.valor = strdup(simbolo.texto);
+            return t;
         }
+        char c = avancar();
+        erro(std::string("caractere inesperado '") + c + "'", linhaAtual, colunaToken, 1);
     }
 };

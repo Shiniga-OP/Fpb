@@ -66,7 +66,7 @@ O compilador tenta seguir depois de um erro, então vários podem aparecer de um
 Um arquivo `.fpb` é uma sequência de:
 
 - diretivas: `#incluir`, `#alvo`, `#ligar`, `#macro`... (veja `referencia/diretivas.md`);
-- tipos: `#espaco` e `#classe` (veja `referencia/espacos.md` e `referencia/classes.md`);
+- tipos: `#espaco`, `#classe` e `#interface` (veja `referencia/espacos.md` e `referencia/classes.md`);
 - variáveis globais: `estatico int x = 0;`;
 - funções (veja `referencia/funcoes.md`).
 
@@ -83,7 +83,7 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 | `referencia/comandos.md` | `se`, `enquanto`, `por`, atribuição, `retorne` |
 | `referencia/funcoes.md` | funções, parâmetros, retorno e globais |
 | `referencia/espacos.md` | tipos compostos |
-| `referencia/classes.md` | classes, construtores, herança |
+| `referencia/classes.md` | classes, construtores, herança, interfaces |
 | `referencia/diretivas.md` | `#incluir`, macros, condicionais, chamadas de sistema |
 
 ## Palavras reservadas

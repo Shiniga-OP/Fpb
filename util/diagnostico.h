@@ -2,6 +2,7 @@
 #pragma once
 #include <stdexcept>
 #include <string>
+#include <sstream>
 #include <vector>
 #include <iostream>
 #include <filesystem>
@@ -15,6 +16,20 @@ inline constexpr const char* ERRO_SINTAXE = "erro de sintaxe";
 inline constexpr const char* ERRO_PRE = "erro de pré-processamento";
 inline constexpr const char* ERRO_INCLUSAO = "erro de inclusão";
 inline constexpr const char* ERRO_SEMANTICO = "erro semântico";
+
+// concatena qualquer mistura de const char*, std::string e números numa std::string.
+template<typename... Partes>
+inline std::string juntar(const Partes&... partes) {
+    std::ostringstream fluxo;
+    (fluxo << ... << partes);
+    return fluxo.str();
+}
+
+// lança std::runtime_error com as partes concatenadas: falhar("Espaço '", nome, "' repetido").
+template<typename... Partes>
+[[noreturn]] inline void falhar(const Partes&... partes) {
+    throw std::runtime_error(juntar(partes...));
+}
 
 inline constexpr const char* COR_RESET = "\033[0m";
 inline constexpr const char* COR_NEGRITO = "\033[1m";

@@ -2,95 +2,97 @@
 #pragma once
 #include "../analisador.h"
 
-// analisa um comando dentro do corpo de uma função: declaração de
-// variável(int/car*/nulo*), chamada de sistema crua(#chamada_sistema)
-// ou chamada de função normal(nome(...)).
+// analisa um comando dentro do corpo de uma função e marca nele a posição no fonte.
 inline Comando Analisador::analisarComando() {
-    Comando comando;
     size_t inicio = pos;
-    bool inicioDeclaracaoNuloPonteiro = verificar(TipoToken::NULO) && tokens[pos + 1].tipo == TipoToken::VEZES;
+    Comando comando = analisarComandoSemPosicao();
+    return posicionarComando(comando, tokens, inicio, pos);
+}
+
+// declaração de variável(int/car*/nulo*), chamada de sistema crua(#chamada_sistema), controle, atribuição ou chamada de função normal(nome(...)).
+inline Comando Analisador::analisarComandoSemPosicao() {
+    Comando comando;
+    bool inicioDeclaracaoNuloPonteiro = verificar(TipoToken::NULO) && tipoEm(1) == TipoToken::VEZES;
     if(verificar(TipoToken::FINAL) || ehTokenTipoValor(atual().tipo) || inicioDeclaracaoNuloPonteiro || ehInicioDeclaracaoEspaco()) {
         comando.tipo = Comando::Tipo::DECLARACAO_VARIAVEL;
         comando.declaracaoVariavel = analisarDeclaracaoVariavel();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::CHAMADA_SISTEMA)) {
         comando.tipo = Comando::Tipo::CHAMADA_SISTEMA_CRUA;
         comando.chamadaSistemaCrua = analisarChamadaSistemaCrua();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::SE)) {
         comando.tipo = Comando::Tipo::SE;
         comando.comandoSe = analisarSe();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::ENQUANTO)) {
         comando.tipo = Comando::Tipo::ENQUANTO;
         comando.comandoEnquanto = analisarEnquanto();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::POR)) {
         comando.tipo = Comando::Tipo::POR;
         comando.comandoPor = analisarPor();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::APAGAR)) {
         comando.tipo = Comando::Tipo::APAGAR;
         comando.comandoApagar = analisarApagar();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(verificar(TipoToken::ESCREVER_REG)) {
         comando.tipo = Comando::Tipo::EXPRESSAO;
         comando.expressao = analisarPrimariaSemPosfixo();
-        if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
-        return posicionarComando(comando, tokens, inicio, pos);
+        pularPontoVirgula();
+        return comando;
     }
     if(verificar(TipoToken::RETORNE)) {
         comando.tipo = Comando::Tipo::RETORNE;
         comando.comandoRetorne = analisarRetorne();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::IGUAL && tokens[pos + 2].tipo == TipoToken::CHAMADA_SISTEMA) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::IGUAL && tipoEm(2) == TipoToken::CHAMADA_SISTEMA) {
         comando.tipo = Comando::Tipo::CHAMADA_SISTEMA_CRUA;
         comando.chamadaSistemaCrua = analisarChamadaSistemaComDestino();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && ehTokenReatribuicao(tokens[pos + 1].tipo)) {
+    if(verificar(TipoToken::IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
         comando.tipo = Comando::Tipo::REATRIBUICAO;
         comando.reatribuicao = analisarReatribuicao();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
-    if(pos + 3 < (size_t)tokens.tam && verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::PONTO && tokens[pos + 2].tipo == TipoToken::IDENTIFICADOR && tokens[pos + 3].tipo == TipoToken::PONTO) {
-        comando = analisarComandoCadeia();
-        return posicionarComando(comando, tokens, inicio, pos);
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO && tipoEm(2) == TipoToken::IDENTIFICADOR && tipoEm(3) == TipoToken::PONTO) {
+        return analisarComandoCadeia();
     }
     if(ehChamadaMetodo()) {
         comando.tipo = Comando::Tipo::CHAMADA_FUNCAO;
         comando.chamadaFuncao = analisarChamadaMetodo();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     if(ehIndexacaoSeguidaDePonto()) {
-        comando = analisarComandoCadeia();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return analisarComandoCadeia();
     }
-    if(pos + 3 < (size_t)tokens.tam && verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::PONTO && tokens[pos + 2].tipo == TipoToken::IDENTIFICADOR && tokens[pos + 3].tipo == TipoToken::ABRE_COLCHETE) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO && tipoEm(2) == TipoToken::IDENTIFICADOR && tipoEm(3) == TipoToken::ABRE_COLCHETE) {
         comando.tipo = Comando::Tipo::ATRIBUICAO_INDEXADA;
         comando.atribuicaoIndexada = analisarAtribuicaoIndexada();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::PONTO) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO) {
         comando.tipo = Comando::Tipo::ATRIBUICAO_CAMPO;
         comando.atribuicaoCampo = analisarAtribuicaoCampo();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::ABRE_COLCHETE) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_COLCHETE) {
         comando.tipo = Comando::Tipo::ATRIBUICAO_INDEXADA;
         comando.atribuicaoIndexada = analisarAtribuicaoIndexada();
-        return posicionarComando(comando, tokens, inicio, pos);
+        return comando;
     }
     comando.tipo = Comando::Tipo::CHAMADA_FUNCAO;
     comando.chamadaFuncao = analisarChamadaFuncao();
-    return posicionarComando(comando, tokens, inicio, pos);
+    return comando;
 }
 
 // analisa um comando com cadeia de '.' (a.b.c = e; a.b.c += e; a.b.c++; a.b.metodo(...);)
@@ -107,33 +109,23 @@ inline Comando Analisador::analisarComandoCadeia() {
         delete alvo.argumentosFuncao;
         comando.tipo = Comando::Tipo::CHAMADA_FUNCAO;
         comando.chamadaFuncao = chamada;
-        if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após chamada de método");
+        pularPontoVirgula();
         return comando;
     }
     if(!ehTokenReatribuicao(op) || !ehDestinoAtribuicao(alvo)) erro("esperado '=', operador composto, '++', '--' ou chamada de método");
     comando.tipo = Comando::Tipo::EXPRESSAO;
     if(op == TipoToken::IGUAL) {
         pos++;
-        Expressao e;
-        e.tipo = Expressao::Tipo::ATRIBUICAO;
-        e.valor = nullptr;
-        e.esquerda = new Expressao(alvo);
-        e.direita = new Expressao(analisarExpressaoAditiva());
-        comando.expressao = e;
+        comando.expressao = montarAtribuicao(alvo, analisarExpressaoAditiva());
     } else if(op == TipoToken::MAIS_MAIS || op == TipoToken::MENOS_MENOS) {
         pos++;
         comando.expressao = montarIncremento(alvo, op == TipoToken::MAIS_MAIS ? OperadorAritmetico::SOMA : OperadorAritmetico::SUBTRACAO);
     } else {
         if(!ehExpressaoPura(alvo)) erro("operador composto exige destino sem efeito colateral");
         pos++;
-        Expressao e;
-        e.tipo = Expressao::Tipo::ATRIBUICAO;
-        e.valor = nullptr;
-        e.esquerda = new Expressao(alvo);
-        e.direita = new Expressao(montarOperacaoComposta(op, clonarExpressaoPura(alvo)));
-        comando.expressao = e;
+        comando.expressao = montarAtribuicao(alvo, montarOperacaoComposta(op, clonarExpressaoPura(alvo)));
     }
-    if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após o comando");
+    pularPontoVirgula();
     return comando;
 }
 

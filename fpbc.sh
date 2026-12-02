@@ -3,6 +3,7 @@ set -e
 CODIGO=$1
 SAIDA=$2
 TRAZER=$3
+read -ra OTIMI_ARR <<< "$4"
 DESTINO=/data/data/com.termux/files/usr/bin/fpb
 
 rm -rf fpb
@@ -10,7 +11,7 @@ tar -C "$CASA/pacotes" --exclude='fpb/.git' -cf - fpb | tar -xf -
 cd fpb
 
 if [ "$TRAZER" != "1" ]; then
-  clang++ fpbc.cpp -o fpbc
+  clang++ fpbc.cpp -o fpbc "${OTIMI_ARR[@]}"
 fi
 
 cp $HOME/fpbc.sh $CASA/pacotes/fpb

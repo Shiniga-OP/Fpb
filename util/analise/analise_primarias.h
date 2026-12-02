@@ -4,7 +4,7 @@
 
 // "#ler_reg<NOME>" ou "#escrever_reg<NOME, valor>".
 inline Expressao Analisador::analisarRegistradorSistema() {
-    // "#ler_reg<NOME>" ou "#escrever_reg<NOME, valor>". O valor é lido sem ternário pois o '>' que fecha seria tomado como comparação: use parênteses se precisar
+    // O valor é lido sem ternário pois o '>' que fecha seria tomado como comparação: use parênteses se precisar
     bool escrever = verificar(TipoToken::ESCREVER_REG);
     pos++;
     consumir(TipoToken::MENOR, "esperado '<' após a diretiva de registrador");
@@ -22,16 +22,10 @@ inline Expressao Analisador::analisarRegistradorSistema() {
     return e;
 }
 
-// "{ a, b, c }".
+// "{ a, b, c }": lista de elementos(itens podem ser outras listas).
 inline Expressao Analisador::analisarLista() {
-    // "{ a, b, c }": lista de elementos(itens podem ser outras listas)
     pos++;
-    Expressao e;
-    e.tipo = Expressao::Tipo::LISTA;
-    e.valor = nullptr;
-    e.nomeFuncao = nullptr;
-    e.argumentosFuncao = new Vetor<Expressao>();
-    e.argumentosFuncao->iniciar();
+    Expressao e = montarComArgumentos(Expressao::Tipo::LISTA, nullptr);
     while(!verificar(TipoToken::FECHA_CHAVE)) {
         e.argumentosFuncao->empurrar(analisarExpressaoAditiva());
         if(verificar(TipoToken::VIRGULA)) pos++;
@@ -40,18 +34,12 @@ inline Expressao Analisador::analisarLista() {
     return e;
 }
 
-// "novo Nome(args)".
+// "novo Nome(args)" ou "novo Nome": objeto no heap. O GeradorIR aloca e chama o construtor.
 inline Expressao Analisador::analisarNovo() {
-    // "novo Nome(args)" ou "novo Nome": objeto no heap. O GeradorIR aloca e chama o construtor.
     pos++;
     const Token& nomeClasse = consumir(TipoToken::IDENTIFICADOR, "esperado nome da classe após 'novo'");
     if(verificar(TipoToken::MENOR)) erro("tipos genéricos (Nome<tipo>) ainda não são suportados");
-    Expressao e;
-    e.tipo = Expressao::Tipo::NOVO;
-    e.valor = nullptr;
-    e.nomeFuncao = strdup(nomeClasse.valor);
-    e.argumentosFuncao = new Vetor<Expressao>();
-    e.argumentosFuncao->iniciar();
+    Expressao e = montarComArgumentos(Expressao::Tipo::NOVO, nomeClasse.valor);
     if(verificar(TipoToken::ABRE_PARENTESE)) {
         pos++;
         analisarArgumentos(*e.argumentosFuncao);
@@ -59,9 +47,8 @@ inline Expressao Analisador::analisarNovo() {
     return continuarCadeia(e);
 }
 
-// "@(expr)", "@nome" e "@nome.campo".
+// "@(expr)": o valor de expr é tratado como endereço. "@nome": endereço da variável "nome". "@nome.campo": endereço do campo.
 inline Expressao Analisador::analisarEndereco() {
-    // "@(expr)": o valor de expr é tratado como endereço. "@nome": endereço da variável "nome".
     pos++;
     Expressao e;
     e.tipo = Expressao::Tipo::ENDERECO;
@@ -78,18 +65,14 @@ inline Expressao Analisador::analisarEndereco() {
             const Token& campo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
             e.esquerda = new Expressao(montarAcessoCampo(nome.valor, campo.valor));
         } else {
-            Expressao variavel;
-            variavel.tipo = Expressao::Tipo::IDENTIFICADOR;
-            variavel.valor = strdup(nome.valor);
-            e.esquerda = new Expressao(variavel);
+            e.esquerda = new Expressao(montarIdentificador(nome.valor));
         }
     }
     return e;
 }
 
-// "++x" e "--x".
+// "++x" / "--x" pré-fixo: devolve o valor NOVO, ou seja, "x = x + 1".
 inline Expressao Analisador::analisarIncrementoPrefixo() {
-    // "++x" / "--x" pré-fixo: devolve o valor NOVO, ou seja, "x = x + 1".
     bool soma = verificar(TipoToken::MAIS_MAIS);
     pos++;
     Expressao alvo = analisarPrimariaSemPosfixo();
@@ -97,49 +80,28 @@ inline Expressao Analisador::analisarIncrementoPrefixo() {
     return montarIncremento(alvo, soma ? OperadorAritmetico::SOMA : OperadorAritmetico::SUBTRACAO);
 }
 
-// "~x".
+// "~x" vira "x ^ -1" (-1 tem todos os bits em 1): sem nó novo na AST nem instrução nova no IR.
 inline Expressao Analisador::analisarComplemento() {
-    // "~x" vira "x ^ -1" (-1 tem todos os bits em 1): sem nó novo na AST nem instrução nova no IR.
     pos++;
-    Expressao menosUm;
-    menosUm.tipo = Expressao::Tipo::NUMERO_LITERAL;
-    menosUm.valor = strdup("-1");
-    Expressao e;
-    e.tipo = Expressao::Tipo::BINARIA;
-    e.valor = nullptr;
-    e.operadorAritmetico = OperadorAritmetico::XOU;
-    e.esquerda = new Expressao(analisarExpressaoPrimaria());
-    e.direita = new Expressao(menosUm);
-    return e;
+    return montarBinaria(OperadorAritmetico::XOU, analisarExpressaoPrimaria(), montarNumeroLiteral("-1"));
 }
 
 // "-1", "-2.5".
 inline Expressao Analisador::analisarNumeroNegativo() {
     pos++; // consome '-'
     const Token& t = tokens[pos++];
-    Expressao e;
-    e.tipo = (t.tipo == TipoToken::DECIMAL) ? Expressao::Tipo::DECIMAL_LITERAL : Expressao::Tipo::NUMERO_LITERAL;
     std::string valorNegativo = std::string("-") + t.valor;
-    e.valor = strdup(valorNegativo.c_str());
-    return e;
+    return montarLiteral(t.tipo == TipoToken::DECIMAL ? Expressao::Tipo::DECIMAL_LITERAL : Expressao::Tipo::NUMERO_LITERAL, valorNegativo.c_str());
 }
 
-// "-x".
+// "-x" vira "0 - x": sem nó novo na AST nem instrução nova no IR.
 inline Expressao Analisador::analisarMenosUnario() {
-    // "-x" vira "0 - x": sem nó novo na AST nem instrução nova no IR
     pos++;
-    Expressao e;
-    e.tipo = Expressao::Tipo::BINARIA;
-    e.valor = nullptr;
-    e.operadorAritmetico = OperadorAritmetico::SUBTRACAO;
-    e.esquerda = new Expressao(montarNumeroLiteral("0"));
-    e.direita = new Expressao(analisarExpressaoPrimaria());
-    return e;
+    return montarBinaria(OperadorAritmetico::SUBTRACAO, montarNumeroLiteral("0"), analisarExpressaoPrimaria());
 }
 
-// "!x" como valor.
+// "!x" como valor vira "x == 0 ? 1 : 0". Dentro de condição, quem trata o "!" é analisarCondicaoBase.
 inline Expressao Analisador::analisarNegacao() {
-    // "!x" como valor vira "x == 0 ? 1 : 0". Dentro de condição, quem trata o "!" é analisarCondicaoBase.
     pos++;
     Expressao e;
     e.tipo = Expressao::Tipo::TERNARIA;
@@ -168,80 +130,43 @@ inline Expressao Analisador::analisarPrimariaSemPosfixo() {
     if(verificar(TipoToken::ARROBA)) return analisarEndereco();
     if(verificar(TipoToken::MAIS_MAIS) || verificar(TipoToken::MENOS_MENOS)) return analisarIncrementoPrefixo();
     if(verificar(TipoToken::TIL)) return analisarComplemento();
-    if(verificar(TipoToken::MENOS) && (tokens[pos + 1].tipo == TipoToken::NUMERO || tokens[pos + 1].tipo == TipoToken::DECIMAL)) return analisarNumeroNegativo();
+    if(verificar(TipoToken::MENOS) && (tipoEm(1) == TipoToken::NUMERO || tipoEm(1) == TipoToken::DECIMAL)) return analisarNumeroNegativo();
     if(verificar(TipoToken::MENOS)) return analisarMenosUnario();
     if(verificar(TipoToken::EXCLAMACAO)) return analisarNegacao();
     if(verificar(TipoToken::NULO)) {
         pos++;
-        Expressao e;
-        e.tipo = Expressao::Tipo::NUMERO_LITERAL;
-        e.valor = strdup("0");
-        return e;
+        return montarNumeroLiteral("0");
     }
-    bool ehConversaoEspaco = pos + 3 < tokens.tam && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && tokens[pos + 2].tipo == TipoToken::VEZES && tokens[pos + 3].tipo == TipoToken::FECHA_PARENTESE;
-    if(verificar(TipoToken::ABRE_PARENTESE) && (ehTokenTipoValor(tokens[pos + 1].tipo) || tokens[pos + 1].tipo == TipoToken::NULO || ehConversaoEspaco)) {
+    bool ehConversaoEspaco = tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) == TipoToken::VEZES && tipoEm(3) == TipoToken::FECHA_PARENTESE;
+    if(verificar(TipoToken::ABRE_PARENTESE) && (ehTokenTipoValor(tipoEm(1)) || tipoEm(1) == TipoToken::NULO || ehConversaoEspaco)) {
         return analisarConversao();
     }
     if(verificar(TipoToken::ABRE_PARENTESE)) {
         return analisarExpressaoParentesizada();
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, "bytes") == 0 && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
+    if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, "bytes") == 0 && tipoEm(1) == TipoToken::ABRE_PARENTESE) {
         return analisarBytes();
     }
-    if(verificar(TipoToken::TEXTO)) {
-        const Token& t = tokens[pos++];
-        Expressao e;
-        e.tipo = Expressao::Tipo::TEXTO_LITERAL;
-        e.valor = strdup(t.valor);
-        return e;
-    }
-    if(verificar(TipoToken::NUMERO)) {
-        const Token& t = tokens[pos++];
-        Expressao e;
-        e.tipo = Expressao::Tipo::NUMERO_LITERAL;
-        e.valor = strdup(t.valor);
-        return e;
-    }
-    if(verificar(TipoToken::DECIMAL)) {
-        const Token& t = tokens[pos++];
-        Expressao e;
-        e.tipo = Expressao::Tipo::DECIMAL_LITERAL;
-        e.valor = strdup(t.valor);
-        return e;
-    }
+    if(verificar(TipoToken::TEXTO)) return montarLiteral(Expressao::Tipo::TEXTO_LITERAL, tokens[pos++].valor);
+    if(verificar(TipoToken::NUMERO)) return montarLiteral(Expressao::Tipo::NUMERO_LITERAL, tokens[pos++].valor);
+    if(verificar(TipoToken::DECIMAL)) return montarLiteral(Expressao::Tipo::DECIMAL_LITERAL, tokens[pos++].valor);
     if(ehChamadaMetodo()) {
         return continuarCadeia(analisarChamadaMetodoComoExpressao());
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::PONTO) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO) {
         const Token& nome = tokens[pos++];
         pos++; // consome '.'
         const Token& campo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
-        Expressao resultado = montarAcessoCampo(nome.valor, campo.valor);
-        while(verificar(TipoToken::ABRE_COLCHETE)) {
-            pos++;
-            Expressao indice = analisarExpressaoAditiva();
-            consumir(TipoToken::FECHA_COLCHETE, "esperado ']' apos indice");
-            Expressao e;
-            e.tipo = Expressao::Tipo::INDEXACAO;
-            e.valor = nullptr;
-            e.esquerda = new Expressao(resultado);
-            e.direita = new Expressao(indice);
-            resultado = e;
-        }
-        return continuarCadeia(resultado);
+        return continuarCadeia(analisarIndices(montarAcessoCampo(nome.valor, campo.valor)));
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_PARENTESE) {
         return analisarChamadaFuncaoComoExpressao();
     }
-    if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::ABRE_COLCHETE) {
+    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_COLCHETE) {
         return continuarCadeia(analisarIndexacao());
     }
     if(verificar(TipoToken::IDENTIFICADOR)) {
-        const Token& t = tokens[pos++];
-        Expressao e;
-        e.tipo = Expressao::Tipo::IDENTIFICADOR;
-        e.valor = strdup(t.valor);
-        return e;
+        return montarIdentificador(tokens[pos++].valor);
     }
     erro("esperado expressão (texto, identificador, número ou chamada de função)");
 }
@@ -249,17 +174,13 @@ inline Expressao Analisador::analisarPrimariaSemPosfixo() {
 // "base.campo", "base.campo[i]" e "base.metodo(args)" encadeados sobre qualquer expressão (a.b.c, a.b.dados[i], a.b.metodo()).
 // Método sobre expressão vira CHAMADA_FUNCAO de nome ".metodo" com o receptor em argumentosFuncao[0].
 inline Expressao Analisador::continuarCadeia(Expressao base) {
-    while(verificar(TipoToken::PONTO) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR) {
+    while(verificar(TipoToken::PONTO) && tipoEm(1) == TipoToken::IDENTIFICADOR) {
         pos++;
         const Token& membro = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo ou método após '.'");
         Expressao e;
-        e.valor = nullptr;
         if(verificar(TipoToken::ABRE_PARENTESE)) {
-            e.tipo = Expressao::Tipo::CHAMADA_FUNCAO;
             std::string nome = std::string(".") + membro.valor;
-            e.nomeFuncao = strdup(nome.c_str());
-            e.argumentosFuncao = new Vetor<Expressao>();
-            e.argumentosFuncao->iniciar();
+            e = montarComArgumentos(Expressao::Tipo::CHAMADA_FUNCAO, nome.c_str());
             e.argumentosFuncao->empurrar(base);
             pos++;
             analisarArgumentos(*e.argumentosFuncao);
@@ -269,18 +190,18 @@ inline Expressao Analisador::continuarCadeia(Expressao base) {
             e.esquerda = new Expressao(base);
             e.direita = nullptr;
         }
-        base = e;
-        while(verificar(TipoToken::ABRE_COLCHETE)) {
-            pos++;
-            Expressao indice = analisarExpressaoAditiva();
-            consumir(TipoToken::FECHA_COLCHETE, "esperado ']' apos indice");
-            Expressao indexacao;
-            indexacao.tipo = Expressao::Tipo::INDEXACAO;
-            indexacao.valor = nullptr;
-            indexacao.esquerda = new Expressao(base);
-            indexacao.direita = new Expressao(indice);
-            base = indexacao;
-        }
+        base = analisarIndices(e);
+    }
+    return base;
+}
+
+// "[i]", "[i][j]"...: cada par de colchetes que vem agora vira uma INDEXACAO sobre "base".
+inline Expressao Analisador::analisarIndices(Expressao base) {
+    while(verificar(TipoToken::ABRE_COLCHETE)) {
+        pos++;
+        Expressao indice = analisarExpressaoAditiva();
+        consumir(TipoToken::FECHA_COLCHETE, "esperado ']' apos indice");
+        base = montarIndexacao(base, indice);
     }
     return base;
 }
@@ -290,36 +211,15 @@ inline Expressao Analisador::continuarCadeia(Expressao base) {
 // "direita" guarda a expressao de indice.
 inline Expressao Analisador::analisarIndexacao() {
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do ponteiro");
-    Expressao ponteiro;
-    ponteiro.tipo = Expressao::Tipo::IDENTIFICADOR;
-    ponteiro.valor = strdup(nome.valor);
-
-    Expressao resultado = ponteiro;
-    consumir(TipoToken::ABRE_COLCHETE, "esperado '[' apos nome do ponteiro");
-    while(true) {
-        Expressao indice = analisarExpressaoAditiva();
-        consumir(TipoToken::FECHA_COLCHETE, "esperado ']' apos indice");
-        Expressao e;
-        e.tipo = Expressao::Tipo::INDEXACAO;
-        e.valor = nullptr;
-        e.esquerda = new Expressao(resultado);
-        e.direita = new Expressao(indice);
-        resultado = e;
-        if(!verificar(TipoToken::ABRE_COLCHETE)) break;
-        pos++;
-    }
-    return resultado;
+    return analisarIndices(montarIdentificador(nome.valor));
 }
 
 // monta "nome.campo" como expressao: "esquerda" guarda a variavel(identificador), "valor" guarda o nome do campo.
 inline Expressao Analisador::montarAcessoCampo(const char* nome, const char* campo) {
-    Expressao base;
-    base.tipo = Expressao::Tipo::IDENTIFICADOR;
-    base.valor = strdup(nome);
     Expressao e;
     e.tipo = Expressao::Tipo::ACESSO_CAMPO;
     e.valor = strdup(campo);
-    e.esquerda = new Expressao(base);
+    e.esquerda = new Expressao(montarIdentificador(nome));
     e.direita = nullptr;
     return e;
 }

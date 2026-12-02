@@ -43,6 +43,35 @@ nulo glVertexAttribPointer(int indice, int tam, int tipo, int normalizar, int pa
 nulo glDrawArrays(int modo, int inicio, int qtd);
 nulo glReadPixels(int x, int y, int largura, int altura, int formato, int tipo, nulo* dados);
 
+// --- adições para 2D ---
+#macro GL_BLEND 0x0BE2 #macrofim
+#macro GL_SRC_ALPHA 0x0302 #macrofim
+#macro GL_ONE_MINUS_SRC_ALPHA 0x0303 #macrofim
+
+nulo glDisable(int capacidade);
+nulo glBlendFunc(int origem, int destino);
+nulo glUniform2f(int local, flu x, flu y);
+nulo glUniform4f(int local, flu x, flu y, flu z, flu w);
+
+// --- adições de textura ---
+#macro GL_TEXTURE_2D 0x0DE1 #macrofim
+#macro GL_TEXTURE0 0x84C0 #macrofim
+#macro GL_TEXTURE_MAG_FILTER 0x2800 #macrofim
+#macro GL_TEXTURE_MIN_FILTER 0x2801 #macrofim
+#macro GL_TEXTURE_WRAP_S 0x2802 #macrofim
+#macro GL_TEXTURE_WRAP_T 0x2803 #macrofim
+#macro GL_NEAREST 0x2600 #macrofim
+#macro GL_LINEAR 0x2601 #macrofim
+#macro GL_CLAMP_TO_EDGE 0x812F #macrofim
+
+nulo glGenTextures(int n, int* ids);
+nulo glDeleteTextures(int n, int* ids);
+nulo glBindTexture(int alvo, int id);
+nulo glActiveTexture(int unidade);
+nulo glTexParameteri(int alvo, int nome, int valor);
+nulo glTexImage2D(int alvo, int nivel, int formatoInterno, int largura, int altura, int borda, int formato, int tipo, nulo* dados);
+nulo glUniform1i(int local, int valor);
+
 #classe GL20 {
     // buffers:
     estatico final int COR_BUFFER_BIT = GL_COLOR_BUFFER_BIT;
@@ -150,6 +179,69 @@ nulo glReadPixels(int x, int y, int largura, int altura, int formato, int tipo, 
 
     estatico nulo desenharVetores(int modo, int inicio, int qtd) {
         glDrawArrays(modo, inicio, qtd);
+    }
+
+    // --- adições para 2D ---
+    estatico final int MISTURA = GL_BLEND;
+    estatico final int SRC_ALFA = GL_SRC_ALPHA;
+    estatico final int UM_MENOS_SRC_ALFA = GL_ONE_MINUS_SRC_ALPHA;
+
+    estatico nulo desabilitar(int capacidade) {
+        glDisable(capacidade);
+    }
+
+    estatico nulo funcaoMistura(int origem, int destino) {
+        glBlendFunc(origem, destino);
+    }
+
+    estatico nulo uniforme2f(int local, flu x, flu y) {
+        glUniform2f(local, x, y);
+    }
+
+    estatico nulo uniforme4f(int local, flu x, flu y, flu z, flu w) {
+        glUniform4f(local, x, y, z, w);
+    }
+
+    // --- adições de textura ---
+    estatico final int TEXTURA_2D = GL_TEXTURE_2D;
+    estatico final int TEXTURA0 = GL_TEXTURE0;
+    estatico final int FILTRO_MAG = GL_TEXTURE_MAG_FILTER;
+    estatico final int FILTRO_MIN = GL_TEXTURE_MIN_FILTER;
+    estatico final int ENVOLTORIO_S = GL_TEXTURE_WRAP_S;
+    estatico final int ENVOLTORIO_T = GL_TEXTURE_WRAP_T;
+    estatico final int MAIS_PROXIMO = GL_NEAREST;
+    estatico final int LINEAR = GL_LINEAR;
+    estatico final int BORDA_FIXA = GL_CLAMP_TO_EDGE;
+
+    estatico int gerarTextura() {
+        int id = 0;
+        glGenTextures(1, @id);
+        retorne id;
+    }
+
+    estatico nulo apagarTextura(int id) {
+        int v = id;
+        glDeleteTextures(1, @v);
+    }
+
+    estatico nulo ligarTextura(int alvo, int id) {
+        glBindTexture(alvo, id);
+    }
+
+    estatico nulo unidadeTextura(int unidade) {
+        glActiveTexture(unidade);
+    }
+
+    estatico nulo paramTextura(int alvo, int nome, int valor) {
+        glTexParameteri(alvo, nome, valor);
+    }
+
+    estatico nulo imagem2D(int alvo, int nivel, int formatoInterno, int largura, int altura, int borda, int formato, int tipo, nulo* dados) {
+        glTexImage2D(alvo, nivel, formatoInterno, largura, altura, borda, formato, tipo, dados);
+    }
+
+    estatico nulo uniforme1i(int local, int valor) {
+        glUniform1i(local, valor);
     }
 
     estatico nulo lerPixels(int x, int y, int largura, int altura, int formato, int tipo, nulo* dados) {

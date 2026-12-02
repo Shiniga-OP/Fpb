@@ -1,11 +1,10 @@
-// ~zukara/plataforma.fpb
+// ~zukara/plataforma/plataforma.fpb
 #incluir "~mem.fpb"
 #incluir "~threads.fpb"
 #incluir "~impressao.fpb"
 #incluir "janela.fpb"
 
 #se(__ANDROID__)
-
 // roda na thread de renderização, criada por thcriar
 nulo* corpoThread(Janela* j) {
     principal(j);

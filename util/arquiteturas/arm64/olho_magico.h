@@ -6,10 +6,7 @@
 #include <vector>
 #include "../../config.h"
 
-// reconhece uma linha "mov DESTINO, ORIGEM" onde ORIGEM e' um
-// registrador(não um imediato numérico): preenche destino/origem e
-// devolve true. Usado so pela fusao abaixo; não aceita "mov x9, 8"(imediato), so "mov x9, x21"(registrador-a-registrador), que e' o único 
-// caso seguro de fundir(fundir com imediato exigiria reanalisar largura w/x, fora do escopo desta otimização simples).
+// reconhece "mov DESTINO, ORIGEM" com ORIGEM registrador(não imediato: fundir imediato exigiria reanalisar a largura w/x).
 inline bool ehMovSimples(const std::string& linha, std::string& destino, std::string& origem) {
     if(linha.compare(0, 4, "mov ") != 0) return false;
     size_t virgula = linha.find(',');
@@ -87,17 +84,8 @@ inline bool registradorMorreApos(VetorStr& linhas, int inicio, const std::string
     return false; // fim do texto sem escrita: não prova nada
 }
 
-// otimizacao de registradores: funde "mov A, B" seguido imediatamente de
-// "mov C, A" em "mov C, B", quando C != B(evita virar um "mov X, X" inutil).
-// so apaga o "mov A, B" se o valor de A nao e' lido depois: ou C == A(A recebe
-// o mesmo valor de qualquer jeito), ou A e' rascunho(x9/x10/x11) e as linhas
-// seguintes provadamente escrevem em A antes de qualquer leitura.
-// Registradores de slot(x19..x27) e de argumento(x0..x7) nunca sao apagados:
-// so uma analise de vivacidade da funcao inteira provaria que morrem.
-// A fusao tambem exige a mesma largura(w ou x) nos quatro operandos.
-// so funde as DUAS linhas adjacentes(sem rotulo/instrucao no meio), pra
-// não arriscar remover um "mov" que um salto possa pular por cima e
-// pousar exatamente entre as duas linhas(o que quebraria a fusão).
+// funde "mov A, B" + "mov C, A" adjacentes em "mov C, B"(C != B, mesma largura nos 4 operandos). O "mov A, B" só some se A não é lido depois:
+// C == A, ou A é rascunho(x9..x11) provadamente reescrito antes de qualquer leitura. Slots(x19..x27) e argumentos(x0..x7) nunca são apagados.
 inline std::string otimizarMovsRedundantes(const std::string& asm_) {
     VetorStr linhas;
     linhas.iniciar();

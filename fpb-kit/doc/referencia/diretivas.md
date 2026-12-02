@@ -11,6 +11,7 @@ Diretivas começam com `#` e são tratadas antes da análise do código (as de m
 | `#ligar` | liga uma biblioteca do sistema |
 | `#espaco` | declara um tipo composto (veja `espacos.md`) |
 | `#classe` | declara uma classe (veja `classes.md`) |
+| `#interface` | declara uma interface: métodos chamados pela tabela de funções do objeto (veja `classes.md`) |
 | `#chamada_sistema` | chama o sistema operacional direto |
 | `#ler_reg` `#escrever_reg` | lê e escreve um registrador de sistema |
 

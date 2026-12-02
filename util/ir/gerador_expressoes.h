@@ -95,23 +95,21 @@ inline bool dobrarConstantes(OperadorAritmetico op, const ArgumentoIR& esq, cons
 // valor ficar pronto. É a ÚNICA rota de resolução de expressão do gerador.
 inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(expressao.tipo == Expressao::Tipo::LISTA) {
-        throw std::runtime_error("Lista '{ ... }' só vale na inicialização de uma variável de espaço que tenha um método '@lista'");
+        falhar("Lista '{ ... }' só vale na inicialização de uma variável de espaço que tenha um método '@lista'");
     }
     if(expressao.tipo == Expressao::Tipo::NOVO) {
         // "novo Nome(args)": malocar do corpo, depois "Nome_.criar(objeto, args...)". Sem construtor, zera os campos.
         // Não é temporário: quem recebe o ponteiro é o dono e libera com "apagar".
         int id = obterIdEspaco(expressao.nomeFuncao);
         if(espacos.declaracoes[id]->ehInterface) {
-            std::string nomeStr = expressao.nomeFuncao;
-            throw std::runtime_error("'" + nomeStr + "' é #interface: não pode ser criada com 'novo'");
+            falhar("'", expressao.nomeFuncao, "' é #interface: não pode ser criada com 'novo'");
         }
         int slot = ctx.variaveisLocais.proximoSlot++;
-        emitirAlocar(slot, id, saida);
+        emitirAlocar(slot, id, saida, ctx);
         ArgumentoIR objeto = argumentoEspaco(slot, id);
         if(!temConstrutor(id)) {
             if(expressao.argumentosFuncao->tam > 0) {
-                std::string nomeStr = expressao.nomeFuncao;
-                throw std::runtime_error("Espaço '" + nomeStr + "' não tem construtor, mas 'novo' recebeu argumentos");
+                falhar("Espaço '", expressao.nomeFuncao, "' não tem construtor, mas 'novo' recebeu argumentos");
             }
             zerarEspaco(objeto, id, saida);
             return objeto;
@@ -122,9 +120,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
         std::string nomeCriar = std::string(espacos.declaracoes[id]->nome) + "_.criar";
         Vetor<Expressao> args;
         args.iniciar();
-        Expressao este;
-        este.tipo = Expressao::Tipo::IDENTIFICADOR;
-        este.valor = strdup(nomeVar.c_str());
+        Expressao este = criarIdentificador(nomeVar.c_str());
         args.empurrar(este);
         for(int i = 0; i < expressao.argumentosFuncao->tam; i++) args.empurrar((*expressao.argumentosFuncao)[i]);
         ComandoIR comando = montarChamada(nomeCriar.c_str(), {});
@@ -140,40 +136,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
     if(expressao.tipo == Expressao::Tipo::CONVERSAO) {
         return resolverConversao(expressao, saida, ctx);
     }
-    if(expressao.tipo == Expressao::Tipo::CHAMADA_FUNCAO) {
-        // "p.metodo(args)" com "p" campo de "este": reescreve como "este.p.metodo(args)"(forma ".metodo" com o receptor em argumentos[0])
-        const char* ponto = strchr(expressao.nomeFuncao, '.');
-        ArgumentoIR este;
-        if(ponto && ponto != expressao.nomeFuncao) {
-            std::string base(expressao.nomeFuncao, ponto - expressao.nomeFuncao);
-            ArgumentoIR local;
-            if(!ctx.variaveisLocais.buscar(base.c_str(), &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str())) {
-                Expressao identificadorEste;
-                identificadorEste.tipo = Expressao::Tipo::IDENTIFICADOR;
-                identificadorEste.valor = strdup("este");
-                Expressao receptor;
-                receptor.tipo = Expressao::Tipo::ACESSO_CAMPO;
-                receptor.valor = strdup(base.c_str());
-                receptor.esquerda = new Expressao(identificadorEste);
-                receptor.direita = nullptr;
-                Expressao reescrita;
-                reescrita.tipo = Expressao::Tipo::CHAMADA_FUNCAO;
-                reescrita.valor = nullptr;
-                reescrita.nomeFuncao = strdup(ponto);
-                reescrita.argumentosFuncao = new Vetor<Expressao>();
-                reescrita.argumentosFuncao->iniciar();
-                reescrita.argumentosFuncao->empurrar(receptor);
-                for(int i = 0; i < expressao.argumentosFuncao->tam; i++) reescrita.argumentosFuncao->empurrar((*expressao.argumentosFuncao)[i]);
-                ArgumentoIR resultado = resolverChamadaFuncaoComoValor(reescrita, saida, ctx);
-                free(reescrita.nomeFuncao);
-                receptor.liberar();
-                reescrita.argumentosFuncao->liberar();
-                delete reescrita.argumentosFuncao;
-                return resultado;
-            }
-        }
-        return resolverChamadaFuncaoComoValor(expressao, saida, ctx);
-    }
+    if(expressao.tipo == Expressao::Tipo::CHAMADA_FUNCAO) return resolverChamadaFuncaoComoValor(expressao, saida, ctx);
     if(expressao.tipo == Expressao::Tipo::CHAMADA_SISTEMA) {
         return resolverChamadaSistemaComoValor(expressao, saida, ctx);
     }
@@ -248,8 +211,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
                 leitura.idEspaco = idEspacoDaGlobal(expressao.valor);
                 return leitura;
             }
-            std::string nomeStr = expressao.valor;
-            throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+            falhar("Variável '", expressao.valor, "' não foi declarada");
         }
         // cópia independente: quem chamou resolverExpressao e dono do resultado.
         return copiarArgumento(encontrado);
@@ -278,7 +240,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
     if(ehFlutuante) {
         OperadorAritmetico opFlu = expressao.operadorAritmetico;
         if(!(opFlu == OperadorAritmetico::SOMA || opFlu == OperadorAritmetico::SUBTRACAO || opFlu == OperadorAritmetico::MULTIPLICACAO || opFlu == OperadorAritmetico::DIVISAO)) {
-            throw std::runtime_error("Operador não suportado para flu/dobro (só +, -, * e /)");
+            falhar("Operador não suportado para flu/dobro (só +, -, * e /)");
         }
     }
     ArgumentoIR dobrado;
@@ -374,17 +336,17 @@ inline ArgumentoIR GeradorIR::resolverOperadorEspaco(OperadorAritmetico op, Argu
     std::string nomeEspacoStr = espacos.declaracoes[idEspaco]->nome;
     std::string nomeFuncao;
     if(!buscarMetodo(idEspaco, nomeMetodoOperador(op), nomeFuncao)) {
-        throw std::runtime_error("Espaço '" + nomeEspacoStr + "' não tem o método '" + nomeEspacoStr + "_" + nomeMetodoOperador(op) + "' (necessário pra esse operador)");
+        falhar("Espaço '", nomeEspacoStr, "' não tem o método '", nomeEspacoStr, "_", nomeMetodoOperador(op), "' (necessário pra esse operador)");
     }
     int totalParametros;
     funcoesUsuario.buscar(nomeFuncao.c_str(), &totalParametros);
     if(totalParametros != 2) {
-        throw std::runtime_error("O método '" + nomeFuncao + "' precisa ter exatamente 1 parâmetro além de 'este'");
+        falhar("O método '", nomeFuncao, "' precisa ter exatamente 1 parâmetro além de 'este'");
     }
     TipoRetorno tipoRetorno;
     funcoesUsuario.buscarTipoRetorno(nomeFuncao.c_str(), &tipoRetorno);
     if(tipoRetorno.ehNulo) {
-        throw std::runtime_error("O método '" + nomeFuncao + "' é 'nulo' e não pode ser usado como operador");
+        falhar("O método '", nomeFuncao, "' é 'nulo' e não pode ser usado como operador");
     }
     const DeclaracaoFuncao* declaracao = nullptr;
     corposFuncoesUsuario.buscar(nomeFuncao.c_str(), &declaracao);
@@ -393,15 +355,31 @@ inline ArgumentoIR GeradorIR::resolverOperadorEspaco(OperadorAritmetico op, Argu
         bool ehDoTipo = direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && ehSubespaco(direita.idEspaco, idParametro);
         if(!ehDoTipo) {
             if(direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco >= 0) {
-                throw std::runtime_error("O operando direito de '" + nomeFuncao + "' é de outro espaço");
+                falhar("O operando direito de '", nomeFuncao, "' é de outro espaço");
             }
             direita = criarTemporarioDeValor(idParametro, direita, saida, ctx); // texto + "literal"
         } else if(declaracao->parametros[1].tipo == TipoVariavel::ESPACO) {
             direita = criarCopiaEspaco(direita, idParametro, saida, ctx);
         }
     }
-    ComandoIR comandoIR = montarChamada(nomeFuncao.c_str(), {esquerda, direita});
-    ArgumentoIR referenciaSlot = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx);
+    // operador sobreposto por alguma subclasse: despacho pela tabela do objeto da esquerda(espaço por valor tem tipo exato, fica direto)
+    int posTabela = -1;
+    if(!esquerda.espacoPorValor && !espacos.declaracoes[idEspaco]->ehInterface && metodoEhSobreposto(idEspaco, nomeMetodoOperador(op))) {
+        posTabela = posicaoNaTabela(idEspaco, nomeMetodoOperador(op));
+    }
+    ArgumentoIR referenciaSlot;
+    if(posTabela >= 0) {
+        ComandoIR comandoTabela;
+        comandoTabela.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
+        comandoTabela.chamadaFuncaoUsuario.iniciar();
+        preencherChamadaTabela(esquerda, posTabela, comandoTabela.chamadaFuncaoUsuario, saida, ctx);
+        comandoTabela.chamadaFuncaoUsuario.argumentos.empurrar(esquerda);
+        comandoTabela.chamadaFuncaoUsuario.argumentos.empurrar(direita);
+        referenciaSlot = capturarChamada(comandoTabela, tipoRetorno.tipo, saida, ctx);
+    } else {
+        ComandoIR comandoIR = montarChamada(nomeFuncao.c_str(), {esquerda, direita});
+        referenciaSlot = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx);
+    }
     if(tipoRetorno.tipo == TipoVariavel::ESPACO_PONTEIRO) {
         referenciaSlot.idEspaco = idEspaco;
         referenciaSlot.ehTemporario = true;
@@ -432,8 +410,7 @@ inline ArgumentoIR GeradorIR::resolverBytes(const Expressao& expressao, TabelaVa
             // nome de espaço/classe: "bytes(Texto)"
             int idEspaco = espacos.buscar(expressao.bytesNomeVariavel);
             if(idEspaco < 0) {
-                std::string nomeStr = expressao.bytesNomeVariavel;
-                throw std::runtime_error("'" + nomeStr + "' não é uma variável nem um espaço (usado em 'bytes(...)')");
+                falhar("'", expressao.bytesNomeVariavel, "' não é uma variável nem um espaço (usado em 'bytes(...)')");
             }
             tamanho = tamDoEspaco(idEspaco);
         }
@@ -453,7 +430,7 @@ inline ArgumentoIR GeradorIR::resolverBytes(const Expressao& expressao, TabelaVa
 inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ArgumentoIR valor = resolverExpressao(*expressao.esquerda, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::SIMBOLO_TEXTO) {
-        throw std::runtime_error("Erro: nao e possivel converter um texto literal para outro tipo");
+        falhar("Erro: nao e possivel converter um texto literal para outro tipo");
     }
     if(expressao.tipoConversao == TipoVariavel::BOOL) {
         // (bool)x normaliza pra 0 ou 1(x != 0). Imediato resolve em tempo de compilação; o resto vira "slot = 0; se(x != 0) { slot = 1; }".
@@ -498,12 +475,7 @@ inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, Veto
     if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && larguraNova > valor.larguraBytes) {
         // alargar: relabelar so a largura leria bytes que nunca foram gravados no slot de origem. Copia pra um slot novo(a arquitetura carrega com a largura e o sinal de origem, estendendo certo, e grava na largura nova).
         int slot = ctx.variaveisLocais.proximoSlot++;
-        ComandoIR comandoCopia;
-        comandoCopia.tipo = ComandoIR::Tipo::REATRIBUICAO;
-        comandoCopia.instrucaoReatribuicao.slotDestino = slot;
-        comandoCopia.instrucaoReatribuicao.valor = valor;
-        comandoCopia.instrucaoReatribuicao.larguraDestino = larguraNova;
-        saida.empurrar(comandoCopia);
+        empurrarReatribuicao(saida, slot, valor, larguraNova);
         valor.registrador = slot;
     }
     valor.larguraBytes = larguraNova;
@@ -530,7 +502,7 @@ inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, Veto
 inline ArgumentoIR GeradorIR::resolverChamadaSistemaComoValor(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     const ChamadaSistemaCrua& chamada = *expressao.chamadaSistema;
     if(chamada.identificadores.tam == 0) {
-        throw std::runtime_error("#chamada_sistema precisa de ao menos o número da chamada de sistema");
+        falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::CHAMADA_SISTEMA_CRUA;
@@ -576,18 +548,8 @@ inline ArgumentoIR GeradorIR::resolverTernaria(const Expressao& expressao, Vetor
     if(valorSenao.tipo == ArgumentoIR::Tipo::IMEDIATO) valorSenao.larguraBytes = largura;
 
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR atribuicaoEntao;
-    atribuicaoEntao.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    atribuicaoEntao.instrucaoReatribuicao.slotDestino = slot;
-    atribuicaoEntao.instrucaoReatribuicao.valor = valorEntao;
-    atribuicaoEntao.instrucaoReatribuicao.larguraDestino = largura;
-    blocoEntao.empurrar(atribuicaoEntao);
-    ComandoIR atribuicaoSenao;
-    atribuicaoSenao.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    atribuicaoSenao.instrucaoReatribuicao.slotDestino = slot;
-    atribuicaoSenao.instrucaoReatribuicao.valor = valorSenao;
-    atribuicaoSenao.instrucaoReatribuicao.larguraDestino = largura;
-    blocoSenao.empurrar(atribuicaoSenao);
+    empurrarReatribuicao(blocoEntao, slot, valorEntao, largura);
+    empurrarReatribuicao(blocoSenao, slot, valorSenao, largura);
     saida.empurrar(comandoSe);
 
     ArgumentoIR referenciaSlot = argumentoSlotLargura(slot, largura, flutuante);
@@ -604,12 +566,7 @@ inline ArgumentoIR GeradorIR::resolverTernaria(const Expressao& expressao, Vetor
 inline ArgumentoIR GeradorIR::congelarValor(ArgumentoIR valor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.ehTemporario) return valor;
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR copia;
-    copia.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    copia.instrucaoReatribuicao.slotDestino = slot;
-    copia.instrucaoReatribuicao.valor = valor;
-    copia.instrucaoReatribuicao.larguraDestino = valor.larguraBytes;
-    saida.empurrar(copia);
+    empurrarReatribuicao(saida, slot, valor, valor.larguraBytes);
     valor.registrador = slot;
     return valor;
 }
@@ -627,7 +584,7 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, Vet
     if(destino.tipo == Expressao::Tipo::IDENTIFICADOR) {
         ArgumentoIR existente;
         if(ctx.variaveisLocais.buscar(destino.valor, &existente) && existente.espacoPorValor) {
-            throw std::runtime_error("Atribuição de espaço por valor só vale como comando(não como valor de expressão)");
+            falhar("Atribuição de espaço por valor só vale como comando(não como valor de expressão)");
         }
         ArgumentoIR valor = congelarValor(resolverExpressao(*expressao.direita, saida, ctx), saida, ctx);
         return gravarEmVariavel(destino.valor, valor, saida, ctx);
@@ -645,8 +602,7 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, Vet
 // resolve "#ler_reg<NOME>"(devolve um slot de 8 bytes com o valor) e "#escrever_reg<NOME, valor>"(grava o valor de 64 bits no registrador e devolve 0).
 inline ArgumentoIR GeradorIR::resolverRegistradorSistema(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(strcmp(expressao.valor, "TLS") != 0) {
-        std::string nomeStr = expressao.valor;
-        throw std::runtime_error("Registrador de sistema '" + nomeStr + "' desconhecido (só existe TLS)");
+        falhar("Registrador de sistema '", expressao.valor, "' desconhecido (só existe TLS)");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::REGISTRADOR_SISTEMA;

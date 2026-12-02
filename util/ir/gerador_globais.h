@@ -195,7 +195,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(Vetor<DadoEstaticoIR>& dados) {
         } else {
             int slot = ctx.variaveisLocais.proximoSlot++;
             ref = argumentoEspaco(slot, id);
-            emitirAlocar(slot, id, f.instrucoes);
+            emitirAlocar(slot, id, f.instrucoes, ctx);
             if(g.listaInicial.tam == 1) {
                 ArgumentoIR valor = resolverExpressao(g.listaInicial[0], f.instrucoes, ctx);
                 if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id) {

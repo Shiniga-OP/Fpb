@@ -2,6 +2,16 @@
 #pragma once
 #include "../analisador.h"
 
+// lê "v1, v2, ... }" de uma lista de inicialização(o '{' já foi consumido por quem chama) e marca temLista.
+inline void Analisador::analisarListaInicial(DeclaracaoVariavel& decl) {
+    while(!verificar(TipoToken::FECHA_CHAVE)) {
+        decl.listaInicial.empurrar(analisarExpressaoAditiva());
+        if(verificar(TipoToken::VIRGULA)) pos++;
+    }
+    consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
+    decl.temLista = true;
+}
+
 // analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
 inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
     DeclaracaoVariavel decl;
@@ -10,7 +20,6 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
         pos++;
         decl.ehFinal = true;
     }
-
     if(verificar(TipoToken::NULO)) {
         pos++;
         consumir(TipoToken::VEZES, "esperado '*' apos 'nulo' na declaração de variável(nulo sozinho nao e' um tipo de valor valido)");
@@ -43,7 +52,6 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
         if(ehArray) erro("'final' não vale para array");
         if(decl.tipo == TipoVariavel::ESPACO || decl.tipo == TipoVariavel::ESPACO_PONTEIRO) erro("'final' só vale para tipos de valor e ponteiros de valor");
     }
-
     if(ehArray) {
         decl.tamArray = tamArray;
         TipoVariavel tipoArray = ponteiroDoTipo(decl.tipo);
@@ -54,64 +62,48 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
             // "flu[2] x = { 1f, 1f };": cada valor vira uma escrita no elemento; os que faltam ficam zerados
             pos++;
             consumir(TipoToken::ABRE_CHAVE, "array só pode ser inicializado com uma lista: { valor1, valor2, ... }");
-            while(!verificar(TipoToken::FECHA_CHAVE)) {
-                decl.listaInicial.empurrar(analisarExpressaoAditiva());
-                if(verificar(TipoToken::VIRGULA)) pos++;
-            }
-            consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
-            decl.temLista = true;
+            analisarListaInicial(decl);
             if(decl.listaInicial.tam > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
         }
-        if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+        pularPontoVirgula();
         return decl;
     }
     if(decl.tipo == TipoVariavel::ESPACO) {
         // espaço por valor: "Nome nome;"(campos sem valor) ou "Nome nome = { e1, e2, ... };"
         if(!verificar(TipoToken::IGUAL)) {
-            if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+            pularPontoVirgula();
             return decl;
         }
         pos++;
         if(!verificar(TipoToken::ABRE_CHAVE)) {
             // "Nome nome = expr;": a expressão fica sozinha em listaInicial(temLista continua false). O GeradorIR chama o construtor "Nome_criar" ou copia, se expr for outro espaço do mesmo tipo.
             decl.listaInicial.empurrar(analisarExpressaoAditiva());
-            if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+            pularPontoVirgula();
             return decl;
         }
-        consumir(TipoToken::ABRE_CHAVE, "espaço só pode ser inicializado com uma lista: { valor1, valor2, ... } ou uma expressão");
-        while(!verificar(TipoToken::FECHA_CHAVE)) {
-            decl.listaInicial.empurrar(analisarExpressaoAditiva());
-            if(verificar(TipoToken::VIRGULA)) pos++;
-        }
-        consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
-        decl.temLista = true;
-        if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+        pos++;
+        analisarListaInicial(decl);
+        pularPontoVirgula();
         return decl;
     }
-    if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && verificar(TipoToken::IGUAL) && tokens[pos + 1].tipo == TipoToken::ABRE_CHAVE) {
+    if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && verificar(TipoToken::IGUAL) && tipoEm(1) == TipoToken::ABRE_CHAVE) {
         pos += 2;
-        while(!verificar(TipoToken::FECHA_CHAVE)) {
-            decl.listaInicial.empurrar(analisarExpressaoAditiva());
-            if(verificar(TipoToken::VIRGULA)) pos++;
-        }
-        consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
-        decl.temLista = true;
-        if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
+        analisarListaInicial(decl);
+        pularPontoVirgula();
         return decl;
     }
-    if(global && decl.tipo == TipoVariavel::ESPACO_PONTEIRO) {
+    if(global && decl.tipo == TipoVariavel::ESPACO_PONTEIRO && (verificar(TipoToken::PONTO_VIRGULA) || (verificar(TipoToken::IGUAL) && tipoEm(1) == TipoToken::NULO))) {
         // "estatico Nome* x;" e "estatico Nome* x = nulo;": ponteiro global começa nulo(0)
-        if(verificar(TipoToken::PONTO_VIRGULA)) {
-            pos++;
-            decl.valorInicial = montarNumeroLiteral("0");
-            return decl;
-        }
-        if(verificar(TipoToken::IGUAL) && tokens[pos + 1].tipo == TipoToken::NULO) {
-            pos += 2;
-            decl.valorInicial = montarNumeroLiteral("0");
-            if(verificar(TipoToken::PONTO_VIRGULA)) pos++;
-            return decl;
-        }
+        if(verificar(TipoToken::IGUAL)) pos += 2;
+        pularPontoVirgula();
+        decl.valorInicial = montarNumeroLiteral("0");
+        return decl;
+    }
+    if(global && !decl.ehFinal && verificar(TipoToken::PONTO_VIRGULA)) {
+        // "estatico longo x;": global sem valor começa em zero
+        pos++;
+        decl.valorInicial = montarNumeroLiteral("0");
+        return decl;
     }
     consumir(TipoToken::IGUAL, "esperado '=' após nome da variável ('final' exige valor inicial)");
     if(decl.ehFinal && verificar(TipoToken::CHAMADA_SISTEMA)) erro("'final' não aceita #chamada_sistema: o valor precisa ser constante");
@@ -121,8 +113,6 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
         return decl; // analisarChamadaSistemaCrua ja consome o ';' final
     }
     decl.valorInicial = analisarExpressaoAditiva();
-    if(verificar(TipoToken::PONTO_VIRGULA)) {
-        consumir(TipoToken::PONTO_VIRGULA, "esperado ';' apos declaração de variável");
-    }
+    pularPontoVirgula();
     return decl;
 }

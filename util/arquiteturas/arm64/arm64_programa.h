@@ -72,7 +72,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
         saida << "\n.section .data\n";
         for(int i = 0; i < programa.globais.tam; i++) {
             const VariavelGlobalIR& global = programa.globais[i];
-            if(global.ehArray && global.totalValores == 0) {
+            if(global.ehArray && global.totalValores == 0 && !global.ehTabela) {
                 temBss = true;
                 continue;
             }
@@ -80,6 +80,14 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             saida << ".weak " << global.simbolo << "\n";
             saida << ".hidden " << global.simbolo << "\n";
             saida << ".balign " << global.largura << "\n";
+            if(global.ehTabela) {
+                // tabela de métodos: o endereço de cada função é constante de link(relocação em PIE), não precisa gravar em _iniciar_globais
+                saida << global.simbolo << ":\n";
+                for(int k = 0; k < global.totalValores; k++) {
+                    saida << ".quad " << (global.simbolosValores[k] ? global.simbolosValores[k] : "0") << "\n";
+                }
+                continue;
+            }
             if(!global.ehArray) {
                 saida << global.simbolo << ": " << diretiva << " " << global.valorInicial << "\n";
                 continue;
@@ -93,7 +101,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             saida << "\n.section .bss\n";
             for(int i = 0; i < programa.globais.tam; i++) {
                 const VariavelGlobalIR& global = programa.globais[i];
-                if(!global.ehArray || global.totalValores != 0) continue;
+                if(!global.ehArray || global.totalValores != 0 || global.ehTabela) continue;
                 saida << ".weak " << global.simbolo << "\n";
                 saida << ".hidden " << global.simbolo << "\n";
                 saida << ".balign " << global.largura << "\n";
@@ -216,6 +224,11 @@ inline long ARM64::numSistema(ChamadaSistemaId id) {
         case ChamadaSistemaId::CLONE: return 220; // clone
         case ChamadaSistemaId::FUTEX: return 98;
         case ChamadaSistemaId::SAIR_GRUPO: return 94; // saída em grupo
+        case ChamadaSistemaId::RELOGIO: return 113; // obter o tempo do relógio 
+        case ChamadaSistemaId::DORMIR: return 101; // dormir em nanos
+        case ChamadaSistemaId::PID: return 172; // obter PID
+        case ChamadaSistemaId::TID: return 178; // obter TID
+        case ChamadaSistemaId::CEDER: return 124;
         default: throw std::runtime_error("Arquitetura ARM64: chamada de sistema sem mapeamento");
     }
 }

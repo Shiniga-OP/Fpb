@@ -1,4 +1,4 @@
-// ~zukara/janela.fpb
+// ~zukara/plataforma/janela.fpb
 #incluir "~mem.fpb"
 #incluir "~opengl/egl.fpb"
 

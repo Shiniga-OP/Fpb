@@ -1,0 +1,47 @@
+// ~sistema.fpb
+#incluir "sischamada.fpb"
+
+#classe Sistema {
+    estatico nulo escrita(car* buffer, int saida, int tam) {
+        #chamada_sistema ESCREVER, saida, buffer, tam;
+    }
+
+    // nanossegundos desde um ponto qualquer, nunca volta atrás
+    estatico longo nano() {
+        longo[2] ts;
+        #chamada_sistema RELOGIO, 1, ts;
+        retorne ts[0] * 1000000000 + ts[1];
+    }
+
+    estatico longo milis() {
+        retorne Sistema.nano() / 1000000;
+    }
+
+    // segundos desde 1970
+    estatico longo horaReal() {
+        longo[2] ts;
+        #chamada_sistema RELOGIO, 0, ts;
+        retorne ts[0];
+    }
+
+    estatico nulo dormir(longo ms) {
+        longo[2] ts;
+        ts[0] = ms / 1000;
+        ts[1] = (ms - ts[0] * 1000) * 1000000;
+        #chamada_sistema DORMIR, ts, 0;
+    }
+
+    estatico int pid() {
+        longo r = #chamada_sistema PID;
+        retorne (int)r;
+    }
+
+    estatico int tid() {
+        longo r = #chamada_sistema TID;
+        retorne (int)r;
+    }
+
+    estatico nulo ceder() {
+        #chamada_sistema CEDER;
+    }
+}

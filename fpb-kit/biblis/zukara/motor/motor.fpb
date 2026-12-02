@@ -1,0 +1,40 @@
+// ~zukara/motor/motor.fpb
+#incluir "../nucleo/tempo.fpb"
+#incluir "../plataforma/plataforma.fpb"
+#incluir "jogo.fpb"
+
+#classe Motor {
+    // dono do loop: o usuário só escreve o Jogo e as Telas
+    estatico nulo executar(Janela* j, Jogo* jogo) {
+        se(j.iniciar() == falso) {
+            escrever("[ERRO]: não foi possível iniciar o EGL\n");
+            sair(1);
+        }
+        jogo.criar();
+
+        int larg = 0;
+        int alt = 0;
+
+        enq(verdade) {
+            flu dt = Tempo.att();
+            Tela* tela = jogo.telaAtual;
+
+            se(tela != nulo) {
+                se(j.largura != larg) {
+                    larg = j.largura;
+                    alt = j.altura;
+                    tela.redimensionar(larg, alt);
+                }
+                se(j.altura != alt) {
+                    larg = j.largura;
+                    alt = j.altura;
+                    tela.redimensionar(larg, alt);
+                }
+                tela.att(dt);
+                GL20.visualizacao(0, 0, j.largura, j.altura);
+                tela.render();
+            }
+            j.trocarBuffers();
+        }
+    }
+}

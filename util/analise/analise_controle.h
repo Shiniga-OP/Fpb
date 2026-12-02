@@ -8,16 +8,9 @@
 inline ComandoRetorne Analisador::analisarRetorne() {
     consumir(TipoToken::RETORNE, "esperado 'retorne'");
     ComandoRetorne cr;
-    if(verificar(TipoToken::PONTO_VIRGULA)) {
-        cr.temValor = false;
-        consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após 'retorne'");
-        return cr;
-    }
-    cr.temValor = true;
-    cr.valor = analisarExpressaoAditiva();
-    if(verificar(TipoToken::PONTO_VIRGULA)) {
-        consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após 'retorne'");
-    }
+    cr.temValor = !verificar(TipoToken::PONTO_VIRGULA);
+    if(cr.temValor) cr.valor = analisarExpressaoAditiva();
+    pularPontoVirgula();
     return cr;
 }
 
@@ -71,14 +64,14 @@ inline ComandoEnquanto Analisador::analisarEnquanto() {
 inline void Analisador::analisarPartePor(Vetor<Comando>& destino, bool ehInicio) {
     Comando comando;
     size_t inicio = pos;
-    bool comecaComTipo = ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::NULO) && tokens[pos + 1].tipo == TipoToken::VEZES) || ehInicioDeclaracaoEspaco();
+    bool comecaComTipo = ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::NULO) && tipoEm(1) == TipoToken::VEZES) || ehInicioDeclaracaoEspaco();
     if(ehInicio && comecaComTipo) {
         comando.tipo = Comando::Tipo::DECLARACAO_VARIAVEL;
         comando.declaracaoVariavel = analisarDeclaracaoVariavel();
-    } else if(verificar(TipoToken::IDENTIFICADOR) && ehTokenReatribuicao(tokens[pos + 1].tipo)) {
+    } else if(verificar(TipoToken::IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
         comando.tipo = Comando::Tipo::REATRIBUICAO;
         comando.reatribuicao = analisarReatribuicao();
-    } else if(verificar(TipoToken::IDENTIFICADOR) && tokens[pos + 1].tipo == TipoToken::PONTO) {
+    } else if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO) {
         comando.tipo = Comando::Tipo::ATRIBUICAO_CAMPO;
         comando.atribuicaoCampo = analisarAtribuicaoCampo();
     } else if(ehInicio) {
@@ -115,8 +108,6 @@ inline ComandoApagar Analisador::analisarApagar() {
     consumir(TipoToken::APAGAR, "esperado 'apagar'");
     ComandoApagar ca;
     ca.alvo = analisarExpressaoAditiva();
-    if(verificar(TipoToken::PONTO_VIRGULA)) {
-        consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após 'apagar'");
-    }
+    pularPontoVirgula();
     return ca;
 }

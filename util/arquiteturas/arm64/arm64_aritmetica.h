@@ -2,71 +2,61 @@
 #pragma once
 #include "arm64.h"
 
-// emite "slot = esquerda OP direita": carrega os dois operandos em
-// x9/x10(mesmos registradores de rascunho documentados em arm64.h),
-// calcula em x9 e grava no slot de 16 bytes do destino(temporário ou
-// variável, tanto faz: mesmo espaço de slots de emitirReatribuicao).
-// DIVISAO e MODULO checam o divisor antes de usar "sdiv": divisao por
-// zero e matematicamente indefinida, e o ARM64 não gera nenhuma
-// excecao de hardware pra isso(sdiv por zero silenciosamente devolve 0),
-// entao a checagem e emitida aqui em software, abortando o processo
-// com "sair(1)" se o divisor for zero, em vez de deixar passar um
-// resultado incorreto sem aviso nenhum.
+// mnemônico das operações da forma "op rd, rn, rm"; nullptr pras que têm tratamento próprio(MODULO, DESL_DIR).
+inline const char* mnemonicoAritmetico(OperadorAritmeticoIR operador, bool flutuante) {
+    switch(operador) {
+        case OperadorAritmeticoIR::SOMA: return flutuante ? "fadd" : "add";
+        case OperadorAritmeticoIR::SUBTRACAO: return flutuante ? "fsub" : "sub";
+        case OperadorAritmeticoIR::MULTIPLICACAO: return flutuante ? "fmul" : "mul";
+        case OperadorAritmeticoIR::DIVISAO: return flutuante ? "fdiv" : "sdiv";
+        case OperadorAritmeticoIR::E_BIT: return "and";
+        case OperadorAritmeticoIR::OU_BIT: return "orr";
+        case OperadorAritmeticoIR::XOU: return "eor";
+        case OperadorAritmeticoIR::DESL_ESQ: return "lsl";
+        default: return nullptr;
+    }
+}
+
+// emite "slot = esquerda OP direita": carrega os operandos em x9/x10(rascunho documentado em arm64.h), calcula em x9 e grava no slot de 16 bytes do destino.
+// DIVISAO e MODULO checam o divisor antes de "sdiv"(o ARM64 não gera exceção: sdiv por zero devolve 0 em silêncio) e abortam com sair(1) se for zero.
 inline void ARM64::emitirOperacaoAritmetica(std::ostringstream& saida, const InstrucaoOperacaoAritmetica& instrucao) {
+    OperadorAritmeticoIR operador = instrucao.operador;
     if(instrucao.esquerda.ehFlutuante) {
-        // os dois lados ja foram promovidos pro mesmo tipo no gerador. v16/v17 sao caller-saved e fora do que esta arquitetura usa.
+        // os dois lados já foram promovidos pro mesmo tipo no gerador. v16/v17 são caller-saved e fora do que esta arquitetura usa.
         bool dobro = instrucao.esquerda.larguraBytes == 8;
         const char* prefixo = dobro ? "d" : "s";
         emitirCarregarValorEm(saida, "x9", instrucao.esquerda);
         emitirCarregarValorEm(saida, "x10", instrucao.direita);
         saida << "fmov " << prefixo << "16, " << (dobro ? "x9" : "w9") << "\n";
         saida << "fmov " << prefixo << "17, " << (dobro ? "x10" : "w10") << "\n";
-        const char* mnemonico = "fadd";
-        if(instrucao.operador == OperadorAritmeticoIR::SUBTRACAO) mnemonico = "fsub";
-        else if(instrucao.operador == OperadorAritmeticoIR::MULTIPLICACAO) mnemonico = "fmul";
-        else if(instrucao.operador == OperadorAritmeticoIR::DIVISAO) mnemonico = "fdiv";
+        const char* mnemonico = mnemonicoAritmetico(operador, true);
+        if(!mnemonico) mnemonico = "fadd";
         saida << mnemonico << " " << prefixo << "16, " << prefixo << "16, " << prefixo << "17\n";
         saida << "fmov " << (dobro ? "x9" : "w9") << ", " << prefixo << "16\n";
         emitirGravarSlot(saida, "x9", instrucao.slotDestino, dobro ? 8 : 4);
         return;
     }
-    // regra de promocao: usa a MAIOR largura entre os dois operandos, decide se opera em w(32 bits, largura<=4) ou x(64 bits, largura==8)
-    // deslocamento usa so a largura do operando da esquerda(mesma regra de resolverExpressao no gerador)
-    bool ehDeslocamento = instrucao.operador == OperadorAritmeticoIR::DESL_ESQ || instrucao.operador == OperadorAritmeticoIR::DESL_DIR;
+    // promoção: usa a MAIOR largura entre os operandos(deslocamento usa só a da esquerda); 1 e 2 bytes viram int. Opera em w(<=4) ou x(8).
+    bool ehDeslocamento = operador == OperadorAritmeticoIR::DESL_ESQ || operador == OperadorAritmeticoIR::DESL_DIR;
     int largura = ehDeslocamento ? instrucao.esquerda.larguraBytes : ((instrucao.esquerda.larguraBytes > instrucao.direita.larguraBytes) ? instrucao.esquerda.larguraBytes : instrucao.direita.larguraBytes);
-    if(largura < 4) largura = 4; // promoção pra int: operandos de 1 e 2 bytes são estendidos e operados em 32 bits
+    if(largura < 4) largura = 4;
     bool usaW = (largura <= 4);
+    const char* r9 = usaW ? "w9" : "x9";
+    const char* r10 = usaW ? "w10" : "x10";
     emitirCarregarValorEmComLargura(saida, "x9", instrucao.esquerda, largura);
     emitirCarregarValorEmComLargura(saida, "x10", instrucao.direita, largura);
-    if(instrucao.operador == OperadorAritmeticoIR::SOMA) {
-        saida << (usaW ? "add w9, w9, w10\n" : "add x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::SUBTRACAO) {
-        saida << (usaW ? "sub w9, w9, w10\n" : "sub x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::MULTIPLICACAO) {
-        saida << (usaW ? "mul w9, w9, w10\n" : "mul x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::DIVISAO) {
-        emitirChecagemDivisorZero(saida);
-        saida << (usaW ? "sdiv w9, w9, w10\n" : "sdiv x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::E_BIT) {
-        saida << (usaW ? "and w9, w9, w10\n" : "and x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::OU_BIT) {
-        saida << (usaW ? "orr w9, w9, w10\n" : "orr x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::XOU) {
-        saida << (usaW ? "eor w9, w9, w10\n" : "eor x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::DESL_ESQ) {
-        saida << (usaW ? "lsl w9, w9, w10\n" : "lsl x9, x9, x10\n");
-    } else if(instrucao.operador == OperadorAritmeticoIR::DESL_DIR) {
-        // esquerda com sinal(int, byte, curto) faz deslocamento aritmetico(asr); sem sinal(car, bool) faz logico(lsr)
-        const char* mnemonico = instrucao.esquerda.sinalizado ? "asr" : "lsr";
-        saida << mnemonico << (usaW ? " w9, w9, w10\n" : " x9, x9, x10\n");
-    } else { // MODULO: resto = dividendo - (dividendo/divisor)*divisor.
-        // x9=dividendo, x10=divisor. x11 e rascunho(caller-saved, nao entra no pool de TOTAL_REGISTRADORES_FISICOS):
-        // guarda o dividendo enquanto x9 vira o quociente(sdiv), pro msub calcular "dividendo - quociente*divisor".
-        // MSUB Xd,Xn,Xm,Xa calcula Xd = Xa - (Xn*Xm): Xa(minuendo) = x11(dividendo original), Xn*Xm = quociente*divisor.
+    if(operador == OperadorAritmeticoIR::MODULO) {
+        // resto = dividendo - (dividendo/divisor)*divisor. x11 guarda o dividendo(rascunho caller-saved, fora do pool) enquanto x9 vira o quociente.
+        // MSUB Xd,Xn,Xm,Xa calcula Xd = Xa - Xn*Xm.
         emitirChecagemDivisorZero(saida);
         saida << "mov x11, x9\n";
-        saida << (usaW ? "sdiv w9, w9, w10\n" : "sdiv x9, x9, x10\n");
-        saida << (usaW ? "msub w9, w9, w10, w11\n" : "msub x9, x9, x10, x11\n");
+        saida << "sdiv " << r9 << ", " << r9 << ", " << r10 << "\n";
+        saida << "msub " << r9 << ", " << r9 << ", " << r10 << ", " << (usaW ? "w11" : "x11") << "\n";
+    } else {
+        if(operador == OperadorAritmeticoIR::DIVISAO) emitirChecagemDivisorZero(saida);
+        // deslocamento à direita: esquerda com sinal(int, byte, curto) é aritmético(asr); sem sinal(car, bool) é lógico(lsr)
+        const char* mnemonico = operador == OperadorAritmeticoIR::DESL_DIR ? (instrucao.esquerda.sinalizado ? "asr" : "lsr") : mnemonicoAritmetico(operador, false);
+        saida << mnemonico << " " << r9 << ", " << r9 << ", " << r10 << "\n";
     }
     emitirGravarSlot(saida, "x9", instrucao.slotDestino, largura);
 }

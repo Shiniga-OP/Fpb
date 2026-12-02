@@ -1,0 +1,185 @@
+// ~zukara/plataforma/assets.fpb
+// Carregamento de arquivos do jogo, igual em qualquer plataforma.
+// Nomes de asset: sempre relativos, com "/", só ASCII e minúsculas (ex.: "sprites/jogador.tga").
+#incluir "~mem.fpb"
+#incluir "~arquivos.fpb"
+
+// bytes de um arquivo carregado; apagar d; libera tudo
+#classe DadosAsset {
+    nulo* ptr;
+    longo tam;
+
+    DadosAsset(nulo* ptr, longo tam) {
+        este.ptr = ptr;
+        este.tam = tam;
+    }
+
+    ~DadosAsset() {
+        se(este.ptr != nulo) {
+            mliberar(este.ptr);
+        }
+    }
+}
+
+#classe NomeAsset {
+    estatico int tam(car* t) {
+        int n = 0;
+        enq(t[n] != 0) {
+            n++;
+        }
+        retorne n;
+    }
+
+    // recusa: vazio, longo demais, começar com "/", "\", ":", "..",
+    // maiúsculas e qualquer caractere fora do ASCII visível
+    estatico bool valido(car* nome) {
+        se(nome == nulo) retorne falso;
+        int n = NomeAsset.tam(nome);
+        se(n == 0) retorne falso;
+        se(n > 200) retorne falso;
+        se(nome[0] == 47) retorne falso;
+        int ant = 0;
+        por(int i = 0; i < n; i++) {
+            int c = nome[i];
+            se(c < 32) retorne falso;
+            se(c > 126) retorne falso;
+            se(c == 92) retorne falso;
+            se(c == 58) retorne falso;
+            se(c >= 65 && c <= 90) retorne falso;
+            se(c == 46 && ant == 46) retorne falso;
+            ant = c;
+        }
+        retorne verdade;
+    }
+}
+
+// de onde os assets vêm (pasta, pacote, APK...); os provedores formam uma lista (veja Assets)
+#classe ProvedorAsset {
+    ProvedorAsset* proxima;
+
+    bool existe(car* nome) {
+        retorne falso;
+    }
+
+    DadosAsset* ler(car* nome) {
+        retorne nulo;
+    }
+}
+
+// provedor que lê de uma pasta no disco
+#classe ProvedorPasta herda ProvedorAsset {
+    car* base;
+
+    ProvedorPasta(car* base) {
+        este.base = base;
+    }
+
+    // junta base + nome trocando "/" pelo separador do sistema.
+    // quem chama libera o resultado com mliberar
+    car* montar(car* nome) {
+        car* b = este.base;
+        int nb = NomeAsset.tam(b);
+        int nn = NomeAsset.tam(nome);
+        car* r = malocar(nb + nn + 1);
+        se(r == nulo) retorne nulo;
+        int k = 0;
+        por(int i = 0; i < nb; i++) {
+            int c = b[i];
+            se(c == 47) c = Arquivo.separador;
+            r[k] = (car)c;
+            k++;
+        }
+        por(int i = 0; i < nn; i++) {
+            int c = nome[i];
+            se(c == 47) c = Arquivo.separador;
+            r[k] = (car)c;
+            k++;
+        }
+        r[k] = 0;
+        retorne r;
+    }
+
+    @sobrepor
+    bool existe(car* nome) {
+        se(NomeAsset.valido(nome) == falso) retorne falso;
+        car* caminho = este.montar(nome);
+        se(caminho == nulo) retorne falso;
+        bool r = Arquivo.existe(caminho);
+        mliberar(caminho);
+        retorne r;
+    }
+
+    @sobrepor
+    DadosAsset* ler(car* nome) {
+        se(NomeAsset.valido(nome) == falso) retorne nulo;
+        car* caminho = este.montar(nome);
+        se(caminho == nulo) retorne nulo;
+
+        Arquivo* a = Arquivo.abrir(caminho);
+        se(a == nulo) {
+            mliberar(caminho);
+            retorne nulo;
+        }
+        longo n = a.tam();
+        nulo* buf = malocar(n);
+        se(buf == nulo) {
+            a.fechar();
+            mliberar(a);
+            mliberar(caminho);
+            retorne nulo;
+        }
+        car* dst = (car*)buf;
+        longo lidos = 0;
+        bool ok = verdade;
+        enq(lidos < n && ok) {
+            longo r = a.ler((nulo*)((longo)dst + lidos), n - lidos);
+            se(r <= 0) {
+                ok = falso;
+            }
+            se(r > 0) {
+                lidos += r;
+            }
+        }
+        a.fechar();
+        mliberar(a);
+        mliberar(caminho);
+
+        se(ok == falso) {
+            mliberar(buf);
+            retorne nulo;
+        }
+        DadosAsset* d = novo DadosAsset(buf, n);
+        retorne d;
+    }
+}
+
+// ponto de acesso único. O provedor adicionado por último tem prioridade
+// (assim uma pasta de mods ou do usuário vence a do jogo).
+#classe Assets {
+    estatico ProvedorAsset* primeira;
+
+    estatico nulo adicionar(ProvedorAsset* f) {
+        f.proxima = Assets.primeira;
+        Assets.primeira = f;
+    }
+
+    estatico bool existe(car* nome) {
+        ProvedorAsset* f = Assets.primeira;
+        enq(f != nulo) {
+            se(f.existe(nome)) retorne verdade;
+            f = f.proxima;
+        }
+        retorne falso;
+    }
+
+    // devolve nulo se nenhum provedor tem o arquivo. Quem recebe faz apagar d;
+    estatico DadosAsset* ler(car* nome) {
+        ProvedorAsset* f = Assets.primeira;
+        enq(f != nulo) {
+            DadosAsset* d = f.ler(nome);
+            se(d != nulo) retorne d;
+            f = f.proxima;
+        }
+        retorne nulo;
+    }
+}

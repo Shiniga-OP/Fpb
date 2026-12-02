@@ -41,7 +41,7 @@ inline bool Analisador::ehTokenComparacao(TipoToken tipo) {
 // "(" no início de uma condição: agrupamento de condição, "(a == 1 || b == 2)", ou início de uma expressão, "(c % d) == 0" / "(int)x == 0"?
 // Conversão de tipo é sempre expressão. Senão, acha o ")" correspondente: se logo depois vem um operador de comparação, é expressão.
 inline bool Analisador::ehCondicaoAgrupada() {
-    TipoToken seguinte = tokens[pos + 1].tipo;
+    TipoToken seguinte = tipoEm(1);
     if(seguinte == TipoToken::NULO || ehTokenTipoValor(seguinte)) return false;
     int profundidade = 0;
     size_t i = pos;

@@ -1,0 +1,43 @@
+// util/ir/emissao_ir.h
+#pragma once
+#include <string>
+#include "ir.h"
+
+// empurra "slot = valor"(REATRIBUICAO) na saída.
+inline void empurrarReatribuicao(Vetor<ComandoIR>& saida, int slot, const ArgumentoIR& valor, int largura) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::REATRIBUICAO;
+    comandoIR.instrucaoReatribuicao.slotDestino = slot;
+    comandoIR.instrucaoReatribuicao.valor = valor;
+    comandoIR.instrucaoReatribuicao.larguraDestino = largura;
+    saida.empurrar(comandoIR);
+}
+
+// empurra "slot = ponteiro[indice]"(LEITURA_INDEXADA) na saída.
+inline void empurrarLeituraIndexada(Vetor<ComandoIR>& saida, int slot, const ArgumentoIR& ponteiro, const ArgumentoIR& indice) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
+    comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
+    comandoIR.instrucaoLeituraIndexada.ponteiro = ponteiro;
+    comandoIR.instrucaoLeituraIndexada.indice = indice;
+    saida.empurrar(comandoIR);
+}
+
+// empurra "ponteiro[indice] = valor"(ESCRITA_INDEXADA) na saída.
+inline void empurrarEscritaIndexada(Vetor<ComandoIR>& saida, const ArgumentoIR& ponteiro, const ArgumentoIR& indice, const ArgumentoIR& valor) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
+    comandoIR.instrucaoEscritaIndexada.ponteiro = ponteiro;
+    comandoIR.instrucaoEscritaIndexada.indice = indice;
+    comandoIR.instrucaoEscritaIndexada.valor = valor;
+    saida.empurrar(comandoIR);
+}
+
+// true se a lista de globais já tem "simbolo".
+template<typename ListaGlobais>
+inline bool temGlobal(const ListaGlobais& globais, const std::string& simbolo) {
+    for(int i = 0; i < globais.tam; i++) {
+        if(simbolo == globais[i].simbolo) return true;
+    }
+    return false;
+}

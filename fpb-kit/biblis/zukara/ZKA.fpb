@@ -1,3 +1,5 @@
 // ~zukara/ZKA.fpb
-#incluir "shaders.fpb"
-#incluir "plataforma.fpb"
+#incluir "nucleo/util.fpb"
+#incluir "nucleo/tempo.fpb"
+#incluir "plataforma/plataforma.fpb"
+#incluir "motor/motor.fpb"

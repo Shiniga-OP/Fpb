@@ -1,0 +1,22 @@
+// ~zukara/motor/jogo.fpb
+#incluir "tela.fpb"
+
+#classe Jogo {
+    Tela* telaAtual;
+
+    // chamado uma vez, depois que a janela e o EGL existem
+    nulo criar() {}
+
+    // chamado ao encerrar
+    nulo liberar() {}
+
+    nulo defTela(Tela* nova) {
+        se(este.telaAtual != nulo) {
+            este.telaAtual.esconder();
+        }
+        este.telaAtual = nova;
+        se(nova != nulo) {
+            nova.mostrar();
+        }
+    }
+}

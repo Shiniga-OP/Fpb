@@ -2,10 +2,60 @@
 #pragma once
 #include "../analisador.h"
 
-inline Expressao montarNumeroLiteral(const char* valor) {
+inline Expressao montarLiteral(Expressao::Tipo tipo, const char* valor) {
     Expressao e;
-    e.tipo = Expressao::Tipo::NUMERO_LITERAL;
+    e.tipo = tipo;
     e.valor = strdup(valor);
+    return e;
+}
+
+inline Expressao montarNumeroLiteral(const char* valor) {
+    return montarLiteral(Expressao::Tipo::NUMERO_LITERAL, valor);
+}
+
+inline Expressao montarIdentificador(const char* nome) {
+    Expressao e = montarLiteral(Expressao::Tipo::IDENTIFICADOR, nome);
+    e.esquerda = nullptr;
+    e.direita = nullptr;
+    return e;
+}
+
+inline Expressao montarBinaria(OperadorAritmetico op, const Expressao& esq, const Expressao& dir) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::BINARIA;
+    e.valor = nullptr;
+    e.operadorAritmetico = op;
+    e.esquerda = new Expressao(esq);
+    e.direita = new Expressao(dir);
+    return e;
+}
+
+inline Expressao montarIndexacao(const Expressao& base, const Expressao& indice) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::INDEXACAO;
+    e.valor = nullptr;
+    e.esquerda = new Expressao(base);
+    e.direita = new Expressao(indice);
+    return e;
+}
+
+inline Expressao montarAtribuicao(const Expressao& destino, const Expressao& valor) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::ATRIBUICAO;
+    e.valor = nullptr;
+    e.esquerda = new Expressao(destino);
+    e.direita = new Expressao(valor);
+    return e;
+}
+
+// expressão que carrega uma lista de argumentos: CHAMADA_FUNCAO, NOVO ou LISTA("nome" pode ser nullptr).
+inline Expressao montarComArgumentos(Expressao::Tipo tipo, const char* nome) {
+    Expressao e;
+    e.tipo = tipo;
+    e.valor = nullptr;
+    e.nomeFuncao = nome ? strdup(nome) : nullptr;
+    e.argumentosFuncao = new Vetor<Expressao>();
+    e.argumentosFuncao->iniciar();
     return e;
 }
 

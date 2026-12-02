@@ -1,5 +1,7 @@
 # Classes
 
+Este arquivo também cobre `#interface` (veja a seção Interfaces).
+
 Uma `#classe` é um `#espaco` (os campos) mais funções associadas (os métodos). Internamente, cada método `metodo` da classe `Nome` vira uma função chamada `Nome_metodo`, com um parâmetro `este` (do tipo `Nome*`) na frente.
 
 ## Declaração
@@ -22,19 +24,37 @@ Uma `#classe` é um `#espaco` (os campos) mais funções associadas (os métodos
 }
 ```
 
-Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou parâmetro, campo de instância de `este`, campo estático da classe.
+Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou parâmetro, campo de instância de `este`, campo estático da classe. O nome solto só vale para campo estático escalar (`int`, `longo`, `flu`, `dobro`, `car*`...); para ponteiro de espaço, array e espaço por valor, use `Classe.campo`.
 
 ## Campos
 
 - Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`).
-- Campo estático: `estatico tipo nome = constante;`. É uma variável global, não entra no corpo do objeto. O valor inicial é sempre uma constante inteira (0 se omitido). Acesso por `Classe.campo` ou por um objeto.
-- Constante: `estatico final tipo nome = valor;` vira um número em cada uso, sem variável global. É o único jeito de ter `flu` ou `dobro` estáticos.
-- `final` em campo de instância não é suportado. Um campo não pode ser estático e de instância ao mesmo tempo.
+- Campo estático: `estatico tipo nome [= valor];`. É uma declaração igual à de uma global de topo (veja `funcoes.md`), com o nome `Classe.campo`. Não entra no corpo do objeto. Acesso por `Classe.campo` ou por um objeto.
+- Vale qualquer tipo que uma global aceita: escalares (`int`, `longo`, `flu`, `dobro`, `car*`...), `Nome*`, `Nome` por valor e array (`estatico int[4] v;`). O valor inicial segue as regras das globais: número, texto constante em `car*`, ou `novo Nome(...)` em ponteiro de espaço. Sem valor, o escalar começa em zero e o ponteiro começa nulo.
+- A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.
+- `Classe.campo = valor;` grava na global. Em campo por valor, o conteúdo antigo é liberado e o novo é copiado (ou construído, se o valor não for do mesmo espaço). Array não pode ser atribuído, só os elementos: `Classe.v[i] = x;`.
+- `@Classe.campo` dá o endereço da global.
+- Constante: `estatico final tipo nome = valor;` vira um número em cada uso, sem variável global. O valor precisa ser um número constante.
+- `final` em campo de instância não é suportado. Um campo não pode ser estático e de instância ao mesmo tempo. `#interface` não aceita campo estático.
 
 ```
 #classe Limites {
     estatico final int MAXIMO = 100;
     estatico int usados = 0;
+}
+
+#classe Tempo {
+    estatico longo ultimo;
+    estatico flu dt = 0.0f;
+
+    estatico flu att() {
+        longo agora = Sistema.nano();
+        se(Tempo.ultimo == 0) Tempo.ultimo = agora;
+        longo d = agora - Tempo.ultimo;
+        Tempo.ultimo = agora;
+        Tempo.dt = (flu)d / 1000000000.0;
+        retorne Tempo.dt;
+    }
 }
 ```
 
@@ -50,7 +70,8 @@ Limites.contar();
 
 - `x.metodo(args)` chama `Classe_metodo(x, args)`.
 - `Classe.metodo(args)` chama um método `estatico`, que não recebe `este`.
-- O método é procurado na classe do **tipo declarado** da variável, e depois nas bases. O método nunca é escolhido pela classe real do objeto: se `x` é declarado como `Base*` mas aponta para uma `Derivada`, o método chamado é o da `Base`.
+- Métodos de instância são **virtuais**: o método executado é o da **classe real** do objeto, não o do tipo declarado da variável. Se `x` é declarado como `Base*` mas aponta para uma `Derivada` que sobrepõe o método, roda o da `Derivada`. A busca começa na classe real e sobe pela cadeia de bases.
+- Métodos `estatico` não recebem `este` e não são virtuais.
 - O receptor pode ser qualquer expressão que resulte em um objeto: `a.b.metodo()` e `lista[i].metodo()`.
 
 ## Construtor
@@ -138,10 +159,39 @@ Regras:
 ```
 
 - Os campos da base vêm primeiro na disposição, então um `Cao*` serve onde se espera um `Animal*`.
-- Métodos são procurados subindo a cadeia de bases.
+- Métodos são procurados a partir da classe real do objeto, subindo a cadeia de bases (veja Métodos).
 - `@sobrepor` é **obrigatório** ao redefinir um método que já existe em uma base, e é **erro** se nenhuma base tem o método. Construtor e destrutor não precisam dele.
 - A base precisa existir, não pode haver herança circular, e um campo não pode repetir o nome de um campo da base.
-- O método não é escolhido pela classe real do objeto (veja Métodos).
+
+### `@unico`
+
+Todo método de instância pode ser sobreposto por uma classe derivada. `@unico` impede isso: marca o método como definitivo.
+
+```
+#classe Ser {
+    nulo info() {
+        escreverf("Categoria: %t\n", este.categ());
+    }
+
+    @unico
+    car* categ() {
+        retorne "Ser";
+    }
+}
+
+#classe Humano herda Ser {
+    @sobrepor
+    nulo info() {                  // vale: info não é @unico
+        escreverf("Humano, categoria: %t\n", este.categ());
+    }
+
+    // @sobrepor car* categ() { ... }   // erro de compilação: categ é @unico
+}
+```
+
+- `@unico` vai antes do método, como `@sobrepor`.
+- Sobrepor um método `@unico` de uma base é **erro de compilação**.
+- Um método que sobrepõe outro (`@sobrepor`) também pode ser `@unico`, para travar a cadeia daquele ponto em diante.
 
 ## `@lista`
 
@@ -180,9 +230,62 @@ Com isso:
 - `t[i]` indexa o campo representante: vale `t.dados[i]`.
 - Onde se espera um `car*`, um `Texto` vale o campo `dados`, não o objeto. Passar `t` para uma função que recebe `car*` entrega `t.dados`.
 
+## Interfaces
+
+Uma `#interface` é uma lista de métodos sem corpo. Serve para chamar um objeto cujo código vem de fora (como uma biblioteca em outra linguagem) pela **tabela de funções** dele.
+
+```
+#interface Leitor {
+    iid 0x1122334455667788, 0x99AABBCCDDEEFF00;
+
+    int ler(car* destino, int tamanho);
+    nulo fechar();
+    @consulta nulo* obterInterface(nulo* iid, nulo* destino);
+}
+
+nulo usar(Leitor* l) {
+    car[64] buf;
+    int n = l.ler(buf, 64);
+    l.fechar();
+}
+```
+
+Como funciona:
+
+- O objeto é um `Interface*`. Os primeiros 8 bytes dele (`obj[0]`) guardam o endereço da tabela de funções, e a posição de cada método na tabela é a **ordem de declaração** na interface. Quem cria o objeto monta a tabela: a linguagem só lê.
+- `obj.metodo(args)` lê a tabela, pega a função da posição do método e chama por endereço, passando `obj` como primeiro argumento (o `este`). No máximo 8 argumentos inteiros e 8 flutuantes.
+- Não há conferência de assinatura em tempo de execução: a tabela precisa bater com a declaração.
+- Um método com retorno pode ser usado como valor. Um método `nulo` não.
+
+Regras:
+
+- Só métodos comuns, sem corpo, terminados em `;`. Campo, construtor, destrutor, `estatico`, `final`, `@sobrepor`, `@lista` e `representante` são erro, e `#interface` não herda de outra classe.
+- Não se declara variável por valor (`Leitor l;`), nem `novo Leitor`, nem lista `{ ... }`: use sempre `Leitor*`.
+- `Leitor*` pode ser parâmetro, variável local ou global, como qualquer ponteiro de espaço.
+
+### `iid`
+
+`iid n1, n2;` dentro da interface dá a ela um identificador de 16 bytes (dois números de 8 bytes). `Leitor.iid` vale o endereço de um array de 2 `longo` com esse valor, emitido uma vez por interface.
+
+### `@consulta`
+
+Marca o método que pergunta a um objeto se ele também implementa outra interface. Só vale em `#interface` e exige exatamente 2 parâmetros: `(iid, destino)`.
+
+```
+Leitor* l = ...;
+Escritor* e = l.obterInterface(Escritor);
+se(e != nulo) { e.escrever("ola"); }
+```
+
+Em `obj.obterInterface(Tipo)`, o compilador passa o `iid` de `Tipo` e um buffer de 8 bytes zerado, e devolve o ponteiro já como `Tipo*` (0 se a chamada falhou). `Tipo` precisa ter `iid` e não pode ser o nome de uma variável.
+
+Essa forma só vale quando há **um único argumento**, que é um identificador, nome de uma interface com `iid`, e que não é o nome de uma variável local. Em qualquer outro caso, a chamada é tratada como uma chamada comum pela tabela, com os argumentos passados como estão.
+
 ## Armadilhas
 
+- Sobrepor um método marcado `@unico` é erro.
 - Método estático com `@sobrepor` é erro.
 - `@lista` não vale em estático, construtor nem destrutor.
 - Chamar um método em algo que não é um objeto dá erro ("não é um espaço, não tem métodos").
+- Em `#interface`, a ordem dos métodos é a posição na tabela de funções: reordenar a declaração quebra a compatibilidade com quem criou o objeto.
 - Nomes que começam com `.` (como `.criar` e `.liberar`, os nomes internos do construtor e do destrutor) não podem ser escritos no código fonte.

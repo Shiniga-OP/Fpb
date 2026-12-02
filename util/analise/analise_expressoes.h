@@ -29,7 +29,7 @@ inline Expressao Analisador::analisarBinaria(int nivel) {
     while(operadorDoNivel(nivel, op)) {
         pos++;
         Expressao direita = analisarBinaria(nivel + 1);
-        
+
         if(op == OperadorAritmetico::SOMA && esquerda.tipo == Expressao::Tipo::TEXTO_LITERAL && direita.tipo == Expressao::Tipo::TEXTO_LITERAL) {
             size_t a = strlen(esquerda.valor);
             size_t b = strlen(direita.valor);
@@ -41,13 +41,7 @@ inline Expressao Analisador::analisarBinaria(int nivel) {
             esquerda.valor = junto;
             continue;
         }
-        Expressao binaria;
-        binaria.tipo = Expressao::Tipo::BINARIA;
-        binaria.valor = nullptr;
-        binaria.operadorAritmetico = op;
-        binaria.esquerda = new Expressao(esquerda);
-        binaria.direita = new Expressao(direita);
-        esquerda = binaria;
+        esquerda = montarBinaria(op, esquerda, direita);
     }
     return esquerda;
 }
@@ -67,12 +61,7 @@ inline Expressao Analisador::analisarExpressaoAditiva() {
     if(leu && verificar(TipoToken::IGUAL) && ehDestinoAtribuicao(base)) {
         // "destino = expr": associativo a direita. "a = b = c = 0" vira a = (b = (c = 0)).
         pos++;
-        Expressao e;
-        e.tipo = Expressao::Tipo::ATRIBUICAO;
-        e.valor = nullptr;
-        e.esquerda = new Expressao(base);
-        e.direita = new Expressao(analisarExpressaoAditiva());
-        return e;
+        return montarAtribuicao(base, analisarExpressaoAditiva());
     }
     if(leu && !ehTokenComparacao(atual().tipo) && !verificar(TipoToken::OU_OU) && !verificar(TipoToken::TAMBEM_TAMBEM) && !verificar(TipoToken::INTERROGACAO)) {
         return base;
@@ -101,7 +90,6 @@ inline Expressao Analisador::analisarExpressaoSemTernario() {
     return analisarBinaria(0);
 }
 
-// analisa uma conversão de tipo(conversão): (car)expr, (int)expr, (car*)expr
 // analisa uma conversão de tipo(conversão): (car)expr, (int)expr, (car*)expr, (nulo*)expr
 // ou (Nome*)expr(ponteiro pra espaço). So chamada quando já detectamos "(" seguido de
 // um tipo(distingue de uma expressão parentesizada comum, ver
@@ -136,8 +124,8 @@ inline Expressao Analisador::analisarConversao() {
 
 // analisa "(expr)": parenteses de agrupamento, usados pra forcar
 // precedencia(ex: "se((c % d) == 0)") ou so por clareza. So chamada
-// quando ja descartamos conversao de tipo(analisarExpressaoPrimaria
-// checa "(" seguido de "int/car" primeiro). O parentese em si nao
+// quando ja descartamos conversao de tipo(analisarPrimariaSemPosfixo
+// checa "(" seguido de tipo primeiro). O parentese em si nao
 // gera no novo na AST: "expr" pode ser qualquer expressao aditiva
 // (aceita +, -, /, %encadeados), e o resultado e devolvido direto,
 // exatamente como se os parenteses nunca tivessem existido.

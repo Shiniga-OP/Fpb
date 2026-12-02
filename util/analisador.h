@@ -20,8 +20,12 @@ public:
     // === analise_base.h ===
     Programa analisar();
     const Token& atual();
+    TipoToken tipoEm(int desl);
     bool verificar(TipoToken tipo);
     const Token& consumir(TipoToken tipo, const char* mensagemErro);
+    void pularPontoVirgula();
+    bool ehAnotacao(const char* nome);
+    bool consumirAnotacao(const char* nome);
     [[noreturn]] void erro(const char* mensagem);
     Inclusao analisarInclusao(TipoToken diretiva = TipoToken::INCLUIR);
     bool ehTokenTipoValor(TipoToken tipo);
@@ -37,11 +41,14 @@ public:
 
     // === analise_espacos.h ===
     DeclaracaoEspaco analisarEspaco();
-    void analisarClasse(Programa& programa);
+    void analisarClasse(Programa& programa, bool exportada = false);
+    void analisarCamposExtras(DeclaracaoEspaco& espaco, const CampoEspaco& campo);
     bool ehInicioDeclaracaoEspaco();
+    bool ehDeclaracaoEstatica();
 
     // === analise_comandos.h ===
     Comando analisarComando();
+    Comando analisarComandoSemPosicao();
     Comando analisarComandoCadeia();
     bool ehIndexacaoSeguidaDePonto();
     void analisarBloco(Vetor<Comando>& corpo);
@@ -57,6 +64,7 @@ public:
 
     // === analise_declaracoes.h ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
+    void analisarListaInicial(DeclaracaoVariavel& decl);
 
     // === analise_controle.h ===
     ComandoRetorne analisarRetorne();
@@ -72,6 +80,7 @@ public:
     ChamadaSistemaCrua analisarChamadaSistemaComDestino();
     ChamadaFuncao analisarChamadaFuncao();
     bool ehChamadaMetodo();
+    std::string lerNomeMetodo();
     ChamadaFuncao analisarChamadaMetodo();
     void analisarArgumentos(Vetor<Expressao>& destino);
     Expressao analisarChamadaFuncaoComoExpressao();
@@ -108,6 +117,7 @@ public:
     Expressao analisarMenosUnario();
     Expressao analisarNegacao();
     Expressao continuarCadeia(Expressao base);
+    Expressao analisarIndices(Expressao base);
     Expressao analisarIndexacao();
     Expressao montarAcessoCampo(const char* nome, const char* campo);
 };

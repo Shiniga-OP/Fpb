@@ -1,6 +1,6 @@
-// ~zukara/modeloutil.fpb
+// ~zukara/3d/modelo.fpb
 #incluir "~mem.fpb"
-#incluir "util.fpb"
+#incluir "../nucleo/util.fpb"
 
 #classe Modelo herda Liberavel {
     flu* vertices;

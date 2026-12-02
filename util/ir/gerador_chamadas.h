@@ -2,50 +2,88 @@
 #pragma once
 #include "geradorir.h"
 
-// gera IR pra uma chamada de função de usuário usada como COMANDO de
-// topo(valor de retorno, se houver, e descartado): "bl nome". "saida"
-// recebe os comandos auxiliares de cada argumento(ex: chamada de funcao
-// aninhada) antes do comando final.
-inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(chamada.nome[0] == '.') {
-        ChamadaFuncao oculta;
-        oculta.iniciar();
-        std::string nomeOculto = ocultarReceptor(chamada.nome, chamada.argumentos[0], saida, ctx);
-        oculta.nome = strdup(nomeOculto.c_str());
-        for(int i = 1; i < chamada.argumentos.tam; i++) oculta.argumentos.empurrar(chamada.argumentos[i]);
-        gerarChamadaFuncao(oculta, saida, ctx);
-        free(oculta.nome);
-        oculta.argumentos.liberar();
+// "nome.metodo()" com "nome" campo de "este"(e não variável local): preenche "base" com "nome" e devolve true. A chamada vira "este.nome.metodo()".
+inline bool GeradorIR::receptorEhCampoDeEste(const char* nome, std::string& base, ContextoFuncao& ctx) {
+    const char* ponto = strchr(nome, '.');
+    if(!ponto || ponto == nome) return false;
+    base.assign(nome, ponto - nome);
+    ArgumentoIR local;
+    ArgumentoIR este;
+    return !ctx.variaveisLocais.buscar(base.c_str(), &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str());
+}
+
+// "nome(argumentos)" de função de usuário, método(por tabela, interface ou direto), função por endereço. Como comando(comoValor=false) o retorno é
+// descartado e a função pode ser "nulo"; dentro de expressão(comoValor=true) o retorno vai pra *resultado. Os comandos auxiliares dos argumentos
+// vão em "saida", antes do comando da chamada.
+inline void GeradorIR::resolverChamada(const char* nome, const Vetor<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(nome[0] == '.') {
+        // "X.metodo(args)" com X qualquer expressão: o receptor vem em argumentos[0]
+        std::string nomeOculto = ocultarReceptor(nome, argumentos[0], saida, ctx);
+        Vetor<Expressao> restantes;
+        restantes.iniciar();
+        for(int i = 1; i < argumentos.tam; i++) restantes.empurrar(argumentos[i]);
+        resolverChamada(nomeOculto.c_str(), restantes, comoValor, resultado, saida, ctx);
+        restantes.liberar();
         return;
     }
-    if(chamarPorInterface(chamada.nome, chamada.argumentos, false, nullptr, saida, ctx)) return;
+    std::string baseEste;
+    if(receptorEhCampoDeEste(nome, baseEste, ctx)) {
+        // "p.metodo(args)" com "p" campo de "este": reescreve como "este.p.metodo(args)"(forma ".metodo" com o receptor em argumentos[0])
+        Expressao receptor = criarAcessoCampo("este", baseEste.c_str());
+        Vetor<Expressao> reescritos;
+        reescritos.iniciar();
+        reescritos.empurrar(receptor);
+        for(int i = 0; i < argumentos.tam; i++) reescritos.empurrar(argumentos[i]);
+        resolverChamada(strchr(nome, '.'), reescritos, comoValor, resultado, saida, ctx);
+        receptor.liberar();
+        reescritos.liberar();
+        return;
+    }
+    ArgumentoIR viaTabela;
+    if(chamarPorInterface(nome, argumentos, comoValor, &viaTabela, saida, ctx) || chamarPorTabela(nome, argumentos, comoValor, &viaTabela, saida, ctx)) {
+        if(comoValor) *resultado = viaTabela;
+        return;
+    }
     std::string nomeMetodo;
-    ChamadaFuncao reescrita;
-    reescrita.iniciar();
-    if(desdobrarChamadaMetodo(chamada.nome, chamada.argumentos, nomeMetodo, reescrita.argumentos, ctx)) {
-        reescrita.nome = strdup(nomeMetodo.c_str());
-        gerarChamadaFuncao(reescrita, saida, ctx);
-        free(reescrita.nome);
-        liberarDesdobramento(reescrita.argumentos, chamada.argumentos.tam);
+    Vetor<Expressao> novos;
+    novos.iniciar();
+    if(desdobrarChamadaMetodo(nome, argumentos, nomeMetodo, novos, ctx)) {
+        resolverChamada(nomeMetodo.c_str(), novos, comoValor, resultado, saida, ctx);
+        liberarDesdobramento(novos, argumentos.tam);
         return;
     }
-    reescrita.argumentos.liberar();
+    novos.liberar();
     int totalParametrosEsperado;
-    if(!funcoesUsuario.buscar(chamada.nome, &totalParametrosEsperado)) {
-        // não é função de usuário: pode ser uma variável que guarda um endereço("f();" com "nulo* f = @(endereco);")
+    if(!funcoesUsuario.buscar(nome, &totalParametrosEsperado)) {
+        // não é função de usuário: pode ser uma variável que guarda um endereço("f();" com "nulo* f = @(endereco);"). O retorno é tratado como longo(8 bytes).
         ComandoIR comandoIndireto;
         comandoIndireto.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
         comandoIndireto.chamadaFuncaoUsuario.iniciar();
-        if(prepararChamadaIndireta(chamada.nome, chamada.argumentos, comandoIndireto.chamadaFuncaoUsuario, saida, ctx)) {
-            saida.empurrar(comandoIndireto);
-            return;
+        if(!prepararChamadaIndireta(nome, argumentos, comandoIndireto.chamadaFuncaoUsuario, saida, ctx)) {
+            falhar("Função '", nome, "' não foi declarada (faltou #incluir a biblioteca correta?)");
         }
-        std::string nomeStr = chamada.nome;
-        throw std::runtime_error("Função '" + nomeStr + "' não foi declarada (faltou #incluir a biblioteca correta?)");
+        if(comoValor) {
+            int slotIndireto = ctx.variaveisLocais.proximoSlot++;
+            comandoIndireto.chamadaFuncaoUsuario.capturaResultado = true;
+            comandoIndireto.chamadaFuncaoUsuario.slotDestino = slotIndireto;
+            comandoIndireto.chamadaFuncaoUsuario.resultadoLargura = 8;
+            *resultado = argumentoSlotLargura(slotIndireto, 8);
+        }
+        saida.empurrar(comandoIndireto);
+        return;
     }
-    ComandoIR comandoIR = montarChamada(chamada.nome, {});
-    resolverArgumentosChamada(chamada.nome, chamada.argumentos, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    saida.empurrar(comandoIR);
+    TipoRetorno tipoRetorno;
+    funcoesUsuario.buscarTipoRetorno(nome, &tipoRetorno);
+    if(comoValor && tipoRetorno.ehNulo) falhar("Função '", nome, "' é 'nulo' e não pode ser usada como valor de expressão");
+    ComandoIR comandoIR = montarChamada(nome, {});
+    resolverArgumentosChamada(nome, argumentos, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    if(comoValor) *resultado = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx); // relevante se o retorno for usado como ponteiro indexado(ex: "malocar(10)[0]")
+    else saida.empurrar(comandoIR);
+}
+
+// "nome(args);" como comando de topo: valor de retorno descartado.
+inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    resolverChamada(chamada.nome, chamada.argumentos, false, nullptr, saida, ctx);
 }
 
 // lê o endereço de 8 bytes na posição "pos" do que "base" aponta
@@ -78,7 +116,6 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
     else id = idEspacoDaGlobal(base.c_str());
     if(id < 0 || !espacos.declaracoes[id]->ehInterface) return false;
     const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
-    std::string nomeEspacoStr = espaco.nome;
     int pos = -1;
     for(int i = 0; i < espaco.metodos.tam; i++) {
         if(strcmp(espaco.metodos[i].nome, metodo.c_str()) == 0) {
@@ -86,20 +123,18 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
             break;
         }
     }
-    if(pos < 0) throw std::runtime_error("A interface '" + nomeEspacoStr + "' não tem o método '" + metodo + "'");
-    std::string nomeFuncao = nomeEspacoStr + "_" + metodo;
+    if(pos < 0) falhar("A interface '", espaco.nome, "' não tem o método '", metodo, "'");
+    std::string nomeFuncao = juntar(espaco.nome, "_", metodo);
     TipoRetorno tipoRetorno;
     funcoesUsuario.buscarTipoRetorno(nomeFuncao.c_str(), &tipoRetorno);
-    if(comoValor && tipoRetorno.ehNulo) throw std::runtime_error("O método '" + nomeFuncao + "' é 'nulo' e não pode ser usado como valor de expressão");
+    if(comoValor && tipoRetorno.ehNulo) falhar("O método '", nomeFuncao, "' é 'nulo' e não pode ser usado como valor de expressão");
 
     if(espaco.metodos[pos].ehConsulta && argumentos.tam == 1 && argumentos[0].tipo == Expressao::Tipo::IDENTIFICADOR) {
         // "obj.obterInterface(Tipo)": o iid vem do próprio Tipo e o resultado é o ponteiro já tipado(0 se a chamada falhou)
         int idAlvo = espacos.buscar(argumentos[0].valor);
         ArgumentoIR local;
         if(idAlvo >= 0 && espacos.declaracoes[idAlvo]->temIid && !ctx.variaveisLocais.buscar(argumentos[0].valor, &local)) {
-            Expressao esteConsulta;
-            esteConsulta.tipo = Expressao::Tipo::IDENTIFICADOR;
-            esteConsulta.valor = strdup(base.c_str());
+            Expressao esteConsulta = criarIdentificador(base.c_str());
             ArgumentoIR objeto;
             try {
                 objeto = resolverExpressao(esteConsulta, saida, ctx);
@@ -138,11 +173,25 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
         }
     }
 
+    return emitirChamadaTabela(base, argumentos, pos, nomeFuncao, comoValor, resultado, saida, ctx);
+}
+
+// preenche "chamada" como chamada por endereço: lê a tabela(objeto[0]) e a função(tabela[pos]). Os argumentos são do chamador.
+inline void GeradorIR::preencherChamadaTabela(const ArgumentoIR& objeto, int pos, InstrucaoChamadaFuncaoUsuario& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    ArgumentoIR tabela = lerPosTabela(objeto, 0, saida, ctx);
+    chamada.indireta = true;
+    chamada.enderecoAlvo = lerPosTabela(tabela, pos, saida, ctx);
+}
+
+// "base.metodo(argumentos)" por endereço: o receptor "base" vira o primeiro argumento, a função vem de tabela[pos]. "nomeFuncao" só dá a assinatura
+// (parâmetros e retorno): quem sobrepõe tem a mesma. Usada pelas interfaces e pelos métodos sobrepostos.
+inline bool GeradorIR::emitirChamadaTabela(const std::string& base, const Vetor<Expressao>& argumentos, int pos, const std::string& nomeFuncao, bool comoValor, ArgumentoIR* resultado, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    TipoRetorno tipoRetorno;
+    funcoesUsuario.buscarTipoRetorno(nomeFuncao.c_str(), &tipoRetorno);
+    if(comoValor && tipoRetorno.ehNulo) falhar("O método '", nomeFuncao, "' é 'nulo' e não pode ser usado como valor de expressão");
     Vetor<Expressao> args;
     args.iniciar();
-    Expressao este;
-    este.tipo = Expressao::Tipo::IDENTIFICADOR;
-    este.valor = strdup(base.c_str());
+    Expressao este = criarIdentificador(base.c_str());
     args.empurrar(este);
     for(int i = 0; i < argumentos.tam; i++) args.empurrar(argumentos[i]);
 
@@ -151,9 +200,7 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
     comando.chamadaFuncaoUsuario.iniciar();
     try {
         ArgumentoIR objeto = resolverExpressao(args[0], saida, ctx);
-        ArgumentoIR tabela = lerPosTabela(objeto, 0, saida, ctx);
-        comando.chamadaFuncaoUsuario.indireta = true;
-        comando.chamadaFuncaoUsuario.enderecoAlvo = lerPosTabela(tabela, pos, saida, ctx);
+        preencherChamadaTabela(objeto, pos, comando.chamadaFuncaoUsuario, saida, ctx);
         resolverArgumentosChamada(nomeFuncao.c_str(), args, comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
     } catch(...) {
         free(este.valor);
@@ -169,11 +216,36 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
         else totalInteiros++;
     }
     if(totalInteiros > 8 || totalFlutuantes > 8) {
-        throw std::runtime_error("Chamada por '" + nomeFuncao + "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
+        falhar("Chamada por '", nomeFuncao, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
     if(comoValor) *resultado = capturarChamada(comando, tipoRetorno.tipo, saida, ctx);
     else saida.empurrar(comando);
     return true;
+}
+
+// "nome.metodo(args)" com "nome" uma variável de espaço e "metodo" sobreposto por alguma subclasse do tipo declarado de "nome": despacho pela tabela do objeto.
+// Devolve false(segue o caminho de chamada direta) se: "nome" não é variável de espaço, é #interface(chamarPorInterface cuida), é espaço por valor local
+// (o tipo é exato, então a chamada direta já está certa) ou ninguém abaixo do tipo declarado sobrepõe o método.
+inline bool GeradorIR::chamarPorTabela(const char* nome, const Vetor<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    const char* ponto = strchr(nome, '.');
+    if(!ponto || ponto == nome) return false;
+    std::string base(nome, ponto - nome);
+    std::string metodo = ponto + 1;
+    ArgumentoIR variavel;
+    int id = -1;
+    if(ctx.variaveisLocais.buscar(base.c_str(), &variavel)) {
+        if(variavel.espacoPorValor) return false;
+        id = variavel.idEspaco;
+    } else {
+        id = idEspacoDaGlobal(base.c_str());
+    }
+    if(id < 0 || espacos.declaracoes[id]->ehInterface) return false;
+    if(!metodoEhSobreposto(id, metodo.c_str())) return false;
+    std::string nomeFuncao;
+    if(!buscarMetodo(id, metodo.c_str(), nomeFuncao)) return false; // método inexistente: o caminho direto dá o erro
+    int pos = posicaoNaTabela(id, metodo.c_str());
+    if(pos < 0) return false;
+    return emitirChamadaTabela(base, argumentos, pos, nomeFuncao, comoValor, resultado, saida, ctx);
 }
 
 // "X.metodo(args)" com X qualquer expressão (o parser manda ".metodo" e X em argumentos[0]): resolve X uma vez, guarda numa
@@ -181,7 +253,7 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const Vetor<Expressa
 inline std::string GeradorIR::ocultarReceptor(const char* nome, const Expressao& receptor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ArgumentoIR valor = resolverExpressao(receptor, saida, ctx);
     if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) {
-        throw std::runtime_error(std::string("O valor à esquerda de '") + nome + "' não é um espaço, não tem métodos");
+        falhar("O valor à esquerda de '", nome, "' não é um espaço, não tem métodos");
     }
     std::string oculto = "$r" + std::to_string(valor.registrador);
     ctx.variaveisLocais.definirComSlot(oculto.c_str(), valor, valor.registrador);
@@ -208,19 +280,17 @@ inline bool GeradorIR::desdobrarChamadaMetodo(const char* nome, const Vetor<Expr
     }
     if(ehVariavel) {
         if(variavel.idEspaco < 0) {
-            throw std::runtime_error("Variável '" + base + "' não é um espaço, não tem métodos");
+            falhar("Variável '", base, "' não é um espaço, não tem métodos");
         }
         if(!buscarMetodo(variavel.idEspaco, metodo.c_str(), nomeFuncao)) {
             nomeFuncao = std::string(espacos.declaracoes[variavel.idEspaco]->nome) + "_" + metodo;
         }
-        Expressao este;
-        este.tipo = Expressao::Tipo::IDENTIFICADOR;
-        este.valor = strdup(base.c_str());
+        Expressao este = criarIdentificador(base.c_str());
         novos.empurrar(este);
     } else {
         int idClasse = espacos.buscar(base.c_str());
         if(idClasse < 0) {
-            throw std::runtime_error("'" + base + "' não é uma variável nem uma classe");
+            falhar("'", base, "' não é uma variável nem uma classe");
         }
         if(!buscarMetodo(idClasse, metodo.c_str(), nomeFuncao)) nomeFuncao = base + "_" + metodo;
     }
@@ -240,14 +310,13 @@ inline void GeradorIR::liberarDesdobramento(Vetor<Expressao>& novos, int totalOr
 // o endereço desse array vira o último argumento. Cada extra é gravado logo depois de resolvido, então chamadas dentro
 // dos argumentos funcionam. Os comandos auxiliares vão em "saida", antes do comando da chamada.
 inline void GeradorIR::resolverArgumentosChamada(const char* nome, const Vetor<Expressao>& argumentos, Vetor<ArgumentoIR>& destino, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    std::string nomeStr = nome;
     int totalParametros = 0;
     funcoesUsuario.buscar(nome, &totalParametros);
     bool variadica = funcoesUsuario.ehVariadica(nome);
     int fixos = variadica ? totalParametros - 1 : totalParametros;
     bool contagemOk = variadica ? (argumentos.tam >= fixos) : (argumentos.tam == fixos);
     if(!contagemOk) {
-        throw std::runtime_error("Função '" + nomeStr + "' espera " + std::string(variadica ? "pelo menos " : "") + std::to_string(fixos) + " argumento(s), recebeu " + std::to_string(argumentos.tam));
+        falhar("Função '", nome, "' espera ", (variadica ? "pelo menos " : ""), fixos, " argumento(s), recebeu ", argumentos.tam);
     }
     const DeclaracaoFuncao* declaracao = nullptr;
     corposFuncoesUsuario.buscar(nome, &declaracao);
@@ -261,7 +330,7 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const Vetor<E
             // parâmetro "Nome x"(por valor, como em C): a função recebe o endereço de uma CÓPIA no frame de quem chama.
             int idParametro = obterIdEspaco(declaracao->parametros[j].nomeEspaco);
             if(arg.tipo != ArgumentoIR::Tipo::REGISTRADOR || arg.idEspaco != idParametro) {
-                throw std::runtime_error("Função '" + nomeStr + "': o argumento " + std::to_string(j + 1) + " precisa ser um espaço do tipo esperado");
+                falhar("Função '", nome, "': o argumento ", j + 1, " precisa ser um espaço do tipo esperado");
             }
             arg = criarCopiaEspaco(arg, idParametro, saida, ctx);
         }
@@ -281,12 +350,7 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const Vetor<E
         ArgumentoIR valor = resolverExpressao(argumentos[fixos + i], saida, ctx);
         if(valor.ehFlutuante) valor = converterParaTipo(valor, true, 8, saida, ctx); // como em C: flu nos extras vira dobro
         if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = 8; // monta o imediato direto em 64 bits
-        ComandoIR comandoEscrita;
-        comandoEscrita.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
-        comandoEscrita.instrucaoEscritaIndexada.ponteiro = copiarArgumento(pacote);
-        comandoEscrita.instrucaoEscritaIndexada.indice = imediatoInt(i);
-        comandoEscrita.instrucaoEscritaIndexada.valor = valor;
-        saida.empurrar(comandoEscrita);
+        empurrarEscritaIndexada(saida, copiarArgumento(pacote), imediatoInt(i), valor);
     }
     destino.empurrar(pacote);
 }
@@ -297,14 +361,13 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const Vetor<E
 inline bool GeradorIR::prepararChamadaIndireta(const char* nome, const Vetor<Expressao>& argumentos, InstrucaoChamadaFuncaoUsuario& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ArgumentoIR variavel;
     if(!ctx.variaveisLocais.buscar(nome, &variavel)) return false;
-    std::string nomeStr = nome;
     if(variavel.larguraBytes != 8) {
-        throw std::runtime_error("Variável '" + nomeStr + "' não pode ser chamada como função: precisa guardar um endereço de 8 bytes");
+        falhar("Variável '", nome, "' não pode ser chamada como função: precisa guardar um endereço de 8 bytes");
     }
     int totalInteiros = 0;
     int totalFlutuantes = 0;
     if(argumentos.tam > 16) {
-        throw std::runtime_error("Chamada por '" + nomeStr + "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
+        falhar("Chamada por '", nome, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
     chamada.indireta = true;
     chamada.enderecoAlvo = copiarArgumento(variavel);
@@ -316,71 +379,14 @@ inline bool GeradorIR::prepararChamadaIndireta(const char* nome, const Vetor<Exp
         chamada.argumentos.empurrar(arg);
     }
     if(totalInteiros > 8 || totalFlutuantes > 8) {
-        throw std::runtime_error("Chamada por '" + nomeStr + "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
+        falhar("Chamada por '", nome, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
     return true;
 }
 
-// resolve "f(arg1, ...)" usada DENTRO de uma expressão (ex: "int x = f();"), diferente de gerarChamadaFuncao (comando de
-// topo, valor descartado). Exige função de usuário não-"nulo". Emite "bl nome" com capturaResultado=true num slot novo
-// e devolve uma referência REGISTRADOR pra esse slot.
+// resolve "f(arg1, ...)" usada DENTRO de uma expressão(ex: "int x = f();"): exige função não-"nulo" e devolve uma referência REGISTRADOR pro slot do retorno.
 inline ArgumentoIR GeradorIR::resolverChamadaFuncaoComoValor(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(expressao.nomeFuncao[0] == '.') {
-        Vetor<Expressao> restantes;
-        restantes.iniciar();
-        std::string nomeOculto = ocultarReceptor(expressao.nomeFuncao, (*expressao.argumentosFuncao)[0], saida, ctx);
-        for(int i = 1; i < expressao.argumentosFuncao->tam; i++) restantes.empurrar((*expressao.argumentosFuncao)[i]);
-        Expressao reescritaOculta;
-        reescritaOculta.tipo = Expressao::Tipo::CHAMADA_FUNCAO;
-        reescritaOculta.valor = nullptr;
-        reescritaOculta.nomeFuncao = strdup(nomeOculto.c_str());
-        reescritaOculta.argumentosFuncao = &restantes;
-        ArgumentoIR resultadoOculto = resolverChamadaFuncaoComoValor(reescritaOculta, saida, ctx);
-        free(reescritaOculta.nomeFuncao);
-        restantes.liberar();
-        return resultadoOculto;
-    }
-    ArgumentoIR viaInterface;
-    if(chamarPorInterface(expressao.nomeFuncao, *expressao.argumentosFuncao, true, &viaInterface, saida, ctx)) return viaInterface;
-    std::string nomeMetodo;
-    Vetor<Expressao> novos;
-    novos.iniciar();
-    if(desdobrarChamadaMetodo(expressao.nomeFuncao, *expressao.argumentosFuncao, nomeMetodo, novos, ctx)) {
-        Expressao reescrita;
-        reescrita.tipo = Expressao::Tipo::CHAMADA_FUNCAO;
-        reescrita.valor = nullptr;
-        reescrita.nomeFuncao = strdup(nomeMetodo.c_str());
-        reescrita.argumentosFuncao = &novos;
-        ArgumentoIR resultado = resolverChamadaFuncaoComoValor(reescrita, saida, ctx);
-        free(reescrita.nomeFuncao);
-        liberarDesdobramento(novos, expressao.argumentosFuncao->tam);
-        return resultado;
-    }
-    novos.liberar();
-    std::string nomeStr = expressao.nomeFuncao;
-    int totalParametrosEsperado;
-    if(!funcoesUsuario.buscar(expressao.nomeFuncao, &totalParametrosEsperado)) {
-        // não é função de usuário: pode ser uma variável que guarda um endereço("f()" com "nulo* f = @(endereco);"). O retorno é tratado como longo(8 bytes).
-        ComandoIR comandoIndireto;
-        comandoIndireto.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
-        comandoIndireto.chamadaFuncaoUsuario.iniciar();
-        if(!prepararChamadaIndireta(expressao.nomeFuncao, *expressao.argumentosFuncao, comandoIndireto.chamadaFuncaoUsuario, saida, ctx)) {
-            throw std::runtime_error("Função '" + nomeStr + "' não foi declarada (faltou #incluir a biblioteca correta?)");
-        }
-        int slotIndireto = ctx.variaveisLocais.proximoSlot++;
-        comandoIndireto.chamadaFuncaoUsuario.capturaResultado = true;
-        comandoIndireto.chamadaFuncaoUsuario.slotDestino = slotIndireto;
-        comandoIndireto.chamadaFuncaoUsuario.resultadoLargura = 8;
-        saida.empurrar(comandoIndireto);
-
-        return argumentoSlotLargura(slotIndireto, 8);
-    }
-    TipoRetorno tipoRetorno;
-    funcoesUsuario.buscarTipoRetorno(expressao.nomeFuncao, &tipoRetorno);
-    if(tipoRetorno.ehNulo) {
-        throw std::runtime_error("Função '" + nomeStr + "' é 'nulo' e não pode ser usada como valor de expressão");
-    }
-    ComandoIR comandoIR = montarChamada(expressao.nomeFuncao, {});
-    resolverArgumentosChamada(expressao.nomeFuncao, *expressao.argumentosFuncao, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    return capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx); // relevante se o retorno for usado como ponteiro indexado(ex: "malocar(10)[0]")
+    ArgumentoIR resultado;
+    resolverChamada(expressao.nomeFuncao, *expressao.argumentosFuncao, true, &resultado, saida, ctx);
+    return resultado;
 }

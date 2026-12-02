@@ -83,9 +83,32 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
             registrarErroSemantico(e, -1, 0, 0, 0);
         }
     }
+    // 3b. fecho das tabelas de métodos: o símbolo da tabela não é "ehFuncao", então coletarChamadasUsuario não enxerga os métodos que ela guarda.
+    //     Pra cada tabela registrada, gera cada método(com o que ele chama). Gerar um método pode registrar tabelas novas(ele cria outro objeto)
+    //     e gerar tabela nova traz métodos novos: repete até não surgir mais nada(ponto fixo).
+    {
+        int jaGeradasAntes = -1;
+        int globaisAntes = -1;
+        while(jaGeradasAntes != jaGeradas.tam || globaisAntes != globais.tam) {
+            jaGeradasAntes = jaGeradas.tam;
+            globaisAntes = globais.tam;
+            // por índice e com cópia do nome: gerarFuncaoAlcancavel pode empurrar em "globais" e realocar o vetor
+            for(int i = 0; i < globais.tam; i++) {
+                if(!globais[i].ehTabela) continue;
+                for(int k = 0; k < globais[i].totalValores; k++) {
+                    if(!globais[i].simbolosValores[k]) continue;
+                    std::string nomeMetodo = globais[i].simbolosValores[k];
+                    gerarFuncaoAlcancavel(nomeMetodo.c_str(), ir, jaGeradas);
+                }
+            }
+        }
+    }
     // 4. valida as funções do arquivo principal que não foram alcançadas: gera e descarta,
     //    só pra acusar erro (tipo não declarado, função inexistente...). Roda depois da
     //    geração real pra não mexer nos dados estáticos do resultado.
+    // a validação também registra globais(inclusive tabelas de métodos que apontariam pra funções não geradas: símbolo indefinido no link).
+    // O que ela registrar é descartado no fim, pois a geração real já terminou.
+    int globaisAntesValidacao = globais.tam;
     for(int i = 0; i < programa.funcoes.tam; i++) {
         const DeclaracaoFuncao& f = programa.funcoes[i];
         if(f.ehExterna) continue;
@@ -103,6 +126,8 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
         for(int k = 0; k < descarte.tam; k++) descarte[k].liberar();
         descarte.liberar();
     }
+    for(int i = globaisAntesValidacao; i < globais.tam; i++) globais[i].liberar();
+    globais.tam = globaisAntesValidacao;
     jaGeradas.liberar();
     for(int i = 0; i < globais.tam; i++) ir.globais.empurrar(globais[i]);
     globais.liberar(); // só o array: os símbolos agora são do ProgramaIR
@@ -292,13 +317,13 @@ inline void GeradorIR::emitirConstrutorBase(const DeclaracaoFuncao& funcao, Veto
     if(funcao.parametros.tam == 0 || !funcao.parametros[0].nomeEspaco) return;
     if(strcmp(funcao.parametros[0].nome, "este") != 0) return;
     std::string nomeEspacoStr = funcao.parametros[0].nomeEspaco;
-    if(nomeEspacoStr + "_criar" != funcao.nome) return;
+    if(nomeEspacoStr + "_.criar" != funcao.nome) return;
     int id = espacos.buscar(nomeEspacoStr.c_str());
     if(id < 0) return;
     int idBase = baseDoEspaco(id);
     if(idBase < 0) return;
     std::string nomeCriar;
-    if(!buscarMetodo(idBase, "criar", nomeCriar)) return;
+    if(!buscarMetodo(idBase, ".criar", nomeCriar)) return;
     int totalParametros;
     funcoesUsuario.buscar(nomeCriar.c_str(), &totalParametros);
     if(totalParametros != 1) {

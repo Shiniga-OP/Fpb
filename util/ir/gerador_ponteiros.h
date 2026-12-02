@@ -18,6 +18,22 @@ inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, 
 // devolve o ponteiro sendo indexado: a variável "nome" ou, se "campo" não é nullptr, o valor do campo ponteiro "nome.campo".
 // Pro campo, a largura do elemento vem do tipo declarado do campo.
 inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const char* campo, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(campo) {
+        // "Classe.campo[i]" com campo estatico: ponteiro escalar(car*, Nome*...) lido da global, ou array/espaço por valor ligado a um slot
+        std::string simbolo;
+        const CampoEstatico* estatico = nullptr;
+        if(localizarEstatico(nome, campo, ctx, simbolo, &estatico)) {
+            if(!tipoEhPonteiro(estatico->tipo)) {
+                std::string campoStr = campo;
+                throw std::runtime_error("O campo estatico '" + campoStr + "' não é um ponteiro, não pode ser indexado");
+            }
+            ArgumentoIR leitura = resolverAcessoEstatico(simbolo, *estatico, saida, ctx);
+            if(estatico->tipo == TipoVariavel::ESPACO_PONTEIRO && estatico->nome) leitura.idEspaco = idEspacoDaGlobal(estatico->nome);
+            return indexarRepresentante(leitura, saida, ctx);
+        }
+        ArgumentoIR globalDaClasse;
+        if(localizarGlobalDeClasse(nome, campo, ctx, &globalDaClasse)) return indexarRepresentante(globalDaClasse, saida, ctx);
+    }
     ArgumentoIR base;
     if(!ctx.variaveisLocais.buscar(nome, &base)) {
         // "p[i]" com "p" global escalar(car*, int*...): lê o ponteiro da memória
@@ -183,6 +199,19 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, Vetor
     if(expressao.esquerda->tipo == Expressao::Tipo::ACESSO_CAMPO) {
         // "@nome.campo": endereço base do espaço + posição do campo, via SOMA(mesmo caminho de "ponteiro + int")
         const Expressao& acesso = *expressao.esquerda;
+        if(acesso.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) {
+            // "@Classe.campo" com campo estatico: endereço da global no .data(ou o corpo, se for array/espaço por valor)
+            std::string simbolo;
+            const CampoEstatico* estatico = nullptr;
+            if(localizarEstatico(acesso.esquerda->valor, acesso.valor, ctx, simbolo, &estatico) && !estatico->ehFinal) {
+                ArgumentoIR endereco = enderecoDeGlobal(simbolo, *estatico, saida, ctx);
+                endereco.elementoSinalizado = tipoEhSinalizado(estatico->tipo);
+                endereco.elementoFlutuante = tipoEhFlutuante(estatico->tipo);
+                return endereco;
+            }
+            ArgumentoIR globalDaClasse;
+            if(localizarGlobalDeClasse(acesso.esquerda->valor, acesso.valor, ctx, &globalDaClasse)) return globalDaClasse;
+        }
         ArgumentoIR base;
         if(!ctx.variaveisLocais.buscar(acesso.esquerda->valor, &base)) {
             std::string nomeStr = acesso.esquerda->valor;

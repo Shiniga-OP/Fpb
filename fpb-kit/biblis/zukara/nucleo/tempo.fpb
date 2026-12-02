@@ -1,0 +1,17 @@
+// ~zukara/nucleo/tempo.fpb
+#incluir "~sistema.fpb"
+
+#classe Tempo {
+    estatico longo ultimo = 0L;
+    estatico flu dt = 0f;
+
+    estatico flu att() {
+        longo agora = Sistema.nano();
+        se(Tempo.ultimo == 0) Tempo.ultimo = agora; // primeiro quadro: dt = 0
+        longo d = agora - Tempo.ultimo;
+        Tempo.ultimo = agora;
+        Tempo.dt = (flu)d / 1000000000.0;
+        se(Tempo.dt > 0.1) Tempo.dt = 0.1f;
+        retorne Tempo.dt;
+    }
+}

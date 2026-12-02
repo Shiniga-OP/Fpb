@@ -2,8 +2,7 @@
 #incluir "~opengl/gles.fpb"
 #incluir "~opengl/egl.fpb"
 #incluir "~mem.fpb"
-#incluir "util.fpb"
-#incluir "modeloutil.fpb"
+#incluir "../nucleo/util.fpb"
 
 #classe Atributos {
     
@@ -50,10 +49,6 @@
 
     nulo fim() {
         GL20.usarPrograma(0);
-    }
-    
-    nulo render(Modelo* m) {
-        
     }
 
     ~Programa() {

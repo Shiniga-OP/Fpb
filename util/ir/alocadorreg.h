@@ -4,14 +4,8 @@
 #include "ir.h"
 
 // ===== liberação por último uso =====
-// ideia: cada slot(parâmetro ou variável) ganha um registrador físico 
-// no ponto em que e definido/reatribuido pela primeira vez, e o mantem
-// até a ULTIMA posição em que aparece como operando em qualquer lugar
-// do corpo(incluindo dentro de blocos aninhados de "se"/"senao"). Ao
-// passar dessa posição, o registrador volta pro reuso e pode ser dado
-// a outro slot. Se o reuso esgotar num certo ponto, o slot que nao
-// coube continua acessando a pilha(ldr/str), igual ao comportamento
-// anterior a esta mudança.
+// cada slot ganha um registrador físico na primeira definição e o devolve após a última posição em que aparece(blocos aninhados incluídos).
+// Sem registrador livre, o slot continua na pilha(ldr/str).
 
 // primeira e última posição em que cada slot aparece(vetores paralelos indexados por slot, -1 = nunca)
 // e o contador "pos" da instrução atual, compartilhado por toda a varredura da função.
@@ -21,14 +15,7 @@ struct UsosSlots {
     int pos;
 };
 
-// varre um bloco de comandos IR em ordem de emissao, numerando cada
-// instrução(posicao sequencial) e, para cada ArgumentoIR::Tipo::REGISTRADOR
-// encontrado(seja como destino ou como operando), atualiza
-// "primeiraPos"(so a primeira vez) e "ultimaPos"(sempre, guarda o maior).
-// "usos.pos" e incrementado a cada instrução, inclusive dentro de
-// blocos aninhados de "se", pra manter uma numeracao unica e continua
-// por toda a função(assim um "ultimo uso" dentro de um "se" e comparado
-// corretamente com usos antes/depois do bloco).
+// registra primeira/última posição de cada slot. A numeração(usos.pos) é contínua pela função toda, inclusive em blocos aninhados.
 inline void registrarUsoArgumento(const ArgumentoIR& arg, UsosSlots& usos) {
     if(arg.tipo != ArgumentoIR::Tipo::REGISTRADOR) return;
     int slot = arg.registrador;
@@ -45,22 +32,11 @@ inline void varrerBlocoParaUsos(const Vetor<ComandoIR>& bloco, UsosSlots& usos) 
     for(int i = 0; i < bloco.tam; i++) {
         const ComandoIR& c = bloco[i];
         if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
-            // marca todo slot ja definido antes do laço como "em uso" a
-            // partir daqui: comandosCondicao E corpo podem reexecutar do
-            // zero a cada iteração, então um slot lido/escrito em
-            // qualquer um dos dois tem que sobreviver por TODO o laço,
-            // nao so ate seu ultimo uso textual(senao o registrador
-            // podia ser reciclado no meio de uma iteração seguinte e
-            // corromper o valor).
+            // condição e corpo reexecutam a cada iteração: todo slot usado no laço vive até o fim dele
             int posAntesDoLaco = usos.pos;
             varrerBlocoParaUsos(*c.instrucaoEnquanto.comandosCondicao, usos);
             paraCadaOperando(c, registrarUsoArgumento, usos);
             varrerBlocoParaUsos(*c.instrucaoEnquanto.corpo, usos);
-            // apos varrer condicao+corpo, "pos" esta na posicao final do
-            // laço: qualquer slot com uso registrado dentro do intervalo
-            // [posAntesDoLaco, pos] tem sua ultimaPos estendida ate "pos",
-            // garantindo que o registrador so seja liberado depois que o
-            // laço inteiro(todas as iteracoes) ja tiver terminado.
             for(int s = 0; s < usos.ultimaPos.tam; s++) {
                 if(usos.ultimaPos[s] >= posAntesDoLaco && usos.ultimaPos[s] <= usos.pos) {
                     usos.ultimaPos[s] = usos.pos;
@@ -86,18 +62,8 @@ inline void marcarSlotsComEndereco(const Vetor<ComandoIR>& bloco, Vetor<bool>& f
     }
 }
 
-// aloca um registrador fisico(x19..x27) pra cada slot, seguindo a regra
-// de "liberacao por ultimo uso": percorre os slots em ordem de primeira
-// aparicao, empresta um registrador livre do reuso, e devolve pro reuso
-// qualquer registrador cujo dono(outro slot) ja passou da sua ultima
-// posicao de uso. Se o teus reuso acabar num certo ponto, o slot correspondente
-// fica com DONO_SLOT_NENHUM e continua sendo acessado via pilha.
-// "inicio"(funcaoIR.ehInicio) NUNCA recebe registrador fisico: e a
-// unica funcao sem prologo/epilogo(ver gerarAssembly em arm64.h, pula o
-// bloco de push/pop pra ehInicio), então nenhum registrador salvo
-// que ela usasse seria salvo/restaurado — um valor guardado em, digamos,
-// x19 dentro de "inicio" seria destruido pela primeira chamada de
-// usuário(bl) que tambem usasse x19 pros proprios slots dela.
+// aloca x19..x27 por último uso: slots em ordem de primeira aparição, registradores devolvidos após a última posição do dono. Sem registrador livre, o slot fica na pilha.
+// "inicio" nunca recebe registrador físico: não tem prólogo/epílogo, então nada seria salvo/restaurado e um bl de usuário destruiria o valor.
 inline void alocarRegistradores(FuncaoIR& funcaoIR) {
     int totalSlots = funcaoIR.totalSlots;
     funcaoIR.registradorDoSlot.iniciar();
@@ -113,9 +79,7 @@ inline void alocarRegistradores(FuncaoIR& funcaoIR) {
     }
     Vetor<int>& primeiraPos = usos.primeiraPos;
     Vetor<int>& ultimaPos = usos.ultimaPos;
-    // parâmetros(slots 0..totalParametros-1) ja nascem "definidos" na
-    // posição 0(prologo da funcao), mesmo que nunca apareçam como
-    // operando explícito depois.
+    // parâmetros já nascem definidos na posição 0(prólogo)
     for(int i = 0; i < funcaoIR.totalParametros; i++) {
         primeiraPos[i] = 0;
         if(ultimaPos[i] < 0) ultimaPos[i] = 0;
@@ -123,15 +87,11 @@ inline void alocarRegistradores(FuncaoIR& funcaoIR) {
     usos.pos = 1; // posição 0 reservada pro prólogo/parâmetros acima
     varrerBlocoParaUsos(funcaoIR.instrucoes, usos);
 
-    // reuso de registradores fisicos livres(indices 0..TOTAL_REGISTRADORES_FISICOS-1,
-    // correspondendo a x19..x27 na arquitetura, todos salvos). "ocupadoPor[r]" guarda
-    // qual slot esta usando o registrador r no momento(-1 se livre).
+    // ocupadoPor[r] = slot que usa o registrador r(x19..x27), ou DONO_SLOT_NENHUM
     int ocupadoPor[TOTAL_REGISTRADORES_FISICOS];
     for(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) ocupadoPor[r] = DONO_SLOT_NENHUM;
 
-    // ordena os slots que tem alguma definição(primeiraPos >= 0) por
-    // ordem de primeira aparição: ja que o
-    // número de slots por função costuma ser pequeno.
+    // slots com definição, ordenados por primeira aparição
     Vetor<int> ordem;
     ordem.iniciar();
     Vetor<bool> forcaPilha;
@@ -156,14 +116,8 @@ inline void alocarRegistradores(FuncaoIR& funcaoIR) {
         int slot = ordem[i];
         int inicioSlot = primeiraPos[slot];
 
-        // libera qualquer registrador cujo dono ja passou do proprio
-        // ultimo uso ANTES deste slot comecar. Tem que ser "<" estrito,
-        // nunca "<=": se o ultimo uso de um slot e a definicao de outro
-        // caem na MESMA posicao(ex: "meio = v10 + v11" - v10 e lido e
-        // "meio" e definido na mesma instrucao IR), a leitura de v10
-        // ainda precisa do registrador dele nessa instrucao; liberar
-        // com "<=" da o registrador de v10 pro novo slot cedo demais e
-        // corrompe o valor sendo lido no meio do calculo.
+        // devolve registradores cujo dono já passou do último uso. Tem que ser "<" estrito: se o último uso de um slot e a definição de outro caem na mesma
+        // instrução("meio = v10 + v11"), o registrador de v10 ainda é lido ali.
         for(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) {
             int dono = ocupadoPor[r];
             if(dono != DONO_SLOT_NENHUM && ultimaPos[dono] < inicioSlot && dono != slot) {

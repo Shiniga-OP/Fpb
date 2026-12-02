@@ -1,0 +1,176 @@
+// ~zukara/2d/lote.fpb
+// lote de quads(retângulos coloridos e sprites): acumula e desenha numa chamada só.
+// coordenadas em pixels, origem no canto superior esquerdo.
+// trocar de textura descarrega o que já foi acumulado.
+#incluir "~mem.fpb"
+#incluir "~opengl/gles.fpb"
+#incluir "../nucleo/util.fpb"
+#incluir "../grafico/shaders.fpb"
+#incluir "../grafico/textura.fpb"
+
+#classe Lote herda Liberavel {
+    Programa* prog;
+    Textura* branca;
+    Textura* atual;
+    flu* dados;
+    int usados;
+    int capacidade;
+    int locPos;
+    int locUv;
+    int locCor;
+    int locTela;
+    int locTex;
+    flu tr, tg, tb, to;
+
+    // 2 triângulos x 3 vértices x 8 flu(x, y, u, v, r, g, b, a)
+    estatico final int FLUS_QUAD = 48;
+    estatico final int FLUS_VERTICE = 8;
+
+    Lote(int capacidade) {
+        este.liberado = falso;
+        este.capacidade = capacidade;
+        este.usados = 0;
+        este.tr = 1.0;
+        este.tg = 1.0;
+        este.tb = 1.0;
+        este.to = 1.0;
+        este.dados = malocar(bytes(flu) * capacidade * Lote.FLUS_QUAD);
+        este.prog = novo Programa(
+            "attribute vec2 a_pos;\nattribute vec2 a_uv;\nattribute vec4 a_cor;\nuniform vec2 u_tela;\nvarying vec2 v_uv;\nvarying vec4 v_cor;\nvoid main() {\n  gl_Position = vec4(a_pos.x / u_tela.x * 2.0 - 1.0, 1.0 - a_pos.y / u_tela.y * 2.0, 0.0, 1.0);\n  v_uv = a_uv;\n  v_cor = a_cor;\n}\n",
+            "precision mediump float;\nuniform sampler2D u_tex;\nvarying vec2 v_uv;\nvarying vec4 v_cor;\nvoid main() {\n  gl_FragColor = texture2D(u_tex, v_uv) * v_cor;\n}\n"
+        );
+        este.locPos = GL20.localAtributo(este.prog.id, "a_pos");
+        este.locUv = GL20.localAtributo(este.prog.id, "a_uv");
+        este.locCor = GL20.localAtributo(este.prog.id, "a_cor");
+        este.locTela = GL20.localUniforme(este.prog.id, "u_tela");
+        este.locTex = GL20.localUniforme(este.prog.id, "u_tex");
+
+        // textura 1x1 branca: retângulos coloridos usam a mesma rota dos sprites
+        byte* px = malocar(4);
+        px[0] = (byte)255;
+        px[1] = (byte)255;
+        px[2] = (byte)255;
+        px[3] = (byte)255;
+        este.branca = novo Textura(1, 1, px);
+        mliberar(px);
+        este.atual = este.branca;
+    }
+
+    // chame uma vez por frame, antes de desenhar
+    nulo iniciar(int largura, int altura) {
+        este.prog.iniciar();
+        GL20.uniforme2f(este.locTela, (flu)largura, (flu)altura);
+        GL20.unidadeTextura(GL20.TEXTURA0);
+        GL20.uniforme1i(este.locTex, 0);
+        GL20.habilitar(GL20.MISTURA);
+        GL20.funcaoMistura(GL20.SRC_ALFA, GL20.UM_MENOS_SRC_ALFA);
+        este.branca.ligar();
+        este.atual = este.branca;
+        este.usados = 0;
+        este.tingir(1.0, 1.0, 1.0, 1.0);
+    }
+
+    // cor multiplicada nos sprites seguintes (0.0 a 1.0); 1,1,1,1 = sem alteração
+    nulo tingir(flu r, flu g, flu b, flu op) {
+        este.tr = r;
+        este.tg = g;
+        este.tb = b;
+        este.to = op;
+    }
+
+    nulo usar(Textura* t) {
+        se(este.atual != t) {
+            este.descarregar();
+            t.ligar();
+            este.atual = t;
+        }
+    }
+
+    nulo vertice(flu x, flu y, flu u, flu v, flu r, flu g, flu b, flu op) {
+        flu* d = este.dados;
+        int i = este.usados;
+        d[i] = x;
+        d[i + 1] = y;
+        d[i + 2] = u;
+        d[i + 3] = v;
+        d[i + 4] = r;
+        d[i + 5] = g;
+        d[i + 6] = b;
+        d[i + 7] = op;
+        este.usados = i + Lote.FLUS_VERTICE;
+    }
+
+    // retângulo de cor sólida; cores de 0.0 a 1.0
+    nulo ret(flu x, flu y, flu larg, flu alt, flu r, flu g, flu b, flu op) {
+        este.usar(este.branca);
+        se(este.usados + Lote.FLUS_QUAD > este.capacidade * Lote.FLUS_QUAD) {
+            este.descarregar();
+        }
+        flu x2 = x + larg;
+        flu y2 = y + alt;
+        este.vertice(x, y, 0.5, 0.5, r, g, b, op);
+        este.vertice(x2, y, 0.5, 0.5, r, g, b, op);
+        este.vertice(x2, y2, 0.5, 0.5, r, g, b, op);
+        este.vertice(x, y, 0.5, 0.5, r, g, b, op);
+        este.vertice(x2, y2, 0.5, 0.5, r, g, b, op);
+        este.vertice(x, y2, 0.5, 0.5, r, g, b, op);
+    }
+
+    // textura inteira esticada em(x, y, larg, alt)
+    nulo sprite(Textura* t, flu x, flu y, flu larg, flu alt) {
+        este.quadTex(t, x, y, larg, alt, 0.0, 0.0, 1.0, 1.0);
+    }
+
+    // só um pedaço da textura, em pixels da imagem(sx, sy, sl, sa); serve para atlas
+    nulo regiao(Textura* t, flu x, flu y, flu larg, flu alt, flu sx, flu sy, flu sl, flu sa) {
+        flu lt = (flu)t.largura;
+        flu at = (flu)t.altura;
+        este.quadTex(t, x, y, larg, alt, sx / lt, sy / at, (sx + sl) / lt, (sy + sa) / at);
+    }
+
+    nulo quadTex(Textura* t, flu x, flu y, flu larg, flu alt, flu u1, flu v1, flu u2, flu v2) {
+        este.usar(t);
+        se(este.usados + Lote.FLUS_QUAD > este.capacidade * Lote.FLUS_QUAD) {
+            este.descarregar();
+        }
+        flu x2 = x + larg;
+        flu y2 = y + alt;
+        flu r = este.tr;
+        flu g = este.tg;
+        flu b = este.tb;
+        flu op = este.to;
+        este.vertice(x, y, u1, v1, r, g, b, op);
+        este.vertice(x2, y, u2, v1, r, g, b, op);
+        este.vertice(x2, y2, u2, v2, r, g, b, op);
+        este.vertice(x, y, u1, v1, r, g, b, op);
+        este.vertice(x2, y2, u2, v2, r, g, b, op);
+        este.vertice(x, y2, u1, v2, r, g, b, op);
+    }
+
+    // manda o que foi acumulado para a GPU
+    nulo descarregar() {
+        se(este.usados == 0) retorne;
+        int passo = bytes(flu) * Lote.FLUS_VERTICE;
+        GL20.habilitarAtributo(este.locPos);
+        GL20.habilitarAtributo(este.locUv);
+        GL20.habilitarAtributo(este.locCor);
+        GL20.ponteiroAtributo(este.locPos, 2, GL20.FLUTUANTE, 0, passo, (nulo*)este.dados);
+        GL20.ponteiroAtributo(este.locUv, 2, GL20.FLUTUANTE, 0, passo, (nulo*)((longo)este.dados + 8));
+        GL20.ponteiroAtributo(este.locCor, 4, GL20.FLUTUANTE, 0, passo, (nulo*)((longo)este.dados + 16));
+        GL20.desenharVetores(GL20.TRIANGULOS, 0, este.usados / Lote.FLUS_VERTICE);
+        este.usados = 0;
+    }
+
+    // chame no fim do frame
+    nulo fim() {
+        este.descarregar();
+        este.prog.fim();
+    }
+
+    ~Lote() {
+        mliberar(este.dados);
+        apagar este.branca;
+        apagar prog;
+        Liberavel.liberar(este);
+    }
+}

@@ -10,7 +10,8 @@ int slCreateEngine(longo* saida, int nOpcoes, nulo* opcoes, int nIfaces, nulo* i
     int realizar(int async);
     int retomar(int async);
     int obterEstado(nulo* estado);
-    @consulta int obterInterface(nulo* iid, nulo* destino);
+    @consulta
+    int obterInterface(nulo* iid, nulo* destino);
     int registrarRetorno(nulo* f, nulo* contexto);
     int abortar();
     nulo destruir();

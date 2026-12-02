@@ -12,7 +12,7 @@ Dá nome aos números de chamada de sistema da linguagem (veja `#chamada_sistema
 
 | Macro | Número | Argumentos | Usada por |
 |---|---|---|---|
-| `ESCREVER` | 1 | descritor, endereço, quantidade | `impressao.fpb` |
+| `ESCREVER` | 1 | descritor, endereço, quantidade | `impressao.fpb`, `sistema.fpb` |
 | `SAIR` | 2 | código | `sair`, `threads.fpb` |
 | `ALOCAR` | 3 | endereço (`nulo`), tamanho, proteção, opções, descritor, deslocamento | `mem.fpb`, `threads.fpb` |
 | `LIBERAR` | 4 | endereço, tamanho | `mem.fpb`, `threads.fpb` |
@@ -23,6 +23,12 @@ Dá nome aos números de chamada de sistema da linguagem (veja `#chamada_sistema
 | `POSICIONAR` | 9 | descritor, deslocamento, origem (0 início, 1 atual, 2 fim) | `arquivos.fpb` |
 | `CLONE` | 10 | marcas, pilha, tid do pai, TLS, tid do filho | `threads.fpb` |
 | `FUTEX` | 11 | endereço, operação, valor, e três campos extras | `threads.fpb` |
+| `SAIR_GRUPO` | 12 | ? | ? |
+| `RELOGIO` | 13 | relógio (`0` real, `1` monotônico), endereço de `longo[2]` | `sistema.fpb` |
+| `DORMIR` | 14 | endereço de `longo[2]` (segundos, nanossegundos), resto (`0`) | `sistema.fpb` |
+| `PID` | 15 | nenhum | `sistema.fpb` |
+| `TID` | 16 | nenhum | `sistema.fpb` |
+| `CEDER` | 17 | nenhum | `sistema.fpb` |
 
 O número real de cada chamada no alvo está na tabela de `diretivas.md`.
 

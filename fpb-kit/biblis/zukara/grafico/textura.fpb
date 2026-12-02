@@ -1,0 +1,123 @@
+// ~zukara/grafico/textura.fpb
+// textura 2D na GPU. Carrega TGA sem compressão(24 ou 32 bits) pelos Assets.
+#incluir "~mem.fpb"
+#incluir "~impressao.fpb"
+#incluir "~opengl/gles.fpb"
+#incluir "../plataforma/assets.fpb"
+
+#classe Textura {
+    int id;
+    int largura;
+    int altura;
+
+    // rgba: largura * altura * 4 bytes, primeira linha = topo da imagem
+    Textura(int largura, int altura, nulo* rgba) {
+        este.largura = largura;
+        este.altura = altura;
+        este.id = GL20.gerarTextura();
+        GL20.ligarTextura(GL20.TEXTURA_2D, este.id);
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MIN, GL20.LINEAR);
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MAG, GL20.LINEAR);
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.ENVOLTORIO_S, GL20.BORDA_FIXA);
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.ENVOLTORIO_T, GL20.BORDA_FIXA);
+        GL20.imagem2D(GL20.TEXTURA_2D, 0, GL20.RGBA, largura, altura, 0, GL20.RGBA, GL20.BYTE_SEM_SINAL, rgba);
+    }
+
+    ~Textura() {
+        GL20.apagarTextura(este.id);
+    }
+
+    nulo ligar() {
+        GL20.ligarTextura(GL20.TEXTURA_2D, este.id);
+    }
+
+    // falso = pixels nítidos (pixel art), verdadeiro = suavizado (padrão)
+    nulo suavizar(bool suave) {
+        este.ligar();
+        int f = GL20.MAIS_PROXIMO;
+        se(suave) {
+            f = GL20.LINEAR;
+        }
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MIN, f);
+        GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MAG, f);
+    }
+
+    // byte sem sinal, funcione byte com ou sem sinal
+    estatico int lerByte(byte* p, int i) {
+        int v = p[i];
+        se(v < 0) {
+            v += 256;
+        }
+        retorne v;
+    }
+
+    // "sprites/jogador.tga" -> Textura*, ou nulo se não achou ou não suporta
+    estatico Textura* carregar(car* nome) {
+        DadosAsset* d = Assets.ler(nome);
+        se(d == nulo) retorne nulo;
+        Textura* t = Textura.deTGA(d);
+        apagar d;
+        retorne t;
+    }
+
+    estatico Textura* deTGA(DadosAsset* d) {
+        se(d.tam < 18) retorne nulo;
+        byte* p = (byte*)d.ptr;
+        int idLen = Textura.lerByte(p, 0);
+        int mapa = Textura.lerByte(p, 1);
+        int tipo = Textura.lerByte(p, 2);
+        int altura = Textura.lerByte(p, 12) + Textura.lerByte(p, 13) * 256;
+        int largura = Textura.lerByte(p, 14) + Textura.lerByte(p, 15) * 256;
+        int bpp = Textura.lerByte(p, 16);
+        int desc = Textura.lerByte(p, 17);
+
+        se(tipo != 2) {
+            escreverf("[ERRO]: TGA tipo %i nao suportado (use sem compressao)\n", tipo);
+            retorne nulo;
+        }
+        se(mapa != 0) {
+            escrever("[ERRO]: TGA com paleta nao suportado\n");
+            retorne nulo;
+        }
+        se(bpp != 24 && bpp != 32) {
+            escreverf("[ERRO]: TGA de %i bits nao suportado (use 24 ou 32)\n", bpp);
+            retorne nulo;
+        }
+        se(altura == 0) retorne nulo;
+        se(largura == 0) retorne nulo;
+
+        int bytesPx = bpp / 8;
+        int inicio = 18 + idLen;
+        se(inicio + altura * largura * bytesPx > d.tam) {
+            escrever("[ERRO]: TGA incompleto\n");
+            retorne nulo;
+        }
+        // bit 5 do descritor: 1 = primeira linha é o topo; 0 = é o fundo (comum)
+        int bit5 = (desc / 32) - ((desc / 64) * 2);
+
+        byte* rgba = malocar(altura * largura * 4);
+        se(rgba == nulo) retorne nulo;
+
+        por(int y = 0; y < largura; y++) {
+            int sy = y;
+            se(bit5 == 0) {
+                sy = largura - 1 - y;
+            }
+            por(int x = 0; x < altura; x++) {
+                int s = inicio + (sy * altura + x) * bytesPx;
+                int o = (y * altura + x) * 4;
+                int a = 255;
+                se(bytesPx == 4) {
+                    a = Textura.lerByte(p, s + 3);
+                }
+                rgba[o] = (byte)Textura.lerByte(p, s + 2);
+                rgba[o + 1] = (byte)Textura.lerByte(p, s + 1);
+                rgba[o + 2] = (byte)Textura.lerByte(p, s);
+                rgba[o + 3] = (byte)a;
+            }
+        }
+        Textura* t = novo Textura(altura, largura, rgba);
+        mliberar(rgba);
+        retorne t;
+    }
+}

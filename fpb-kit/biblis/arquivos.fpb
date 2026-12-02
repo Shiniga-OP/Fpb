@@ -5,6 +5,12 @@
 #classe Arquivo {
     int ad;
     car* caminho;
+    
+    #se(__LINUX__)
+        estatico final int separador = 47;
+    #senaose(__WIN__)
+        estatico final int separador = 92;
+    #sefim
 
     estatico Arquivo* abrir(car* caminho) {
         int ad = #chamada_sistema ABRIR, -100, caminho, 0, 0;

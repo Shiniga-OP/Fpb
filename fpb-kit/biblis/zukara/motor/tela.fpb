@@ -1,0 +1,24 @@
+// ~zukara/motor/tela.fpb
+// uma tela do jogo(menu, fase, pausa...). Sobreponha só o que precisar.
+#classe Tela {
+    // a tela passou a ser a atual
+    nulo mostrar() {}
+
+    // deixou de ser a atual
+    nulo esconder() {}
+
+    // tamanho da janela mudou(também chamado no primeiro quadro)
+    nulo redimensionar(int largura, int altura) {}
+
+    // dt em segundos
+    nulo att(flu dt) {}
+
+    nulo render() {}
+
+    // app foi para segundo plano / voltou
+    nulo pausar() {}
+    nulo retomar() {}
+
+    // libere aqui os recursos da tela
+    nulo liberar() {}
+}

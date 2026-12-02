@@ -14,10 +14,10 @@ inline void coletarChamadasUsuario(const Vetor<ComandoIR>& bloco, VetorStr& said
 inline void GeradorIR::gerarRetorne(const ComandoRetorne& comandoRetorne, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     std::string nomeStr = ctx.funcao.nome;
     if(ctx.funcao.tipoRetorno.ehNulo && comandoRetorne.temValor) {
-        throw std::runtime_error("Função '" + nomeStr + "' é 'nulo' e não pode retornar um valor");
+        falhar("Função '", nomeStr, "' é 'nulo' e não pode retornar um valor");
     }
     if(!ctx.funcao.tipoRetorno.ehNulo && !comandoRetorne.temValor) {
-        throw std::runtime_error("Função '" + nomeStr + "' precisa retornar um valor do tipo declarado");
+        falhar("Função '", nomeStr, "' precisa retornar um valor do tipo declarado");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::RETORNE;
@@ -44,7 +44,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
     
     if(decl.nomeEspaco) referenciaSlot.idEspaco = obterIdEspaco(decl.nomeEspaco);
     if(decl.ehArray) {
-        if(decl.tamArray <= 0) throw std::runtime_error("Array precisa ter tamanho maior que zero");
+        if(decl.tamArray <= 0) falhar("Array precisa ter tamanho maior que zero");
         ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
         reservarNoFrame(decl.tamArray * larguraElementoApontado(decl.tipo), slot, saida);
         if(decl.temLista) {
@@ -55,12 +55,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
                 else valor = imediatoInt(0);
                 valor = converterParaTipo(valor, referenciaSlot.elementoFlutuante, referenciaSlot.larguraElemento, saida, ctx);
                 if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = referenciaSlot.larguraElemento;
-                ComandoIR comandoEscrita;
-                comandoEscrita.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
-                comandoEscrita.instrucaoEscritaIndexada.ponteiro = copiarArgumento(referenciaSlot);
-                comandoEscrita.instrucaoEscritaIndexada.indice = imediatoInt(i);
-                comandoEscrita.instrucaoEscritaIndexada.valor = valor;
-                saida.empurrar(comandoEscrita);
+                empurrarEscritaIndexada(saida, copiarArgumento(referenciaSlot), imediatoInt(i), valor);
             }
         }
         return;
@@ -71,17 +66,16 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
         int id = referenciaSlot.idEspaco;
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
         if(espaco.ehInterface) {
-            std::string nomeStr = espaco.nome;
-            throw std::runtime_error("'" + nomeStr + "' é #interface: use um ponteiro('" + nomeStr + "* x')");
+            falhar("'", espaco.nome, "' é #interface: use um ponteiro('", espaco.nome, "* x')");
         }
         bool listaDeElementos = decl.temLista && aceitaListaDeElementos(id);
         if(decl.temLista && !listaDeElementos && !temConstrutor(id) && decl.listaInicial.tam != espaco.campos.tam) {
-            std::string nomeStr = espaco.nome;
-            throw std::runtime_error("Espaço '" + nomeStr + "' tem " + std::to_string(espaco.campos.tam) + " campo(s), mas a lista de inicialização tem " + std::to_string(decl.listaInicial.tam) + " valor(es)");
+            falhar("Espaço '", espaco.nome, "' tem ", espaco.campos.tam, " campo(s), mas a lista de inicialização tem ", decl.listaInicial.tam, " valor(es)");
         }
         referenciaSlot.espacoPorValor = true;
         ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
         reservarNoFrame(tamDoEspaco(id), slot, saida);
+        emitirGravarTabela(referenciaSlot, id, saida, ctx);
         registrarLiberacaoAutomatica(slot, id, ctx);
         if(listaDeElementos) {
             emitirListaElementos(decl.nome, decl.listaInicial, id, referenciaSlot, saida, ctx);
@@ -135,15 +129,13 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
         int id = referenciaSlot.idEspaco;
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
         if(espaco.ehInterface) {
-            std::string nomeStr = espaco.nome;
-            throw std::runtime_error("'" + nomeStr + "' é #interface: não tem lista de inicialização");
+            falhar("'", espaco.nome, "' é #interface: não tem lista de inicialização");
         }
         if(!temConstrutor(id) && decl.listaInicial.tam != espaco.campos.tam) {
-            std::string nomeStr = espaco.nome;
-            throw std::runtime_error("Espaço '" + nomeStr + "' tem " + std::to_string(espaco.campos.tam) + " campo(s), mas a lista de inicialização tem " + std::to_string(decl.listaInicial.tam) + " valor(es)");
+            falhar("Espaço '", espaco.nome, "' tem ", espaco.campos.tam, " campo(s), mas a lista de inicialização tem ", decl.listaInicial.tam, " valor(es)");
         }
         ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
-        emitirAlocar(slot, id, saida);
+        emitirAlocar(slot, id, saida, ctx);
         if(temConstrutor(id)) {
             emitirConstrutor(decl, id, saida, ctx);
             return;
@@ -166,7 +158,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
         ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
 
         if(decl.chamadaSistemaInicial.identificadores.tam == 0) {
-            throw std::runtime_error("#chamada_sistema precisa de ao menos o número da chamada de sistema");
+            falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
         }
         ComandoIR comandoIR;
         comandoIR.tipo = ComandoIR::Tipo::CHAMADA_SISTEMA_CRUA;
@@ -182,15 +174,13 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
     ArgumentoIR valor = resolverExpressao(decl.valorInicial, saida, ctx);
     valor = valorRepresentante(valor, decl.tipo, saida, ctx);
     if(referenciaSlot.idEspaco >= 0 && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, referenciaSlot.idEspaco)) {
-        std::string nomeStr = decl.nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' recebe um ponteiro de outro espaço");
+        falhar("Variável '", decl.nome, "' recebe um ponteiro de outro espaço");
     }
     valor = converterParaTipo(valor, referenciaSlot.ehFlutuante, larguraDoTipo(decl.tipo), saida, ctx);
     if(decl.ehFinal) {
         // constante: a entrada na tabela é o próprio IMEDIATO, então nenhum uso lê slot e nada é gravado
         if(valor.tipo != ArgumentoIR::Tipo::IMEDIATO) {
-            std::string nomeStr = decl.nome;
-            throw std::runtime_error("'final' exige um valor constante em tempo de compilação (variável '" + nomeStr + "')");
+            falhar("'final' exige um valor constante em tempo de compilação (variável '", decl.nome, "')");
         }
         ctx.variaveisLocais.definirComSlot(decl.nome, constanteDoTipo(valor.imediato, decl.tipo), slot);
         return;
@@ -205,12 +195,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, V
     // materializar o conteúdo inicial no slot, no ComandoIR abaixo.
     ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
 
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    comandoIR.instrucaoReatribuicao.slotDestino = slot;
-    comandoIR.instrucaoReatribuicao.valor = valor;
-    comandoIR.instrucaoReatribuicao.larguraDestino = larguraDestino;
-    saida.empurrar(comandoIR);
+    empurrarReatribuicao(saida, slot, valor, larguraDestino);
 }
 
 // grava "valor"(já resolvido) na global escalar "nome", direto na memória dela. Devolve false se "nome" não é global escalar.
@@ -219,8 +204,7 @@ inline bool GeradorIR::gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valo
     std::string simbolo;
     if(!buscarGlobalEscalar(nome, global, simbolo)) return false;
     if(global.tipo == TipoVariavel::ESPACO_PONTEIRO && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, idEspacoDaGlobal(nome))) {
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável global '" + nomeStr + "' recebe um ponteiro de outro espaço");
+        falhar("Variável global '", nome, "' recebe um ponteiro de outro espaço");
     }
     ArgumentoIR endereco = enderecoDeGlobal(simbolo, global, saida, ctx);
     valor = valorRepresentante(valor, global.tipo, saida, ctx);
@@ -244,18 +228,16 @@ inline ArgumentoIR GeradorIR::gravarEmVariavel(const char* nome, ArgumentoIR val
             }
         }
         if(gravarEmGlobalEscalar(nome, valor, saida, ctx)) return valor;
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+        falhar("Variável '", nome, "' não foi declarada");
     }
     if(existente.tipo == ArgumentoIR::Tipo::IMEDIATO) {
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' é final e não pode ser alterada");
+        falhar("Variável '", nome, "' é final e não pode ser alterada");
     }
     if(existente.espacoPorValor) {
         std::string nomeStr = nome;
         int id = existente.idEspaco;
         if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != id) {
-            throw std::runtime_error("Variável '" + nomeStr + "' só pode receber um espaço do mesmo tipo");
+            falhar("Variável '", nomeStr, "' só pode receber um espaço do mesmo tipo");
         }
         if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id) {
             if(valor.registrador == slot) return valor; // x = x
@@ -272,12 +254,7 @@ inline ArgumentoIR GeradorIR::gravarEmVariavel(const char* nome, ArgumentoIR val
     valor = converterParaTipo(valor, existente.ehFlutuante, existente.larguraBytes, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = existente.larguraBytes; // a gravação segue o tipo do slot já declarado
 
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    comandoIR.instrucaoReatribuicao.slotDestino = slot;
-    comandoIR.instrucaoReatribuicao.valor = valor;
-    comandoIR.instrucaoReatribuicao.larguraDestino = existente.larguraBytes;
-    saida.empurrar(comandoIR);
+    empurrarReatribuicao(saida, slot, valor, existente.larguraBytes);
     return valor;
 }
 
@@ -293,10 +270,10 @@ inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, con
         // "p[i] = valor" com "p" apontando pra espaço: copia o corpo pro elemento i. A memória do elemento ainda não tem conteúdo, então não há "liberar" do valor antigo.
         int id = ponteiro.idEspaco;
         if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0 || !ehSubespaco(valor.idEspaco, id)) {
-            std::string nomeStr = espacos.declaracoes[id]->nome;
-            throw std::runtime_error("O elemento de um vetor de '" + nomeStr + "' só pode receber um espaço do mesmo tipo");
+            falhar("O elemento de um vetor de '", espacos.declaracoes[id]->nome, "' só pode receber um espaço do mesmo tipo");
         }
         ArgumentoIR destino = enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
+        emitirGravarTabela(destino, id, saida, ctx); // o elemento ainda não tem conteúdo: ganha a tabela da própria classe
         if(valor.ehTemporario) moverEspaco(valor, destino, id, saida, ctx);
         else copiarObjeto(valor, destino, id, saida, ctx);
         return valor;
@@ -304,12 +281,7 @@ inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, con
     valor = converterParaTipo(valor, ponteiro.elementoFlutuante, ponteiro.larguraElemento, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = ponteiro.larguraElemento;
 
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
-    comandoIR.instrucaoEscritaIndexada.ponteiro = copiarArgumento(ponteiro);
-    comandoIR.instrucaoEscritaIndexada.indice = indice;
-    comandoIR.instrucaoEscritaIndexada.valor = valor;
-    saida.empurrar(comandoIR);
+    empurrarEscritaIndexada(saida, copiarArgumento(ponteiro), indice, valor);
     return valor;
 }
 
@@ -340,7 +312,7 @@ inline void GeradorIR::gerarAtribuicaoIndexada(const AtribuicaoIndexada& atr, Ve
 // Se "nome" é global escalar, x0 vai pra um slot temporário e dali pra memória da global.
 inline void GeradorIR::gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(chamada.identificadores.tam == 0) {
-        throw std::runtime_error("#chamada_sistema precisa de ao menos o número da chamada de sistema");
+        falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::CHAMADA_SISTEMA_CRUA;
@@ -364,12 +336,10 @@ inline void GeradorIR::gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada
                 gravarEmGlobalEscalar(chamada.nomeDestino, resultado, saida, ctx);
                 return;
             }
-            std::string nomeStr = chamada.nomeDestino;
-            throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+            falhar("Variável '", chamada.nomeDestino, "' não foi declarada");
         }
         if(existente.tipo == ArgumentoIR::Tipo::IMEDIATO) {
-            std::string nomeStr = chamada.nomeDestino;
-            throw std::runtime_error("Variável '" + nomeStr + "' é final e não pode ser alterada");
+            falhar("Variável '", chamada.nomeDestino, "' é final e não pode ser alterada");
         }
         comandoIR.chamadaSistemaCrua.capturaResultado = true;
         comandoIR.chamadaSistemaCrua.slotDestino = slot;
@@ -442,6 +412,44 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
     saida.empurrar(comandoIR);
 }
 
+// descarta o IR parcial e os temporários do comando que falhou em gerarBlocoComandos. Declaração que falhou ainda deixa o nome no
+// escopo, com o tipo declarado: senão todo uso seguinte daria "não foi declarada" em cascata. "slotAntes" = slot do nome antes da declaração.
+inline void GeradorIR::recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    saida.tam = marcaSaida;
+    ctx.tempSlot.tam = marcaTemp;
+    if(comando.tipo != Comando::Tipo::DECLARACAO_VARIAVEL) return;
+    const DeclaracaoVariavel& decl = comando.declaracaoVariavel;
+    ArgumentoIR existente;
+    int slotDepois = -1;
+    if(ctx.variaveisLocais.buscar(decl.nome, &existente, &slotDepois) && slotDepois != slotAntes) return; // a declaração já tinha definido o nome antes de falhar
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR substituto = argumentoSlot(slot, decl.tipo);
+    if(decl.nomeEspaco) substituto.idEspaco = espacos.buscar(decl.nomeEspaco);
+    if(decl.tipo == TipoVariavel::ESPACO) substituto.espacoPorValor = true;
+    ctx.variaveisLocais.definirComSlot(decl.nome, substituto, slot);
+}
+
+// chamada a função que não existe só seria notada em gerarFuncaoAlcancavel, já sem a posição do comando: confere os comandos gerados desde "marcaSaida".
+inline void GeradorIR::conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>& saida) {
+    Vetor<ComandoIR> novos;
+    novos.iniciar();
+    for(int k = marcaSaida; k < saida.tam; k++) novos.empurrar(saida[k]);
+    VetorStr chamadas;
+    chamadas.iniciar();
+    coletarChamadasUsuario(novos, chamadas);
+    novos.liberar(); // só o array: os comandos continuam sendo de "saida"
+    std::string faltando;
+    for(int k = 0; k < chamadas.tam && faltando.empty(); k++) {
+        int tamNome;
+        const char* texto = chamadas.obter(k, &tamNome);
+        std::string nomeChamada(texto, tamNome);
+        const DeclaracaoFuncao* declarada;
+        if(!corposFuncoesUsuario.buscar(nomeChamada.c_str(), &declarada)) faltando = nomeChamada;
+    }
+    chamadas.liberar();
+    if(!faltando.empty()) falhar("Função '", faltando, "' não foi declarada (faltou #incluir a biblioteca correta?)");
+}
+
 // gera IR pra cada comando de um bloco("então" ou "senão" de um "se", ou
 // corpo de um "enquanto"), empurrando na lista de saida já alocada pelo
 // chamador. "ctx.funcao" e a declaracao da funcao que contem este bloco,
@@ -458,22 +466,6 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
             ArgumentoIR anterior;
             if(!ctx.variaveisLocais.buscar(comando.declaracaoVariavel.nome, &anterior, &slotAntes)) slotAntes = -1;
         }
-        // descarta o IR parcial e os temporários do comando que falhou. Declaração que falhou ainda deixa o nome no
-        // escopo, com o tipo declarado: senão todo uso seguinte daria "não foi declarada" em cascata.
-        auto recuperar = [&]() {
-            saida.tam = marcaSaida;
-            ctx.tempSlot.tam = marcaTemp;
-            if(comando.tipo != Comando::Tipo::DECLARACAO_VARIAVEL) return;
-            const DeclaracaoVariavel& decl = comando.declaracaoVariavel;
-            ArgumentoIR existente;
-            int slotDepois = -1;
-            if(ctx.variaveisLocais.buscar(decl.nome, &existente, &slotDepois) && slotDepois != slotAntes) return; // a declaração já tinha definido o nome antes de falhar
-            int slot = ctx.variaveisLocais.proximoSlot++;
-            ArgumentoIR substituto = argumentoSlot(slot, decl.tipo);
-            if(decl.nomeEspaco) substituto.idEspaco = espacos.buscar(decl.nomeEspaco);
-            if(decl.tipo == TipoVariavel::ESPACO) substituto.espacoPorValor = true;
-            ctx.variaveisLocais.definirComSlot(decl.nome, substituto, slot);
-        };
         try {
             if(comando.tipo == Comando::Tipo::DECLARACAO_VARIAVEL) {
                 gerarDeclaracaoVariavel(comando.declaracaoVariavel, saida, ctx);
@@ -498,64 +490,16 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
             } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
                 resolverExpressao(comando.expressao, saida, ctx);
             } else {
-                // "p.metodo(args);" com "p" campo de "este": reescreve como "este.p.metodo(args);"
-                const ChamadaFuncao& original = comando.chamadaFuncao;
-                const char* ponto = strchr(original.nome, '.');
-                ArgumentoIR este;
-                bool reescrever = false;
-                std::string base;
-                if(ponto && ponto != original.nome) {
-                    base = std::string(original.nome, ponto - original.nome);
-                    ArgumentoIR local;
-                    reescrever = !ctx.variaveisLocais.buscar(base.c_str(), &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str());
-                }
-                if(reescrever) {
-                    Expressao identificadorEste;
-                    identificadorEste.tipo = Expressao::Tipo::IDENTIFICADOR;
-                    identificadorEste.valor = strdup("este");
-                    Expressao receptor;
-                    receptor.tipo = Expressao::Tipo::ACESSO_CAMPO;
-                    receptor.valor = strdup(base.c_str());
-                    receptor.esquerda = new Expressao(identificadorEste);
-                    receptor.direita = nullptr;
-                    ChamadaFuncao reescrita;
-                    reescrita.iniciar();
-                    reescrita.nome = strdup(ponto);
-                    reescrita.argumentos.empurrar(receptor);
-                    for(int a = 0; a < original.argumentos.tam; a++) reescrita.argumentos.empurrar(original.argumentos[a]);
-                    gerarChamadaFuncao(reescrita, saida, ctx);
-                    free(reescrita.nome);
-                    receptor.liberar();
-                    reescrita.argumentos.liberar();
-                } else {
-                    gerarChamadaFuncao(comando.chamadaFuncao, saida, ctx);
-                }
+                gerarChamadaFuncao(comando.chamadaFuncao, saida, ctx);
             }
-            // chamada a função que não existe só seria notada em gerarFuncaoAlcancavel, já sem a posição do comando: confere aqui
-            Vetor<ComandoIR> novos;
-            novos.iniciar();
-            for(int k = marcaSaida; k < saida.tam; k++) novos.empurrar(saida[k]);
-            VetorStr chamadas;
-            chamadas.iniciar();
-            coletarChamadasUsuario(novos, chamadas);
-            novos.liberar(); // só o array: os comandos continuam sendo de "saida"
-            std::string faltando;
-            for(int k = 0; k < chamadas.tam && faltando.empty(); k++) {
-                int tamNome;
-                const char* texto = chamadas.obter(k, &tamNome);
-                std::string nomeChamada(texto, tamNome);
-                const DeclaracaoFuncao* declarada;
-                if(!corposFuncoesUsuario.buscar(nomeChamada.c_str(), &declarada)) faltando = nomeChamada;
-            }
-            chamadas.liberar();
-            if(!faltando.empty()) throw std::runtime_error("Função '" + faltando + "' não foi declarada (faltou #incluir a biblioteca correta?)");
+            conferirChamadasDeclaradas(marcaSaida, saida);
             emitirLiberacaoTemporarios(marcaTemp, true, saida, ctx);
         } catch(const ErroCompilacao& e) {
             registrarDiagnostico(e);
-            recuperar();
+            recuperarDeclaracao(comando, marcaSaida, marcaTemp, slotAntes, saida, ctx);
         } catch(const std::runtime_error& e) {
             registrarErroSemantico(e, comando.arquivo, comando.linha, comando.coluna, comando.tam);
-            recuperar();
+            recuperarDeclaracao(comando, marcaSaida, marcaTemp, slotAntes, saida, ctx);
         }
     }
 }
@@ -595,10 +539,10 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<Coman
 inline void GeradorIR::gerarApagar(const ComandoApagar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ArgumentoIR alvo = resolverExpressao(comando.alvo, saida, ctx);
     if(alvo.tipo != ArgumentoIR::Tipo::REGISTRADOR || alvo.idEspaco < 0) {
-        throw std::runtime_error("'apagar' só vale para um objeto (Nome*)");
+        falhar("'apagar' só vale para um objeto (Nome*)");
     }
     if(alvo.espacoPorValor) {
-        throw std::runtime_error("'apagar' em variável por valor: o liberar já é automático no fim do escopo");
+        falhar("'apagar' em variável por valor: o liberar já é automático no fim do escopo");
     }
     if(alvo.ehTemporario) removerTemporario(alvo.registrador, ctx);
     emitirLiberar(alvo, alvo.idEspaco, saida);

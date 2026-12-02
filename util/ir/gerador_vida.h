@@ -113,13 +113,23 @@ inline void GeradorIR::moverEspaco(const ArgumentoIR& temp, const ArgumentoIR& d
     removerTemporario(temp.registrador, ctx);
 }
 
-// "Nome x;" sem valor: zera os campos, pra "liberar" não receber lixo da pilha.
+// grava, na posição 0 do corpo "objeto"(endereço base de um espaço de tipo EXATO "idEspaco"), o endereço da tabela da classe.
+// Chamar assim que o corpo passa a existir(malocar ou reserva no frame), antes de qualquer construtor: "Derivada*" já serve como "Base*" porque o ponteiro fica na raiz.
+// Hierarquia sem tabela(temTabela) não grava nada. A tabela em si(símbolo "_tabela_Classe" e o conteúdo) é registrada por enderecoDaTabela.
+inline void GeradorIR::emitirGravarTabela(const ArgumentoIR& objeto, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(espacos.declaracoes[idEspaco]->ehInterface) return;
+    if(!temTabela(idEspaco)) return;
+    ArgumentoIR tabela = enderecoDaTabela(idEspaco, saida, ctx);
+    emitirEscritaCampo(objeto, 0, TipoVariavel::NULO_PONTEIRO, tabela, saida);
+}
+
+// "Nome x;" sem valor: zera os campos(inclusive os das bases), pra "liberar" não receber lixo da pilha. O ponteiro da tabela(posição 0) não é tocado: já foi gravado por emitirGravarTabela na criação do corpo.
 inline void GeradorIR::zerarEspaco(const ArgumentoIR& destino, int idEspaco, Vetor<ComandoIR>& saida) {
-    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
-    for(int i = 0; i < espaco.campos.tam; i++) {
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
         int posCampo;
         TipoVariavel tipoCampo;
-        posicaoDoCampo(idEspaco, espaco.campos[i].nome, &posCampo, &tipoCampo);
+        posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome, &posCampo, &tipoCampo);
         emitirEscritaCampo(destino, posCampo, tipoCampo, imediatoInt(0), saida);
     }
 }
@@ -130,6 +140,7 @@ inline ArgumentoIR GeradorIR::criarTemporarioDeValor(int idEspaco, ArgumentoIR v
     reservarNoFrame(tamDoEspaco(idEspaco), slot, saida);
     ArgumentoIR temp = argumentoEspaco(slot, idEspaco);
     temp.espacoPorValor = true;
+    emitirGravarTabela(temp, idEspaco, saida, ctx);
     emitirCriar(temp, valor, idEspaco, saida);
     registrarTemporario(slot, idEspaco, false, ctx);
     return temp;
@@ -200,7 +211,7 @@ inline bool GeradorIR::temConstrutor(int idEspaco) {
     return funcoesUsuario.buscar(nome.c_str(), &totalParametros);
 }
 
-inline void GeradorIR::emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>& saida) {
+inline void GeradorIR::emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     int totalParametros;
     if(!funcoesUsuario.buscar("malocar", &totalParametros)) {
         throw std::runtime_error("Objeto no heap exige 'malocar' (faltou #incluir a biblioteca de memória?)");
@@ -212,6 +223,7 @@ inline void GeradorIR::emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>& sa
     comando.chamadaFuncaoUsuario.slotDestino = slot;
     comando.chamadaFuncaoUsuario.resultadoLargura = 8;
     saida.empurrar(comando);
+    emitirGravarTabela(argumentoEspaco(slot, idEspaco), idEspaco, saida, ctx);
 }
 
 // "Nome_criar(variavel, args...)": a variável já precisa estar definida na tabela
@@ -234,12 +246,13 @@ inline void GeradorIR::emitirConstrutor(const DeclaracaoVariavel& decl, int idEs
 // copia campo a campo o espaço cujo endereço base está em "origem" pro espaço cujo endereço base está em "destino". Cada campo vira
 // um par LEITURA_INDEXADA/ESCRITA_INDEXADA(mesmo mecanismo de resolverAcessoCampo e emitirEscritaCampo), então não precisa de
 // instrução nova no IR e o padding não é copiado. Serve pra "a = b", pro argumento por valor e, no futuro, pro retorno de espaço.
+// Copia os campos das bases também. O ponteiro da tabela(posição 0) NÃO é copiado: o destino tem a tabela da própria classe, então copiar uma Derivada pra uma Base não vira Derivada.
 inline void GeradorIR::copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
-    for(int i = 0; i < espaco.campos.tam; i++) {
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
         int posCampo;
         TipoVariavel tipoCampo;
-        posicaoDoCampo(idEspaco, espaco.campos[i].nome, &posCampo, &tipoCampo);
+        posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome, &posCampo, &tipoCampo);
         int largura = larguraDoTipo(tipoCampo);
 
         int slot = ctx.variaveisLocais.proximoSlot++;
@@ -264,7 +277,9 @@ inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int id
 
     ArgumentoIR copia = copiarArgumento(origem);
     copia.registrador = slot;
+    copia.idEspaco = idEspaco;
     copia.espacoPorValor = true;
+    emitirGravarTabela(copia, idEspaco, saida, ctx); // a cópia tem o tipo exato do parâmetro, então a tabela é a dele, não a da origem
     copiarObjeto(origem, copia, idEspaco, saida, ctx);
     return copia;
 }

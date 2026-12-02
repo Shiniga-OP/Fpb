@@ -7,9 +7,32 @@
 // quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
 inline bool Analisador::ehInicioDeclaracaoEspaco() {
     if(!verificar(TipoToken::IDENTIFICADOR)) return false;
-    TipoToken proximo = tokens[pos + 1].tipo;
-    if(proximo == TipoToken::IDENTIFICADOR) return true;
-    return proximo == TipoToken::VEZES && tokens[pos + 2].tipo == TipoToken::IDENTIFICADOR;
+    if(tipoEm(1) == TipoToken::IDENTIFICADOR) return true;
+    return tipoEm(1) == TipoToken::VEZES && tipoEm(2) == TipoToken::IDENTIFICADOR;
+}
+
+// true se o membro "estatico" que vem a seguir(os modificadores já foram consumidos) é um campo e não um método: o método tem '(' antes de ';', '=' ou '['.
+// Campo não-final vira a global "Classe.campo", analisada como qualquer "estatico" de topo.
+inline bool Analisador::ehDeclaracaoEstatica() {
+    for(size_t i = pos; i < (size_t)tokens.tam; i++) {
+        TipoToken t = tokens[i].tipo;
+        if(t == TipoToken::ABRE_PARENTESE) return false;
+        if(t == TipoToken::PONTO_VIRGULA || t == TipoToken::IGUAL || t == TipoToken::ABRE_COLCHETE || t == TipoToken::FECHA_CHAVE || t == TipoToken::FIM_ARQUIVO) return true;
+    }
+    return true;
+}
+
+// "tipo a, b, c;": depois do primeiro campo, cria um campo igual pra cada nome que vem depois de ','.
+inline void Analisador::analisarCamposExtras(DeclaracaoEspaco& espaco, const CampoEspaco& campo) {
+    while(verificar(TipoToken::VIRGULA)) {
+        pos++;
+        const Token& outroNome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após ','");
+        CampoEspaco outro;
+        outro.tipo = campo.tipo;
+        outro.nomeEspaco = campo.nomeEspaco ? strdup(campo.nomeEspaco) : nullptr;
+        outro.nome = strdup(outroNome.valor);
+        espaco.campos.empurrar(outro);
+    }
 }
 
 // analisa: #espaco Nome { tipo campo; tipo campo; ... }
@@ -38,16 +61,7 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
         const Token& nomeCampo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo");
         campo.nome = strdup(nomeCampo.valor);
         espaco.campos.empurrar(campo);
-        
-        while(verificar(TipoToken::VIRGULA)) {
-            pos++;
-            const Token& outroNome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após ','");
-            CampoEspaco outro;
-            outro.tipo = campo.tipo;
-            outro.nomeEspaco = campo.nomeEspaco ? strdup(campo.nomeEspaco) : nullptr;
-            outro.nome = strdup(outroNome.valor);
-            espaco.campos.empurrar(outro);
-        }
+        analisarCamposExtras(espaco, campo);
         consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
     }
     consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar o espaço");
@@ -61,8 +75,9 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
 // Campo: "tipo nome;". Campo estático: "estatico tipo nome [= constante];"(variável global, não entra no espaço). Método: "[@sobrepor] [estatico] tipoRetorno nome(params) { corpo }".
 // Construtor: "Nome(params) { corpo }" vira o método ".criar". Destrutor: "~Nome() { corpo }" vira o método ".liberar".
 // Nomes com '#' não podem ser escritos no fonte, então nunca conflitam com um método do usuário.
+// "exportada"(veio com "@exportar"): marca a classe e exporta todos os métodos(inclusive construtor, destrutor e estáticos).
 // Empurra o espaço e as funções direto em "programa".
-inline void Analisador::analisarClasse(Programa& programa) {
+inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
     bool ehInterface = verificar(TipoToken::INTERFACE);
     consumir(ehInterface ? TipoToken::INTERFACE : TipoToken::CLASSE, "esperado #classe ou #interface");
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da classe após #classe");
@@ -71,6 +86,7 @@ inline void Analisador::analisarClasse(Programa& programa) {
     espaco.iniciar();
     espaco.nome = strdup(nomeClasse.c_str());
     espaco.ehInterface = ehInterface;
+    espaco.ehExportada = exportada;
     if(verificar(TipoToken::HERDA)) {
         if(ehInterface) erro("#interface não herda de outra classe");
         pos++;
@@ -81,7 +97,7 @@ inline void Analisador::analisarClasse(Programa& programa) {
     while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
         size_t inicio = pos;
         try {
-            if(ehInterface && verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, "iid") == 0 && tokens[pos + 1].tipo == TipoToken::NUMERO) {
+            if(ehInterface && verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, "iid") == 0 && tipoEm(1) == TipoToken::NUMERO) {
                 pos++;
                 espaco.iid0 = (long)strtoull(consumir(TipoToken::NUMERO, "esperado o primeiro número do iid").valor, nullptr, 0);
                 consumir(TipoToken::VIRGULA, "esperado ',' entre os dois números do iid");
@@ -96,17 +112,13 @@ inline void Analisador::analisarClasse(Programa& programa) {
             bool ehConsulta = false;
             bool ehFinal = false;
             bool ehRepresentante = false;
+            bool ehUnico = false;
             while(true) {
-                if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "sobrepor") == 0) {
-                    pos += 2;
-                    ehSobrepor = true;
-                } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "lista") == 0) {
-                    pos += 2;
-                    ehLista = true;
-                } else if(verificar(TipoToken::ARROBA) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, "consulta") == 0) {
-                    pos += 2;
-                    ehConsulta = true;
-                } else if(verificar(TipoToken::ESTATICO)) {
+                if(consumirAnotacao("sobrepor")) ehSobrepor = true;
+                else if(consumirAnotacao("lista")) ehLista = true;
+                else if(consumirAnotacao("consulta")) ehConsulta = true;
+                else if(consumirAnotacao("unico")) ehUnico = true;
+                else if(verificar(TipoToken::ESTATICO)) {
                     pos++;
                     ehEstatico = true;
                 } else if(verificar(TipoToken::FINAL)) {
@@ -119,6 +131,19 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     break;
                 }
             }
+            bool anotacaoDeMetodo = ehSobrepor || ehLista || ehConsulta || ehUnico;
+            if(ehEstatico && !ehFinal && ehDeclaracaoEstatica()) {
+                // campo estatico não-final: declaração de verdade, igual ao "estatico" de topo. Vira a global "Classe.campo"(o ponto não existe em identificador, então não conflita com global do usuário)
+                if(ehInterface) erro("#interface só tem métodos");
+                if(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
+                if(ehRepresentante) erro("'representante' não vale para campo estatico");
+                DeclaracaoVariavel decl = analisarDeclaracaoVariavel(true);
+                std::string nomeCompleto = nomeClasse + "." + decl.nome;
+                free(decl.nome);
+                decl.nome = strdup(nomeCompleto.c_str());
+                programa.variaveisGlobais.empurrar(decl);
+                continue;
+            }
             TipoRetorno tipo;
             tipo.ehNulo = false;
             tipo.tipo = TipoVariavel::INT;
@@ -128,13 +153,13 @@ inline void Analisador::analisarClasse(Programa& programa) {
             bool ehDestrutor = false;
             // tokens do nome do membro, [posNome, posNomeFim): viram a posição do método(no destrutor, "~Nome")
             size_t posNome = pos;
-            if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, nomeClasse.c_str()) == 0 && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
+            if(verificar(TipoToken::IDENTIFICADOR) && strcmp(atual().valor, nomeClasse.c_str()) == 0 && tipoEm(1) == TipoToken::ABRE_PARENTESE) {
                 // "Nome(...)": construtor, vira o método ".criar"
                 pos++;
                 ehConstrutor = true;
                 tipo.ehNulo = true;
                 nomeMembro = ".criar";
-            } else if(verificar(TipoToken::TIL) && tokens[pos + 1].tipo == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, nomeClasse.c_str()) == 0 && tokens[pos + 2].tipo == TipoToken::ABRE_PARENTESE) {
+            } else if(verificar(TipoToken::TIL) && tipoEm(1) == TipoToken::IDENTIFICADOR && strcmp(tokens[pos + 1].valor, nomeClasse.c_str()) == 0 && tipoEm(2) == TipoToken::ABRE_PARENTESE) {
                 // "~Nome(...)": destrutor, vira o método ".liberar"
                 pos += 2;
                 ehDestrutor = true;
@@ -147,32 +172,41 @@ inline void Analisador::analisarClasse(Programa& programa) {
             }
             size_t posNomeFim = pos;
             if(verificar(TipoToken::ABRE_PARENTESE)) {
-                if(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante)) erro("#interface só aceita métodos comuns");
+                if(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante || ehUnico)) erro("#interface só aceita métodos comuns");
+                if(ehUnico && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@unico' só vale para método comum(não estatico, construtor nem destrutor)");
                 if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");
                 if(ehSobrepor && ehEstatico) erro("'@sobrepor' não vale para método estatico");
                 if(ehConsulta && !ehInterface) erro("'@consulta' só vale em método de #interface");
                 if(ehLista && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@lista' só vale para método comum(não estatico, construtor nem destrutor)");
                 if(ehFinal) erro("'final' não vale para método");
                 if(ehRepresentante) erro("'representante' só vale para campo");
+                // posição do nome, usada pelo método(erros de validarHeranca) e pela função(erros do corpo)
+                const Token& primeiroNome = tokens[posNome];
+                const Token& ultimoNome = tokens[posNomeFim - 1];
+                int tamNome = ultimoNome.linha == primeiroNome.linha ? ultimoNome.coluna + ultimoNome.tam - primeiroNome.coluna : primeiroNome.tam;
                 if(!ehEstatico) {
                     MetodoDeclarado metodo;
                     metodo.nome = strdup(nomeMembro.c_str());
                     metodo.ehSobrepor = ehSobrepor;
                     metodo.ehLista = ehLista;
                     metodo.ehConsulta = ehConsulta;
+                    metodo.ehUnico = ehUnico;
+                    metodo.arquivo = primeiroNome.arquivo;
+                    metodo.linha = primeiroNome.linha;
+                    metodo.coluna = primeiroNome.coluna;
+                    metodo.tam = tamNome;
                     espaco.metodos.empurrar(metodo);
                 }
                 DeclaracaoFuncao funcao;
                 funcao.iniciar();
                 std::string nomeFuncao = nomeClasse + "_" + nomeMembro;
                 funcao.nome = strdup(nomeFuncao.c_str());
+                funcao.ehExportada = exportada && !ehInterface;
                 funcao.tipoRetorno = tipo;
-                const Token& primeiroNome = tokens[posNome];
-                const Token& ultimoNome = tokens[posNomeFim - 1];
                 funcao.arquivo = primeiroNome.arquivo;
                 funcao.linha = primeiroNome.linha;
                 funcao.coluna = primeiroNome.coluna;
-                funcao.tam = ultimoNome.linha == primeiroNome.linha ? ultimoNome.coluna + ultimoNome.tam - primeiroNome.coluna : primeiroNome.tam;
+                funcao.tam = tamNome;
                 if(!ehEstatico) {
                     Parametro este;
                     este.tipo = TipoVariavel::ESPACO_PONTEIRO;
@@ -189,7 +223,7 @@ inline void Analisador::analisarClasse(Programa& programa) {
                 programa.funcoes.empurrar(funcao);
             } else if(ehEstatico) {
                 if(ehInterface) erro("#interface só tem métodos");
-                if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
+                if(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
                 if(ehRepresentante) erro("'representante' não vale para campo estatico");
                 if(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
                 bool ehFlu = tipo.tipo == TipoVariavel::FLUTUANTE || tipo.tipo == TipoVariavel::DOBRO;
@@ -227,10 +261,10 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     }
                 }
                 espaco.estaticos.empurrar(estatico);
-                if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo estatico");
+                pularPontoVirgula();
             } else {
                 if(ehInterface) erro("#interface só tem métodos");
-                if(ehSobrepor || ehLista) erro("'@sobrepor' e '@lista' só valem para método");
+                if(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
                 if(ehFinal) erro("'final' em campo de instância não é suportado: use 'estatico final'");
                 CampoEspaco campo;
                 campo.tipo = tipo.tipo;
@@ -244,17 +278,8 @@ inline void Analisador::analisarClasse(Programa& programa) {
                     campo.ehRepresentante = true;
                 }
                 espaco.campos.empurrar(campo);
-
-                while(verificar(TipoToken::VIRGULA)) {
-                    pos++;
-                    const Token& outroNome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após ','");
-                    CampoEspaco outro;
-                    outro.tipo = tipo.tipo;
-                    outro.nomeEspaco = tipo.nomeEspaco ? strdup(tipo.nomeEspaco) : nullptr;
-                    outro.nome = strdup(outroNome.valor);
-                    espaco.campos.empurrar(outro);
-                }
-                if(verificar(TipoToken::PONTO_VIRGULA)) consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
+                analisarCamposExtras(espaco, campo);
+                pularPontoVirgula();
             }
         } catch(const ErroCompilacao& e) {
             registrarDiagnostico(e);

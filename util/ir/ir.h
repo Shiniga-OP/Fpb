@@ -11,7 +11,9 @@ enum class ChamadaSistemaId {
     ALEATORIO = 5,
     ABRIR = 6, FECHAR = 7, LER = 8, POSICIONAR = 9,
     CLONE = 10, FUTEX = 11,
-    SAIR_GRUPO = 12
+    SAIR_GRUPO = 12,
+    RELOGIO = 13, DORMIR = 14,
+    PID = 15, TID = 16, CEDER = 17
 };
 
 // uma instrução IR genérica: "chame o sistema X com estes argumentos".
@@ -478,12 +480,21 @@ struct VariavelGlobalIR {
     int quantidade = 1; // total de elementos, usado so se ehArray
     long* valores = nullptr; // dono(malloc): os primeiros totalValores elementos; o resto do array é zero
     int totalValores = 0;
+    // tabela de métodos de uma classe polimórfica: vai pro .data com um ".quad <função>" por entrada(endereço estático, relocado pelo carregador em PIE).
+    // Usa quantidade/totalValores como número de entradas(largura 8); "valores" fica nulo e quem manda é "simbolosValores"
+    bool ehTabela = false;
+    char** simbolosValores = nullptr; // dono(malloc): nome da função de cada entrada. Entrada nullptr vira ".quad 0"(método sem corpo)
 
     void liberar() {
         free(simbolo);
         simbolo = nullptr;
         free(valores);
         valores = nullptr;
+        if(simbolosValores) {
+            for(int i = 0; i < totalValores; i++) free(simbolosValores[i]);
+            free(simbolosValores);
+            simbolosValores = nullptr;
+        }
     }
 };
 

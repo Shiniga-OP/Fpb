@@ -248,7 +248,8 @@ enum class RegistradorSistemaId {
     VBAR_EL1, SCTLR_EL1, TCR_EL1, TTBR0_EL1, TTBR1_EL1, MAIR_EL1,
     ESR_EL1, FAR_EL1, ELR_EL1, SPSR_EL1,
     CNTFRQ_EL0, CNTVCT_EL0, CNTP_CTL_EL0, CNTP_TVAL_EL0, CNTP_CVAL_EL0,
-    SP_EL1, HCR_EL2, SPSR_EL2, ELR_EL2
+    SP_EL1, HCR_EL2, SPSR_EL2, ELR_EL2,
+    CNTV_CTL_EL0, CNTV_TVAL_EL0, CNTV_CVAL_EL0, CNTHCTL_EL2, CNTVOFF_EL2
 };
 
 // nome no fonte("#ler_reg<NOME>") -> RegistradorSistemaId. Devolve false se o nome não existe.
@@ -263,6 +264,8 @@ inline bool obterRegistradorSistemaId(const char* nome, RegistradorSistemaId* sa
         {"CNTP_CTL_EL0", RegistradorSistemaId::CNTP_CTL_EL0}, {"CNTP_TVAL_EL0", RegistradorSistemaId::CNTP_TVAL_EL0}, {"CNTP_CVAL_EL0", RegistradorSistemaId::CNTP_CVAL_EL0},
         {"SP_EL1", RegistradorSistemaId::SP_EL1}, {"HCR_EL2", RegistradorSistemaId::HCR_EL2},
         {"SPSR_EL2", RegistradorSistemaId::SPSR_EL2}, {"ELR_EL2", RegistradorSistemaId::ELR_EL2},
+        {"CNTV_CTL_EL0", RegistradorSistemaId::CNTV_CTL_EL0}, {"CNTV_TVAL_EL0", RegistradorSistemaId::CNTV_TVAL_EL0}, {"CNTV_CVAL_EL0", RegistradorSistemaId::CNTV_CVAL_EL0},
+        {"CNTHCTL_EL2", RegistradorSistemaId::CNTHCTL_EL2}, {"CNTVOFF_EL2", RegistradorSistemaId::CNTVOFF_EL2},
     };
     for(const auto& item : tabela) {
         if(strcmp(nome, item.nome) == 0) {

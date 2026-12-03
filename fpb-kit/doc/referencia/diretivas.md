@@ -13,6 +13,7 @@ Diretivas começam com `#` e são tratadas antes da análise do código (as de m
 | `#classe` | declara uma classe (veja `classes.md`) |
 | `#interface` | declara uma interface: métodos chamados pela tabela de funções do objeto (veja `classes.md`) |
 | `#chamada_sistema` | chama o sistema operacional direto |
+| `#instrucao` | emite uma instrução crua da arquitetura |
 | `#ler_reg` `#escrever_reg` | lê e escreve um registrador de sistema |
 
 ## `#incluir`
@@ -136,6 +137,35 @@ retorne #chamada_sistema 2, 0;
 
 `final` não aceita `#chamada_sistema`, porque o valor precisa ser constante.
 
+## `#instrucao`
+
+Emite uma instrução crua da arquitetura, escolhida pelo nome. Serve para código que roda sem sistema operacional (núcleos, tratadores de exceção).
+
+```
+#instrucao<ESPERAR_INT>;
+#instrucao<BARREIRA_DADOS>;
+```
+
+Forma: `#instrucao<NOME>;`. A instrução não recebe operandos e não tem valor, então só vale como comando. O `;` é obrigatório.
+
+| Nome | O que faz |
+|---|---|
+| `SAIR_EXCECAO` | retorna de uma exceção |
+| `ESPERAR_INT` | pausa o processador até uma interrupção |
+| `ESPERAR_EVENTO` | pausa o processador até um evento |
+| `SINALIZAR_EVENTO` | sinaliza um evento aos outros processadores |
+| `NADA` | não faz nada |
+| `BARREIRA_INST` | barreira de instruções |
+| `BARREIRA_DADOS` | barreira de dados |
+| `BARREIRA_MEM` | barreira de memória |
+| `LIMPAR_TLB` | invalida a TLB |
+| `LIMPAR_ICACHE` | invalida a cache de instruções |
+| `SIS_CHAMADA` | chamada ao sistema (nível do núcleo) |
+| `HIP_CHAMADA` | chamada ao hipervisor |
+| `SEG_CHAMADA` | chamada ao monitor seguro |
+
+Um nome desconhecido é erro.
+
 ## `#ler_reg` e `#escrever_reg`
 
 ```
@@ -143,13 +173,67 @@ longo tls = #ler_reg<TLS>;
 #escrever_reg<TLS, tls>;
 ```
 
-Lê e escreve um registrador de sistema. Só existe `TLS` (o registrador de armazenamento local da linha de execução). O valor escrito tem 8 bytes. No valor de `#escrever_reg`, use parênteses se precisar de um ternário.
+Lê e escreve um registrador de sistema. `#ler_reg<NOME>` vale como valor (8 bytes), e `#escrever_reg<NOME, valor>;` é um comando. O valor escrito tem 8 bytes. No valor de `#escrever_reg`, use parênteses se precisar de um ternário.
+
+Os nomes aceitos:
+
+| Nome | Registrador |
+|---|---|
+| `TLS` | armazenamento local da linha de execução |
+| `SP` | ponteiro de pilha atual |
+| `SP_EL0` `SP_EL1` | ponteiro de pilha dos níveis 0 e 1 |
+| `DAIF` | máscaras de exceção e interrupção |
+| `EL_ATUAL` | nível de exceção atual |
+| `MPIDR_EL1` | identificação do processador |
+| `VBAR_EL1` | endereço da tabela de vetores de exceção |
+| `SCTLR_EL1` | controle do sistema |
+| `TCR_EL1` | controle da tradução de endereços |
+| `TTBR0_EL1` `TTBR1_EL1` | base das tabelas de páginas |
+| `MAIR_EL1` | atributos de memória |
+| `ESR_EL1` | causa da exceção |
+| `FAR_EL1` | endereço que causou a falha |
+| `ELR_EL1` | endereço de retorno da exceção |
+| `SPSR_EL1` | estado salvo na exceção |
+| `HCR_EL2` | controle do hipervisor |
+| `SPSR_EL2` `ELR_EL2` | estado salvo e endereço de retorno no nível 2 |
+| `CNTFRQ_EL0` | frequência do contador, em batidas por segundo |
+| `CNTVCT_EL0` | contador virtual (só leitura; não há registrador do contador físico) |
+| `CNTP_TVAL_EL0` `CNTP_CTL_EL0` `CNTP_CVAL_EL0` | temporizador físico: contagem regressiva, controle e valor de comparação |
+| `CNTV_TVAL_EL0` `CNTV_CTL_EL0` `CNTV_CVAL_EL0` | temporizador virtual: contagem regressiva, controle e valor de comparação |
+| `CNTHCTL_EL2` | controle do acesso do nível 1 ao contador e ao temporizador físicos |
+| `CNTVOFF_EL2` | deslocamento do contador virtual em relação ao físico |
+
+Os nomes com `_EL` são da arquitetura ARM de 64 bits. Um nome desconhecido é erro.
+
+### Contadores e temporizadores
+
+O sistema tem dois temporizadores: o físico (`CNTP_*`) e o virtual (`CNTV_*`). Os dois contam na frequência de `CNTFRQ_EL0`. O contador que se lê é o virtual (`CNTVCT_EL0`). O contador virtual é o físico menos `CNTVOFF_EL2`, então com `CNTVOFF_EL2` em 0 os dois valem o mesmo.
+
+- `*_TVAL_EL0`: contagem regressiva. Escrever um valor arma o temporizador para disparar depois dessa quantidade de batidas. Rearmar também baixa o sinal da interrupção.
+- `*_CTL_EL0`: controle. O bit 0 liga o temporizador.
+- `*_CVAL_EL0`: valor de comparação absoluto: o temporizador dispara quando o contador chega nele.
+
+Para o nível 1 usar o temporizador e o contador físicos, o nível 2 precisa liberá-los em `CNTHCTL_EL2`. O virtual não precisa dessa liberação.
+
+```
+// no nível 2, antes de descer para o nível 1
+#escrever_reg<CNTHCTL_EL2, 3L>;
+#escrever_reg<CNTVOFF_EL2, 0L>;
+
+// temporizador virtual: 1 batida por segundo
+longo intervalo = #ler_reg<CNTFRQ_EL0>;
+#escrever_reg<CNTV_TVAL_EL0, intervalo>;
+#escrever_reg<CNTV_CTL_EL0, 1L>;
+```
 
 ## Anotações com `@`
 
 | Anotação | Onde | O que faz |
 |---|---|---|
 | `@exportar` | antes de uma função | exporta a função e a torna raiz de compilação (veja `funcoes.md`) |
+| `@nua` | antes de uma função | função sem prólogo, epílogo nem `ret` (veja `funcoes.md`) |
+| `@excecao` | antes de uma função | tratador de exceção: salva o estado e termina em `eret` (veja `funcoes.md`) |
+| `@alinhado(n)` | antes de um array global | alinha o array em `n` bytes (veja `tipos.md`) |
 | `@sobrepor` | antes de um método | marca a redefinição de um método da base (veja `classes.md`) |
 | `@lista` | antes de um método | marca o método que recebe cada item de `{ a, b }` (veja `classes.md`) |
 
@@ -198,3 +282,5 @@ apagar p;
 - Esquecer `#sefim` ou `#macrofim` é erro, e o erro aponta para o início do bloco.
 - `#alvo` só é lido no arquivo principal.
 - Um caminho `"~..."` sem `FPB_RAIZ` definida é procurado a partir da pasta atual.
+- `#instrucao` não confere o contexto: usar `SAIR_EXCECAO` ou `SIS_CHAMADA` fora do nível certo trava ou derruba o programa na execução, sem erro de compilação.
+- Os registradores de `#ler_reg` e `#escrever_reg` são da arquitetura: o nome precisa existir no alvo escolhido.

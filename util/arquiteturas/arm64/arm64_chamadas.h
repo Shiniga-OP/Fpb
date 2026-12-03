@@ -98,6 +98,11 @@ inline const char* nomeRegistradorSistemaArm64(RegistradorSistemaId id) {
         case RegistradorSistemaId::HCR_EL2: return "hcr_el2";
         case RegistradorSistemaId::SPSR_EL2: return "spsr_el2";
         case RegistradorSistemaId::ELR_EL2: return "elr_el2";
+        case RegistradorSistemaId::CNTV_CTL_EL0: return "cntv_ctl_el0";
+        case RegistradorSistemaId::CNTV_TVAL_EL0: return "cntv_tval_el0";
+        case RegistradorSistemaId::CNTV_CVAL_EL0: return "cntv_cval_el0";
+        case RegistradorSistemaId::CNTHCTL_EL2: return "cnthctl_el2";
+        case RegistradorSistemaId::CNTVOFF_EL2: return "cntvoff_el2";
         default: throw std::runtime_error("Arquitetura ARM64: registrador de sistema sem mapeamento");
     }
 }

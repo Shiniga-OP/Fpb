@@ -66,10 +66,12 @@ Escapes aceitos em texto: `\n`, `\t`, `\"` e `\\`. Em caractere: `\n`, `\t`, `\0
 O sufixo `L` força um literal inteiro a ter 8 bytes. Sem ele, o literal é `int`, a não ser que não caiba em 32 bits com sinal.
 
 ```
-longo a = 1L << 40;          // o deslocamento usa a largura de 1L: 8 bytes
-longo b = 2147483647L + 1;   // 2147483648, sem estourar
-longo c = 0xFFL;             // 255
+longo a = 1L << 40;
+longo b = 2147483647L + 1;
+longo c = 0xFFL;
 ```
+
+Na primeira linha o deslocamento usa a largura de `1L` (8 bytes). Na segunda, o resultado é 2147483648, sem estourar. Na terceira, `c` vale 255.
 
 - Só vale o `L` maiúsculo, depois de um inteiro decimal ou hexadecimal.
 - Em decimais (`1.5L`, `1fL`) é erro: "o sufixo 'L' só vale para números inteiros".
@@ -82,9 +84,11 @@ Textos adjacentes são unidos pelo compilador: `"a" "b"` vira `"ab"`. A soma de 
 `bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, calculado em tempo de compilação, e são tratados como um literal inteiro.
 
 ```
-int n = bytes(longo); // 8
-int m = bytes(Texto); // tamanho do espaço Texto
+int n = bytes(longo);
+int m = bytes(Texto);
 ```
+
+Aqui `n` vale 8, e `m` vale o tamanho do espaço `Texto`.
 
 ## Arrays
 
@@ -104,9 +108,36 @@ estatico int[5] primos = { 2, 3, 5, 7, 11 };
 estatico int[4] zerados;
 ```
 
-- A lista de um array global só aceita números constantes. Os elementos que faltam, e todos os de um array sem lista, ficam zerados.
+- A lista de um array global só aceita números constantes (e `@funcao`, em array de `longo`: veja abaixo). Os elementos que faltam, e todos os de um array sem lista, ficam zerados.
 - O tamanho precisa ser maior que zero.
 - Dentro das funções o nome é usado como qualquer array: `primos[2]`, `primos[2] = 50`, `primos[1]++`.
+
+### `@alinhado`
+
+`@alinhado(n)` antes de um array global define o alinhamento dele em bytes. `n` precisa ser uma potência de 2. Serve para estruturas que o hardware exige em endereço alinhado, como uma tabela de páginas.
+
+```
+@alinhado(4096)
+estatico longo[512] paginas;
+```
+
+Sem `@alinhado`, o array fica alinhado pela largura do próprio elemento.
+
+### Tabela de funções
+
+Em um array global de `longo`, um elemento da lista pode ser `@funcao`: o valor é o endereço da função.
+
+```
+nulo a() {
+}
+
+nulo b() {
+}
+
+estatico longo[2] tabela = { @a, @b };
+```
+
+Cada elemento vira o endereço da função, então a tabela pode ser percorrida e chamada por endereço (veja `funcoes.md`). Misturar números e `@funcao` na mesma lista é aceito.
 
 ## Constantes
 
@@ -122,9 +153,11 @@ final int MAXIMO = 100;
 
 ```
 car c = (car)65;
-int x = (int)3.9; // 3
+int x = (int)3.9;
 dobro d = (dobro)x;
 ```
+
+Na segunda linha, `x` vale 3.
 
 Regras:
 
@@ -139,9 +172,11 @@ Regras:
 Na atribuição e na passagem de argumentos, a conversão entre inteiro e flutuante é feita automaticamente pelo tipo do destino.
 
 ```
-dobro d = 5; // 5.0
-int i = 2.7; // 2
+dobro d = 5;
+int i = 2.7;
 ```
+
+Aqui `d` vale 5.0 e `i` vale 2.
 
 ## Aritmética
 
@@ -212,3 +247,5 @@ O método precisa ter exatamente um parâmetro além de `este` e não pode ser `
 - `p[i]` com `p` do tipo `nulo*` lê 1 byte por elemento: converta antes para o tipo certo.
 - `1 << 40` não dá o valor esperado, porque o deslocamento usa a largura do lado esquerdo (4 bytes). Escreva `1L << 40`.
 - Uma conta entre dois literais `int` é feita em 4 bytes, mesmo que o destino seja `longo`: `longo x = 2147483647 + 1;` estoura. Use `2147483647L + 1`.
+- `@alinhado(n)` com `n` que não é potência de 2 é erro.
+- `@funcao` na lista de um array global só vale em array de `longo`: em outro tipo de elemento não cabe um endereço de 8 bytes.

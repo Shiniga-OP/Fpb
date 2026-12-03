@@ -32,6 +32,8 @@ Os nomes de função são únicos no programa inteiro, inclusive entre o arquivo
 
 - Se o corpo não termina com uma chamada de sistema de saída, o compilador acrescenta uma saída com código 0.
 - Um programa sem `inicio` (no arquivo principal ou nos incluídos) é compilado como **biblioteca** (`.so`), e todas as funções dela ficam exportadas.
+- O `inicio` vai na seção `.text.startup`, e fica sempre no primeiro endereço do binário. Com a opção `-base`, esse é o endereço onde o `.text` começa (veja `inicio.md`).
+- Um `inicio` marcado com `@nua` recebe os registradores como estão na entrada, em vez de uma pilha pronta (veja `@nua`).
 
 ## Parâmetros
 
@@ -119,6 +121,8 @@ Não há conferência de assinatura: o compilador só verifica que a variável t
 
 `@(endereco)` trata um número como endereço, útil para chamar código em um endereço conhecido (veja `operadores.md`).
 
+Um array global de `longo` também aceita `@nome` na lista de valores, o que monta uma tabela de funções (veja `tipos.md`).
+
 ## Funções externas
 
 Uma função declarada sem corpo, terminando em `;`, é externa: o compilador não gera código para ela e só emite a chamada. Combine com `#ligar` para linkar a biblioteca que a define (veja `diretivas.md`).
@@ -144,9 +148,44 @@ int somar(int a, int b) {
 }
 ```
 
+## `@nua`
+
+`@nua` antes de uma função tira tudo o que o compilador acrescenta em volta do corpo: não há prólogo, não há epílogo e não há `ret`. A função é só o código que você escreveu, e usa apenas registradores.
+
+```
+@nua
+nulo esperar() {
+    enquanto(verdade) {
+        #instrucao<ESPERAR_INT>;
+    }
+}
+```
+
+- Não pode ter parâmetros nem tipo de retorno: use `nulo` e sem parâmetros.
+- Como não há `ret`, o corpo precisa terminar por conta própria: com um laço infinito, uma saída de exceção (`#instrucao<SAIR_EXCECAO>;`), um desvio para outro lugar etc.
+- Variável que precisaria ir para a pilha é **erro de compilação**. Só cabem variáveis que ficam em registradores.
+- Num `inicio` com `@nua`, os registradores chegam como estavam na entrada (não há pilha configurada). Serve para o código que liga o hardware antes de qualquer outra coisa, como em um núcleo.
+
+## `@excecao`
+
+`@excecao` antes de uma função a transforma em um tratador de exceção. Na entrada, o compilador salva os registradores `x0` a `x30`, `ELR_EL1` e `SPSR_EL1`. No fim, restaura tudo e termina em `eret`, retornando para onde a exceção aconteceu.
+
+```
+estatico int excecoes = 0;
+
+@excecao
+nulo tratar() {
+    excecoes++;
+}
+```
+
+- Não tem parâmetros nem retorno.
+- Também é uma **raiz de alcançabilidade**, como `inicio` e `@exportar`: é gerada mesmo que ninguém a chame (veja a próxima seção), já que quem a chama é o processador.
+- Para instalar o tratador, grave o endereço dele no registrador de vetores com `#escrever_reg<VBAR_EL1, ...>` (veja `diretivas.md`).
+
 ## Só o que é usado é gerado
 
-O compilador gera código apenas para as funções alcançáveis a partir de `inicio` e das funções `@exportar`. Uma função do arquivo principal que ninguém chama não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
+O compilador gera código apenas para as funções alcançáveis a partir de `inicio`, das funções `@exportar` e das funções `@excecao`. Uma função do arquivo principal que ninguém chama não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
 
 ## Variáveis globais
 
@@ -167,7 +206,7 @@ nulo contar() {
 - `estatico final` é uma constante: vira um número em cada uso.
 - `estatico Nome x = expressao;` declara um objeto global (veja `espacos.md`).
 - `estatico Nome* x;` e `estatico Nome* x = nulo;` declaram um ponteiro global que começa nulo, e que recebe o objeto depois com `=` (veja `espacos.md`).
-- `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global. A lista só aceita números constantes (veja `tipos.md`).
+- `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global. A lista só aceita números constantes e, em array de `longo`, `@funcao` (veja `tipos.md`). `@alinhado(n)` controla o alinhamento do array.
 - Campo `estatico` de uma classe é uma global com o nome `Classe.campo`, com as mesmas regras (veja `classes.md`).
 - Um parâmetro ou uma variável local com o mesmo nome sombreia a global.
 - A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.
@@ -180,3 +219,5 @@ nulo contar() {
 - Passar um objeto por valor a uma função de classe com destrutor exige o método `copiar` (veja `classes.md`).
 - Chamada por endereço não confere argumentos nem retorno: errar a assinatura não gera erro de compilação.
 - Nomes que começam com `.` são internos e não podem ser escritos no código fonte.
+- Em `@nua`, o compilador não devolve o controle: se o corpo acabar sem um laço, uma saída ou um desvio, a execução segue para o que estiver depois da função na memória.
+- Em `@nua` e `@excecao`, não há `retorne` com valor: ambas são `nulo`.

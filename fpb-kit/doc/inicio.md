@@ -39,6 +39,7 @@ fpbc <arquivo.fpb> [opcoes]
 | `-s saida` | caminho do executável final |
 | `-asm` | mantém o arquivo `.asm` gerado |
 | `--alvo arquitetura-sistema` | escolhe o alvo. O `#alvo` do fonte vale mais |
+| `-base endereco` | endereço do `.text` no executável (o `-Ttext` do `ld`) |
 | `-pie` | gera executável de posição independente. Em alguns alvos, é ligado sozinho quando o programa usa `#ligar` |
 | `-interp caminho` | ligador dinâmico do executável. O padrão é o do próprio `fpbc` |
 | `-rota pasta` | pasta de bibliotecas, usada na ligação e gravada no executável |
@@ -47,6 +48,12 @@ fpbc <arquivo.fpb> [opcoes]
 | `-v` | mostra a versão, a arquitetura e o sistema |
 
 Se o arquivo de entrada for `-`, o código vem da entrada padrão e, sem `-s`, o programa é compilado, executado e apagado em seguida; o código de saída dele vira o do `fpbc`. Com um arquivo normal, o executável fica no disco.
+
+O `-base` serve para programas que não rodam sobre um sistema operacional (como um núcleo): o `inicio` fica sempre no primeiro endereço do binário (veja `referencia/funcoes.md`), então `-base` define onde ele é carregado.
+
+```
+fpbc nucleo.fpb -base 0x80000
+```
 
 Precisam estar na lista de programas do sistema: o montador `as` e o ligador `ld`. A variável `FPB_RAIZ` aponta para a pasta das bibliotecas usadas nos `#incluir "~..."`.
 
@@ -81,10 +88,10 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 | `referencia/tipos.md` | tipos, literais, conversões, arrays e constantes |
 | `referencia/operadores.md` | operadores e precedência |
 | `referencia/comandos.md` | `se`, `enquanto`, `por`, atribuição, `retorne` |
-| `referencia/funcoes.md` | funções, parâmetros, retorno e globais |
+| `referencia/funcoes.md` | funções, parâmetros, retorno, globais, `@nua` e `@excecao` |
 | `referencia/espacos.md` | tipos compostos |
 | `referencia/classes.md` | classes, construtores, herança, interfaces |
-| `referencia/diretivas.md` | `#incluir`, macros, condicionais, chamadas de sistema |
+| `referencia/diretivas.md` | `#incluir`, macros, condicionais, chamadas de sistema, instruções e registradores |
 
 ## Palavras reservadas
 

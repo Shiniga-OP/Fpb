@@ -39,7 +39,7 @@ enum class TipoToken {
     RETORNE, SEM_SINAL, HERDA, ESTATICO, FINAL,
     NOVO, RESOLVEC, REPRESENTANTE,
     // assembly:
-    LER_REG, ESCREVER_REG,
+    LER_REG, ESCREVER_REG, INSTRUCAO,
     // fim:
     FIM_ARQUIVO
 };

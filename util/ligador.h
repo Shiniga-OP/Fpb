@@ -73,6 +73,7 @@ struct ParametrosLigacao {
     bool usarPie = false;
     std::string interprete; // vazio = descobre sozinho
     std::string pastasExtras; // "-L<pasta> -rpath <pasta> " do "-rota"
+    std::string enderecoBase; // vazio = padrão do ld. Senão vira "-Ttext=" no executável
     std::string pastaStubs; // só biblioteca: pasta com os lib<nome>.so vazios(ver criarStubsBibliotecas)
     VetorStr* ligacoes = nullptr; // nomes das "#ligar"
 };
@@ -97,6 +98,7 @@ inline std::string montarComandoLigar(ParametrosLigacao p, const std::string& ca
         comando += "-shared -z max-page-size=16384 -L" + p.pastaStubs + " --no-as-needed ";
     } else {
         comando += "-e inicio -z max-page-size=16384 ";
+        if(!p.enderecoBase.empty()) comando += "-Ttext=" + p.enderecoBase + " ";
         if(p.ligacoes->tam > 0) {
             comando += "--no-as-needed ";
             if(p.alvoAndroid) p.usarPie = true;

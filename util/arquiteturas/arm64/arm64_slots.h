@@ -110,6 +110,7 @@ inline void ARM64::emitirCarregarSlot(std::ostringstream& saida, const char* reg
         if(destinoStr != origemStr) saida << "mov " << destinoStr << ", " << origemStr << "\n";
         return;
     }
+    if(funcaoAtual && funcaoAtual->ehNua) throw std::runtime_error("Função '" + std::string(funcaoAtual->nome) + "' é @nua: variável na pilha(só cabem 9 registradores, use menos variáveis)");
     int larguraMem = (larguraBytes == 1 || larguraBytes == 2 || larguraBytes == 4) ? larguraBytes : 8;
     std::string operando = operandoPilha(saida, baseSlots + slot * 16, larguraMem);
     if(larguraBytes == 1) {
@@ -136,6 +137,7 @@ inline void ARM64::emitirGravarSlot(std::ostringstream& saida, const char* regis
         if(destinoStr != origemStr) saida << "mov " << destinoStr << ", " << origemStr << "\n";
         return;
     }
+    if(funcaoAtual && funcaoAtual->ehNua) throw std::runtime_error("Função '" + std::string(funcaoAtual->nome) + "' é @nua: variável na pilha(só cabem 9 registradores, use menos variáveis)");
     int larguraMem = (larguraBytes == 1 || larguraBytes == 2 || larguraBytes == 4) ? larguraBytes : 8;
     std::string operando = operandoPilha(saida, baseSlots + slot * 16, larguraMem);
     if(larguraBytes == 2) {

@@ -71,14 +71,48 @@ inline void ARM64::emitirChamadaFuncaoUsuario(std::ostringstream& saida, const I
     }
     saida << "\n";
 }
-// emite "#ler_reg<TLS>"(mrs) ou "#escrever_reg<TLS, valor>"(msr). TLS = tpidr_el0. x9 e o rascunho.
+// nome do registrador de sistema no assembly ARM64(usado em mrs/msr). SP não passa por aqui: não é mrs/msr.
+inline const char* nomeRegistradorSistemaArm64(RegistradorSistemaId id) {
+    switch(id) {
+        case RegistradorSistemaId::TLS: return "tpidr_el0";
+        case RegistradorSistemaId::SP_EL0: return "sp_el0";
+        case RegistradorSistemaId::DAIF: return "daif";
+        case RegistradorSistemaId::EL_ATUAL: return "CurrentEL";
+        case RegistradorSistemaId::MPIDR_EL1: return "mpidr_el1";
+        case RegistradorSistemaId::VBAR_EL1: return "vbar_el1";
+        case RegistradorSistemaId::SCTLR_EL1: return "sctlr_el1";
+        case RegistradorSistemaId::TCR_EL1: return "tcr_el1";
+        case RegistradorSistemaId::TTBR0_EL1: return "ttbr0_el1";
+        case RegistradorSistemaId::TTBR1_EL1: return "ttbr1_el1";
+        case RegistradorSistemaId::MAIR_EL1: return "mair_el1";
+        case RegistradorSistemaId::ESR_EL1: return "esr_el1";
+        case RegistradorSistemaId::FAR_EL1: return "far_el1";
+        case RegistradorSistemaId::ELR_EL1: return "elr_el1";
+        case RegistradorSistemaId::SPSR_EL1: return "spsr_el1";
+        case RegistradorSistemaId::CNTFRQ_EL0: return "cntfrq_el0";
+        case RegistradorSistemaId::CNTVCT_EL0: return "cntvct_el0";
+        case RegistradorSistemaId::CNTP_CTL_EL0: return "cntp_ctl_el0";
+        case RegistradorSistemaId::CNTP_TVAL_EL0: return "cntp_tval_el0";
+        case RegistradorSistemaId::CNTP_CVAL_EL0: return "cntp_cval_el0";
+        case RegistradorSistemaId::SP_EL1: return "sp_el1";
+        case RegistradorSistemaId::HCR_EL2: return "hcr_el2";
+        case RegistradorSistemaId::SPSR_EL2: return "spsr_el2";
+        case RegistradorSistemaId::ELR_EL2: return "elr_el2";
+        default: throw std::runtime_error("Arquitetura ARM64: registrador de sistema sem mapeamento");
+    }
+}
+
+// emite "#ler_reg<NOME>"(mrs) ou "#escrever_reg<NOME, valor>"(msr). x9 e o rascunho. SP usa mov(sp não é registrador de sistema pro mrs/msr).
 inline void ARM64::emitirRegistradorSistema(std::ostringstream& saida, const InstrucaoRegistradorSistema& instrucao) {
+    bool ehSp = instrucao.registrador == RegistradorSistemaId::SP;
     if(instrucao.escrever) {
         emitirCarregarValorEmComLargura(saida, "x9", instrucao.valor, 8);
-        saida << "msr tpidr_el0, x9\n\n";
+        if(ehSp) saida << "mov sp, x9\n\n";
+        else saida << "msr " << nomeRegistradorSistemaArm64(instrucao.registrador) << ", x9\n\n";
         return;
     }
-    saida << "mrs x9, tpidr_el0\n";
+    if(ehSp) saida << "mov x9, sp\n";
+    else saida << "mrs x9, " << nomeRegistradorSistemaArm64(instrucao.registrador) << "\n";
     emitirGravarSlot(saida, "x9", instrucao.slotDestino, 8);
     saida << "\n";
 }

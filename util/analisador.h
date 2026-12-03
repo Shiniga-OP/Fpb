@@ -78,6 +78,7 @@ public:
     ChamadaSistemaCrua analisarNucleoChamadaSistema();
     ChamadaSistemaCrua analisarChamadaSistemaCrua();
     ChamadaSistemaCrua analisarChamadaSistemaComDestino();
+    ComandoInstrucao analisarInstrucao();
     ChamadaFuncao analisarChamadaFuncao();
     bool ehChamadaMetodo();
     std::string lerNomeMetodo();

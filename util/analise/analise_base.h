@@ -20,14 +20,41 @@ inline Programa Analisador::analisar() {
                 analisarClasse(programa);
             } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
                 programa.funcoes.empurrar(analisarFuncao());
-            } else if(consumirAnotacao("exportar")) {
+            } else if(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {
+                // anotações em qualquer ordem antes da declaração: "@exportar", "@nua", "@excecao"
+                bool exportar = false;
+                bool nua = false;
+                bool excecao = false;
+                while(true) {
+                    if(consumirAnotacao("exportar")) exportar = true;
+                    else if(consumirAnotacao("nua")) nua = true;
+                    else if(consumirAnotacao("excecao")) excecao = true;
+                    else break;
+                }
                 if(verificar(TipoToken::CLASSE) || verificar(TipoToken::INTERFACE)) {
+                    if(nua || excecao) erro("'@nua' e '@excecao' só valem para função");
                     analisarClasse(programa, true);
                 } else {
                     DeclaracaoFuncao funcao = analisarFuncao();
-                    funcao.ehExportada = true;
+                    funcao.ehExportada = exportar;
+                    funcao.ehNua = nua;
+                    funcao.ehExcecao = excecao;
                     programa.funcoes.empurrar(funcao);
                 }
+            } else if(ehAnotacao("alinhado")) {
+                pos += 2;
+                consumir(TipoToken::ABRE_PARENTESE, "esperado '(' depois de '@alinhado'");
+                int alinhamento = atoi(consumir(TipoToken::NUMERO, "esperado o alinhamento em bytes, ex: @alinhado(2048)").valor);
+                if(alinhamento <= 0 || (alinhamento & (alinhamento - 1)) != 0) {
+                    pos--;
+                    erro("o alinhamento precisa ser uma potência de 2");
+                }
+                consumir(TipoToken::FECHA_PARENTESE, "esperado ')' depois do alinhamento");
+                if(!verificar(TipoToken::ESTATICO)) erro("'@alinhado' só vale antes de 'estatico'");
+                pos++;
+                DeclaracaoVariavel global = analisarDeclaracaoVariavel(true);
+                global.alinhamento = alinhamento;
+                programa.variaveisGlobais.empurrar(global);
             } else if(verificar(TipoToken::ESTATICO)) {
                 pos++;
                 programa.variaveisGlobais.empurrar(analisarDeclaracaoVariavel(true));

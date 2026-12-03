@@ -40,6 +40,7 @@ struct Opcoes {
     std::string caminhoReal; // caminho real do fonte, pra resolver os #incluir quando a entrada vem da stdin
     std::string interprete; // linker dinâmico do executável. Vazio = descobre sozinho(ver descobrirInterprete)
     std::string pastasExtras;
+    std::string enderecoBase; // endereço do .text(-Ttext do ld). Vazio = padrão do ld
     bool manterAsm = false;
     bool usarPie = false;
     bool modoDiag = false;
@@ -81,6 +82,7 @@ static void imprimirUso() {
     std::cerr << "  -interp caminho  linker dinâmico do executável (padrão: o mesmo do próprio fpbc)\n";
     std::cerr << "  -diag         só imprime os diagnósticos (linha:colIni:colFim:E:msg, base 0), sem montar nem linkar\n";
     std::cerr << "  --arquivo caminho  caminho real do fonte, pra resolver os #incluir quando a entrada vem da stdin\n";
+    std::cerr << "  -base endereco  endereço do .text do executável(ex: 0x40080000)\n";
     std::cerr << "  -rota pasta   pasta de bibliotecas: usada no link e gravada no executável pra achá-las ao rodar\n";
 }
 
@@ -100,6 +102,7 @@ static int lerOpcoes(int argc, char** argv, Opcoes& opcoes) {
             "Sistema: " << sistemaAtual << '\n' <<
             "Implementação: Foca-do Estúdios\n";
             return 0;
+            // assembly:
         } else if(argumento == "--alvo") {
             opcoes.alvoCompleto = argv[++i];
         } else if(argumento == "-s") {
@@ -108,21 +111,26 @@ static int lerOpcoes(int argc, char** argv, Opcoes& opcoes) {
             opcoes.manterAsm = true;
         } else if(argumento == "-pie") {
             opcoes.usarPie = true;
+            // linker:
         } else if(argumento == "-interp") {
             opcoes.interprete = argv[++i];
         } else if(argumento == "-rota") {
             std::string pasta = argv[++i];
             opcoes.pastasExtras += "-L" + pasta + " -rpath " + pasta + " ";
+        } else if(argumento == "-base") {
+            opcoes.enderecoBase = argv[++i];
         } else if(argumento == "-diag") {
             opcoes.modoDiag = true;
         } else if(argumento == "--arquivo") {
             opcoes.caminhoReal = argv[++i];
+            // otimizações:
         } else if(argumento == "-O0") {
             opcoes.nivelOtimizacao = 0;
         } else if(argumento == "-O1") {
             opcoes.nivelOtimizacao = 1;
         } else if(argumento == "-otimi-info") {
             opcoes.otimiVerboso = true;
+            // utilitários:
         } else if(argumento == "-" || argumento[0] != '-') {
             opcoes.caminhoFonte = argumento;
         }
@@ -225,6 +233,7 @@ int main(int argc, char** argv) {
         }
         ligacao.alvoAndroid = alvoAndroid;
         ligacao.usarPie = opcoes.usarPie;
+        ligacao.enderecoBase = opcoes.enderecoBase;
         ligacao.interprete = opcoes.interprete;
         ligacao.pastasExtras = opcoes.pastasExtras;
         ligacao.ligacoes = &geradorIR.ligacoes;

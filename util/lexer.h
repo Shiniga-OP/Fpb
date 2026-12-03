@@ -75,6 +75,7 @@ static const PalavraReservada DIRETIVAS[] = {
     {"#alvo", TipoToken::ALVO},
     {"#ler_reg", TipoToken::LER_REG},
     {"#escrever_reg", TipoToken::ESCREVER_REG},
+    {"#instrucao", TipoToken::INSTRUCAO},
 };
 
 // "verdade"/"falso" não estão aqui: viram NUMERO(1/0) direto em lerIdentificadorOuPalavraChave.
@@ -263,11 +264,33 @@ public:
         if(buscarPalavraReservada(buf, DIRETIVAS, (int)(sizeof(DIRETIVAS) / sizeof(DIRETIVAS[0])), &t.tipo)) {
             t.valor = buf.paraTokenTexto();
             buf.liberar();
+            if(t.tipo == TipoToken::INSTRUCAO) {
+                free(t.valor);
+                t.valor = lerCorpoInstrucao(linhaAtual);
+            }
             return t;
         }
         std::string nome = buf.dados ? buf.dados : "";
         buf.liberar();
         erro("diretiva desconhecida '" + nome + "'", linhaAtual, colunaToken, (int)nome.size());
+    }
+
+    // "#instrucao<NOME>": o nome vira o valor do próprio token da diretiva(sem passar pelos SIMBOLOS)
+    char* lerCorpoInstrucao(int linhaAtual) {
+        while(!fimDoArquivo() && (atual() == ' ' || atual() == '\t')) avancar();
+        if(fimDoArquivo() || atual() != '<') erro("esperado '<' depois de #instrucao", linhaAtual, colunaToken, 10);
+        avancar();
+        BufAcumulador buf;
+        buf.iniciar();
+        while(!fimDoArquivo() && atual() != '>' && atual() != '\n') buf.empurrar(avancar());
+        if(fimDoArquivo() || atual() != '>') {
+            buf.liberar();
+            erro("#instrucao não fechada: faltou '>'", linhaAtual, colunaToken, 10);
+        }
+        avancar();
+        char* texto = buf.paraTokenTexto();
+        buf.liberar();
+        return texto;
     }
 
     Token lerIdentificadorOuPalavraChave(int linhaAtual) {

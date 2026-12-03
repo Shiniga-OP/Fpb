@@ -255,9 +255,11 @@ struct DeclaracaoVariavel {
     Vetor<Expressao> listaInicial; // usado so quando tipo == ESPACO e temLista == true: "Nome var = { e1, e2 };"
     bool ehFinal; // true se declarada com "final": o valor é constante em tempo de compilação e a variável não ocupa slot
     bool temLista;
+    int alinhamento = 0; // "@alinhado(n)" antes de "estatico": alinhamento do array global em bytes(potência de 2). 0 = o da largura do elemento
     
     void iniciar() {
         nome = nullptr;
+        alinhamento = 0;
         ehChamadaSistema = false;
         ehFinal = false;
         ehArray = false;
@@ -446,6 +448,16 @@ struct ComandoRetorne {
     }
 };
 
+// "#instrucao<NOME>;": instrução crua da arquitetura. O gerador converte o texto em InstrucaoId.
+struct ComandoInstrucao {
+    char* texto = nullptr; // dono: quem criou o comando(strdup)
+
+    void liberar() {
+        free(texto);
+        texto = nullptr;
+    }
+};
+
 // um comando dentro do corpo de uma função: declaracao de variável,
 // chamada de função normal, chamada de sistema crua, "se", "enquanto", "retorne" ou atribuição indexada(txt[i] = valor).
 struct Comando {
@@ -454,7 +466,7 @@ struct Comando {
         CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
         SE, ENQUANTO, POR, APAGAR,
         RETORNE, ATRIBUICAO_INDEXADA, ATRIBUICAO_CAMPO,
-        EXPRESSAO
+        EXPRESSAO, INSTRUCAO_CRUA
     } tipo;
     DeclaracaoVariavel declaracaoVariavel;
     Reatribuicao reatribuicao;
@@ -468,6 +480,7 @@ struct Comando {
     AtribuicaoIndexada atribuicaoIndexada;
     AtribuicaoCampo atribuicaoCampo;
     Expressao expressao;
+    ComandoInstrucao instrucaoCrua;
     // posição do comando no fonte, pro gerador apontar o erro dele. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo próprio compilador)
     int arquivo = -1;
     int linha = 0;
@@ -487,6 +500,7 @@ struct Comando {
         else if(tipo == Tipo::ATRIBUICAO_CAMPO) atribuicaoCampo.liberar();
         else if(tipo == Tipo::APAGAR) comandoApagar.liberar();
         else if(tipo == Tipo::EXPRESSAO) expressao.liberar();
+        else if(tipo == Tipo::INSTRUCAO_CRUA) instrucaoCrua.liberar();
     }
 };
 
@@ -553,6 +567,8 @@ struct DeclaracaoFuncao {
     bool ehVariadica = false; // true se o último parâmetro é "longo... nome"
     bool ehExterna = false;
     bool ehExportada = false;
+    bool ehNua = false; // "@nua": sem prólogo, epílogo nem ret. Só registradores(sem slot na pilha), sem parâmetros nem retorno
+    bool ehExcecao = false; // "@excecao": salva x0..x30/ELR/SPSR na entrada e restaura com eret na saída. Sem parâmetros nem retorno
     // posição do nome da função no fonte, pros erros da função inteira(ex: faltou "retorne"). arquivo -1 = sem posição
     int arquivo = -1;
     int linha = 0;
@@ -566,6 +582,8 @@ struct DeclaracaoFuncao {
         tipoRetorno.ehNulo = true;
         ehVariadica = false;
         ehExterna = false;
+        ehNua = false;
+        ehExcecao = false;
         arquivo = -1;
         linha = 0;
         coluna = 0;

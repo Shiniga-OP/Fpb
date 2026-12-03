@@ -450,6 +450,16 @@ inline void GeradorIR::conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoI
     if(!faltando.empty()) falhar("Função '", faltando, "' não foi declarada (faltou #incluir a biblioteca correta?)");
 }
 
+// "#instrucao<NOME>;": converte o nome em InstrucaoId. Cada arquitetura traduz o ID pro mnemônico real.
+inline void GeradorIR::gerarInstrucaoCrua(const Comando& comando, Vetor<ComandoIR>& saida) {
+    InstrucaoId id;
+    if(!obterInstrucaoId(comando.instrucaoCrua.texto, &id)) falhar("Instrução desconhecida '", comando.instrucaoCrua.texto, "'");
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::INSTRUCAO_CRUA;
+    comandoIR.instrucaoCrua.id = id;
+    saida.empurrar(comandoIR);
+}
+
 // gera IR pra cada comando de um bloco("então" ou "senão" de um "se", ou
 // corpo de um "enquanto"), empurrando na lista de saida já alocada pelo
 // chamador. "ctx.funcao" e a declaracao da funcao que contem este bloco,
@@ -473,6 +483,8 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
                 gerarReatribuicao(comando.reatribuicao, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::CHAMADA_SISTEMA_CRUA) {
                 gerarChamadaSistemaCrua(comando.chamadaSistemaCrua, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::INSTRUCAO_CRUA) {
+                gerarInstrucaoCrua(comando, saida);
             } else if(comando.tipo == Comando::Tipo::SE) {
                 gerarComandoSe(comando.comandoSe, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::ENQUANTO) {

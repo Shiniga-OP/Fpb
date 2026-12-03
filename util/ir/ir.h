@@ -1,6 +1,7 @@
 // util/ir/ir.h
 #pragma once
 #include <stdlib.h>
+#include <string.h>
 #include "../config.h"
 
 // IDs abstratos de chamada de sistema. Cada arquitetura traduz esses IDs para o número real de chamada da plataforma.
@@ -241,8 +242,36 @@ struct InstrucaoEscritaIndexada {
     }
 };
 
-// registrador de sistema da arquitetura(cada arquitetura traduz pro registrador real: TLS = tpidr_el0 no ARM64).
-enum class RegistradorSistemaId { TLS };
+// registrador de sistema da arquitetura(cada arquitetura traduz pro registrador real: TLS = tpidr_el0, SP = sp, VBAR_EL1 = vbar_el1... no ARM64).
+enum class RegistradorSistemaId {
+    TLS, SP, SP_EL0, DAIF, EL_ATUAL, MPIDR_EL1,
+    VBAR_EL1, SCTLR_EL1, TCR_EL1, TTBR0_EL1, TTBR1_EL1, MAIR_EL1,
+    ESR_EL1, FAR_EL1, ELR_EL1, SPSR_EL1,
+    CNTFRQ_EL0, CNTVCT_EL0, CNTP_CTL_EL0, CNTP_TVAL_EL0, CNTP_CVAL_EL0,
+    SP_EL1, HCR_EL2, SPSR_EL2, ELR_EL2
+};
+
+// nome no fonte("#ler_reg<NOME>") -> RegistradorSistemaId. Devolve false se o nome não existe.
+inline bool obterRegistradorSistemaId(const char* nome, RegistradorSistemaId* saida) {
+    static const struct { const char* nome; RegistradorSistemaId id; } tabela[] = {
+        {"TLS", RegistradorSistemaId::TLS}, {"SP", RegistradorSistemaId::SP}, {"SP_EL0", RegistradorSistemaId::SP_EL0},
+        {"DAIF", RegistradorSistemaId::DAIF}, {"EL_ATUAL", RegistradorSistemaId::EL_ATUAL}, {"MPIDR_EL1", RegistradorSistemaId::MPIDR_EL1},
+        {"VBAR_EL1", RegistradorSistemaId::VBAR_EL1}, {"SCTLR_EL1", RegistradorSistemaId::SCTLR_EL1}, {"TCR_EL1", RegistradorSistemaId::TCR_EL1},
+        {"TTBR0_EL1", RegistradorSistemaId::TTBR0_EL1}, {"TTBR1_EL1", RegistradorSistemaId::TTBR1_EL1}, {"MAIR_EL1", RegistradorSistemaId::MAIR_EL1},
+        {"ESR_EL1", RegistradorSistemaId::ESR_EL1}, {"FAR_EL1", RegistradorSistemaId::FAR_EL1}, {"ELR_EL1", RegistradorSistemaId::ELR_EL1},
+        {"SPSR_EL1", RegistradorSistemaId::SPSR_EL1}, {"CNTFRQ_EL0", RegistradorSistemaId::CNTFRQ_EL0}, {"CNTVCT_EL0", RegistradorSistemaId::CNTVCT_EL0},
+        {"CNTP_CTL_EL0", RegistradorSistemaId::CNTP_CTL_EL0}, {"CNTP_TVAL_EL0", RegistradorSistemaId::CNTP_TVAL_EL0}, {"CNTP_CVAL_EL0", RegistradorSistemaId::CNTP_CVAL_EL0},
+        {"SP_EL1", RegistradorSistemaId::SP_EL1}, {"HCR_EL2", RegistradorSistemaId::HCR_EL2},
+        {"SPSR_EL2", RegistradorSistemaId::SPSR_EL2}, {"ELR_EL2", RegistradorSistemaId::ELR_EL2},
+    };
+    for(const auto& item : tabela) {
+        if(strcmp(nome, item.nome) == 0) {
+            *saida = item.id;
+            return true;
+        }
+    }
+    return false;
+}
 
 // le o registrador de sistema pro slotDestino, ou escreve "valor" nele(escrever == true).
 struct InstrucaoRegistradorSistema {
@@ -256,6 +285,39 @@ struct InstrucaoRegistradorSistema {
     }
 };
 
+// instrução crua da arquitetura("#instrucao<NOME>"). Cada arquitetura traduz o ID pro mnemônico real e dá erro se não tiver equivalente.
+enum class InstrucaoId {
+    SAIR_EXCECAO, ESPERAR_INT, ESPERAR_EVENTO, SINALIZAR_EVENTO, NADA,
+    BARREIRA_INST, BARREIRA_DADOS, BARREIRA_MEM,
+    LIMPAR_TLB, LIMPAR_ICACHE,
+    SIS_CHAMADA, HIP_CHAMADA, SEG_CHAMADA
+};
+
+struct InstrucaoCrua {
+    InstrucaoId id;
+    void liberar() {}
+};
+
+// nome no fonte -> InstrucaoId. Devolve false se o nome não existe.
+inline bool obterInstrucaoId(const char* nome, InstrucaoId* saida) {
+    static const struct { const char* nome; InstrucaoId id; } tabela[] = {
+        {"SAIR_EXCECAO", InstrucaoId::SAIR_EXCECAO}, {"ESPERAR_INT", InstrucaoId::ESPERAR_INT},
+        {"ESPERAR_EVENTO", InstrucaoId::ESPERAR_EVENTO}, {"SINALIZAR_EVENTO", InstrucaoId::SINALIZAR_EVENTO},
+        {"NADA", InstrucaoId::NADA}, {"BARREIRA_INST", InstrucaoId::BARREIRA_INST},
+        {"BARREIRA_DADOS", InstrucaoId::BARREIRA_DADOS}, {"BARREIRA_MEM", InstrucaoId::BARREIRA_MEM},
+        {"LIMPAR_TLB", InstrucaoId::LIMPAR_TLB}, {"LIMPAR_ICACHE", InstrucaoId::LIMPAR_ICACHE},
+        {"SIS_CHAMADA", InstrucaoId::SIS_CHAMADA}, {"HIP_CHAMADA", InstrucaoId::HIP_CHAMADA},
+        {"SEG_CHAMADA", InstrucaoId::SEG_CHAMADA},
+    };
+    for(const auto& item : tabela) {
+        if(strcmp(nome, item.nome) == 0) {
+            *saida = item.id;
+            return true;
+        }
+    }
+    return false;
+}
+
 // um comando no nivel de IR: chamada de sistema crua(#chamada_sistema direto no corpo), chamada a uma função de usuario(bl), desvio condicional(se), laço(enquanto), reatribuição de variável, operação aritméticas, leitura/escrita indexada(ponteiro[indice]) ou conversão numérica.
 struct ComandoIR {
     enum class Tipo {
@@ -263,7 +325,7 @@ struct ComandoIR {
         SE, ENQUANTO, REATRIBUICAO, OPERACAO_ARITMETICA,
         RETORNE, LEITURA_INDEXADA, ESCRITA_INDEXADA,
         ENDERECO_FRAME, ENDERECO_SLOT, CONVERSAO_NUMERICA,
-        REGISTRADOR_SISTEMA
+        REGISTRADOR_SISTEMA, INSTRUCAO_CRUA
     } tipo;
     InstrucaoChamadaSistemaCrua chamadaSistemaCrua;
     InstrucaoChamadaFuncaoUsuario chamadaFuncaoUsuario;
@@ -278,6 +340,7 @@ struct ComandoIR {
     InstrucaoEnderecoSlot instrucaoEnderecoSlot;
     InstrucaoConversaoNumerica instrucaoConversaoNumerica;
     InstrucaoRegistradorSistema instrucaoRegistradorSistema;
+    InstrucaoCrua instrucaoCrua;
 
     void liberar() {
         if(tipo == Tipo::CHAMADA_SISTEMA_CRUA) chamadaSistemaCrua.liberar();
@@ -293,6 +356,7 @@ struct ComandoIR {
         else if(tipo == Tipo::ENDERECO_SLOT) instrucaoEnderecoSlot.liberar();
         else if(tipo == Tipo::CONVERSAO_NUMERICA) instrucaoConversaoNumerica.liberar();
         else if(tipo == Tipo::REGISTRADOR_SISTEMA) instrucaoRegistradorSistema.liberar();
+        else if(tipo == Tipo::INSTRUCAO_CRUA) instrucaoCrua.liberar();
     }
 };
 
@@ -430,6 +494,8 @@ struct FuncaoIR {
     int bytesArrays = 0;
     
     bool ehExportada = false;
+    bool ehNua = false; // sem prólogo, epílogo nem ret: o corpo roda direto, só com registradores(ver emitirCarregarSlot)
+    bool ehExcecao = false; // salva x0..x30/ELR_EL1/SPSR_EL1 antes do prólogo normal e termina em eret em vez de ret
     bool ehIniciador = false; // true só pro _iniciar_globais de uma biblioteca: vai pra .init_array e o carregador dinâmico chama ao carregar a .so(num executável quem chama é o "inicio")
 
     void iniciar() {
@@ -480,10 +546,11 @@ struct VariavelGlobalIR {
     int quantidade = 1; // total de elementos, usado so se ehArray
     long* valores = nullptr; // dono(malloc): os primeiros totalValores elementos; o resto do array é zero
     int totalValores = 0;
+    int alinhamento = 0; // "@alinhado(n)": alinhamento do array em bytes. 0 = o da largura do elemento
     // tabela de métodos de uma classe polimórfica: vai pro .data com um ".quad <função>" por entrada(endereço estático, relocado pelo carregador em PIE).
     // Usa quantidade/totalValores como número de entradas(largura 8); "valores" fica nulo e quem manda é "simbolosValores"
     bool ehTabela = false;
-    char** simbolosValores = nullptr; // dono(malloc): nome da função de cada entrada. Entrada nullptr vira ".quad 0"(método sem corpo)
+    char** simbolosValores = nullptr; // dono(malloc): nome da função de cada entrada(num array comum, só as entradas "@funcao" têm nome, as outras ficam nullptr e valem "valores"). Entrada nullptr vira ".quad 0"(método sem corpo)
 
     void liberar() {
         free(simbolo);

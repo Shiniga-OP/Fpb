@@ -34,6 +34,7 @@ public:
     std::string gerarAssembly(const ProgramaIR& programa) override;
     long numSistema(ChamadaSistemaId id);
     void emitirBlocoComandos(std::ostringstream& saida, const Vetor<ComandoIR>& bloco, const ProgramaIR& programa);
+    void emitirInstrucaoCrua(std::ostringstream& saida, const InstrucaoCrua& instrucao);
 
     // === arm64_slots.h ===
     static const char* nomeRegistradorFisico(int indice);

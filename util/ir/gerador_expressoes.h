@@ -601,12 +601,13 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, Vet
 
 // resolve "#ler_reg<NOME>"(devolve um slot de 8 bytes com o valor) e "#escrever_reg<NOME, valor>"(grava o valor de 64 bits no registrador e devolve 0).
 inline ArgumentoIR GeradorIR::resolverRegistradorSistema(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(strcmp(expressao.valor, "TLS") != 0) {
-        falhar("Registrador de sistema '", expressao.valor, "' desconhecido (só existe TLS)");
+    RegistradorSistemaId registrador;
+    if(!obterRegistradorSistemaId(expressao.valor, &registrador)) {
+        falhar("Registrador de sistema '", expressao.valor, "' desconhecido");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::REGISTRADOR_SISTEMA;
-    comandoIR.instrucaoRegistradorSistema.registrador = RegistradorSistemaId::TLS;
+    comandoIR.instrucaoRegistradorSistema.registrador = registrador;
     comandoIR.instrucaoRegistradorSistema.slotDestino = -1;
     if(expressao.esquerda) {
         ArgumentoIR valor = resolverExpressao(*expressao.esquerda, saida, ctx);

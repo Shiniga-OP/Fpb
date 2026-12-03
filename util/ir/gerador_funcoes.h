@@ -53,12 +53,12 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
     }
     for(int i = 0; i < programa.funcoes.tam; i++) {
         const DeclaracaoFuncao& f = programa.funcoes[i];
-        if(f.ehExportada || strcmp(f.nome, "inicio") == 0) gerarFuncaoAlcancavel(f.nome, ir, jaGeradas);
+        if(f.ehExportada || f.ehExcecao || strcmp(f.nome, "inicio") == 0) gerarFuncaoAlcancavel(f.nome, ir, jaGeradas);
     }
     for(int i = 0; i < carregador.programas.tam; i++) {
         for(int j = 0; j < carregador.programas[i]->funcoes.tam; j++) {
             const DeclaracaoFuncao& f = carregador.programas[i]->funcoes[j];
-            if(f.ehExportada || strcmp(f.nome, "inicio") == 0) gerarFuncaoAlcancavel(f.nome, ir, jaGeradas);
+            if(f.ehExportada || f.ehExcecao || strcmp(f.nome, "inicio") == 0) gerarFuncaoAlcancavel(f.nome, ir, jaGeradas);
         }
     }
     if(globaisDeclarados.tam > 0) {
@@ -211,6 +211,8 @@ inline void GeradorIR::gerarFuncaoAlcancavel(const char* nome, ProgramaIR& ir, V
 
 inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<DadoEstaticoIR>& dados) {
     size_t errosAntes = diagnosticos().size();
+    if(funcao.ehNua && funcao.ehExcecao) falhar("Função '", funcao.nome, "' não pode ser '@nua' e '@excecao' ao mesmo tempo");
+    if((funcao.ehNua || funcao.ehExcecao) && (funcao.parametros.tam > 0 || !funcao.tipoRetorno.ehNulo)) falhar("Função '", funcao.nome, "' com '@nua' ou '@excecao' não pode ter parâmetros nem retorno");
     FuncaoIR funcaoIR;
     funcaoIR.iniciar();
     bytesArraysAtual = 0;
@@ -218,6 +220,8 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     funcaoIR.ehExportada = funcao.ehExportada;
     funcaoIR.totalParametros = funcao.parametros.tam;
     funcaoIR.ehInicio = (strcmp(funcao.nome, "inicio") == 0);
+    funcaoIR.ehNua = funcao.ehNua;
+    funcaoIR.ehExcecao = funcao.ehExcecao;
     funcaoIR.temRetornoTipado = !funcao.tipoRetorno.ehNulo;
 
     // tabela de variaveis locais: vale so durante a geracao desta funcao.
@@ -235,7 +239,8 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
         funcaoIR.parametrosLargura.empurrar(arg.larguraBytes);
         funcaoIR.parametrosFlutuante.empurrar(arg.ehFlutuante);
     }
-    if(funcaoIR.ehInicio && globaisDeclarados.tam > 0) {
+    // "inicio" @nua não chama _iniciar_globais: ele usa a pilha, que o corpo ainda nem configurou
+    if(funcaoIR.ehInicio && !funcaoIR.ehNua && globaisDeclarados.tam > 0) {
         emitirChamada("_iniciar_globais", {}, funcaoIR.instrucoes);
     }
     vincularGlobais(ctx, funcaoIR.instrucoes);
@@ -250,7 +255,7 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     if(!terminaComRetorne && !terminaComSair) emitirLiberacoesDeEscopo(0, false, funcaoIR.instrucoes, ctx);
     // pode emitir "ret". Se o programador não terminou com SAIR
     // explícito, força um sair(0) implícito pra não cair em lixo.
-    if(funcaoIR.ehInicio && !terminaComSair) {
+    if(funcaoIR.ehInicio && !funcaoIR.ehNua && !terminaComSair) {
         funcaoIR.instrucoes.empurrar(gerarSairImplicito());
     }
     // funcao tipada(int/car/car*) precisa terminar com "retorne": sem

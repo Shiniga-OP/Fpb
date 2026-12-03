@@ -9,6 +9,14 @@ inline Comando Analisador::analisarComando() {
     return posicionarComando(comando, tokens, inicio, pos);
 }
 
+// "#instrucao<NOME>;": o lexer já entrega o nome no valor do token.
+inline ComandoInstrucao Analisador::analisarInstrucao() {
+    ComandoInstrucao instrucao;
+    instrucao.texto = strdup(consumir(TipoToken::INSTRUCAO, "esperado #instrucao").valor);
+    pularPontoVirgula();
+    return instrucao;
+}
+
 // declaração de variável(int/car*/nulo*), chamada de sistema crua(#chamada_sistema), controle, atribuição ou chamada de função normal(nome(...)).
 inline Comando Analisador::analisarComandoSemPosicao() {
     Comando comando;
@@ -21,6 +29,11 @@ inline Comando Analisador::analisarComandoSemPosicao() {
     if(verificar(TipoToken::CHAMADA_SISTEMA)) {
         comando.tipo = Comando::Tipo::CHAMADA_SISTEMA_CRUA;
         comando.chamadaSistemaCrua = analisarChamadaSistemaCrua();
+        return comando;
+    }
+    if(verificar(TipoToken::INSTRUCAO)) {
+        comando.tipo = Comando::Tipo::INSTRUCAO_CRUA;
+        comando.instrucaoCrua = analisarInstrucao();
         return comando;
     }
     if(verificar(TipoToken::SE)) {

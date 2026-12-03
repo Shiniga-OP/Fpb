@@ -1,4 +1,4 @@
-// util/ir/alocadorregistradores.h
+// util/ir/alocadorreg.h
 #pragma once
 #include "../config.h"
 #include "ir.h"
@@ -64,11 +64,12 @@ inline void marcarSlotsComEndereco(const Vetor<ComandoIR>& bloco, Vetor<bool>& f
 
 // aloca x19..x27 por último uso: slots em ordem de primeira aparição, registradores devolvidos após a última posição do dono. Sem registrador livre, o slot fica na pilha.
 // "inicio" nunca recebe registrador físico: não tem prólogo/epílogo, então nada seria salvo/restaurado e um bl de usuário destruiria o valor.
+// Exceção: "inicio" @nua(bare-metal) roda antes de ter pilha, então os slots precisam caber em registradores(quem chama não existe, nada a preservar).
 inline void alocarRegistradores(FuncaoIR& funcaoIR) {
     int totalSlots = funcaoIR.totalSlots;
     funcaoIR.registradorDoSlot.iniciar();
     for(int i = 0; i < totalSlots; i++) funcaoIR.registradorDoSlot.empurrar(DONO_SLOT_NENHUM);
-    if(totalSlots == 0 || funcaoIR.ehInicio) return;
+    if(totalSlots == 0 || (funcaoIR.ehInicio && !funcaoIR.ehNua)) return;
 
     UsosSlots usos;
     usos.primeiraPos.iniciar();

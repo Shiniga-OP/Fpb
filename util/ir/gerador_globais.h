@@ -14,6 +14,11 @@ inline CampoEstatico campoDoPonteiroGlobal() {
     return c;
 }
 
+// "@nome" sem '.' nem '(': endereço de uma função, aceito como valor de um array global de 8 bytes(vira ".quad nome")
+inline bool ehEnderecoDeFuncao(const Expressao& e) {
+    return e.tipo == Expressao::Tipo::ENDERECO && !e.enderecoDeValor && e.esquerda && e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR;
+}
+
 // global escalar(int, car, flu, car*...): nem espaço nem final. Mora no .data e é lida/gravada direto na memória a cada uso, sem cache em slot.
 inline bool ehGlobalEscalar(const DeclaracaoVariavel& g) {
     return !g.ehArray && g.tipo != TipoVariavel::ESPACO && !g.ehFinal;
@@ -23,12 +28,19 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
     for(int i = 0; i < programa.variaveisGlobais.tam; i++) {
         const DeclaracaoVariavel& decl = programa.variaveisGlobais[i];
         std::string nomeStr = decl.nome;
+        if(decl.alinhamento > 0 && !decl.ehArray) throw std::runtime_error("Variável global '" + nomeStr + "': '@alinhado' só vale para array");
         if(decl.ehArray) {
             if(decl.tamArray <= 0) throw std::runtime_error("Variável global '" + nomeStr + "': array precisa ter tamanho maior que zero");
             for(int j = 0; j < decl.listaInicial.tam; j++) {
-                Expressao::Tipo tipoItem = decl.listaInicial[j].tipo;
-                if(tipoItem != Expressao::Tipo::NUMERO_LITERAL && tipoItem != Expressao::Tipo::DECIMAL_LITERAL) {
-                    throw std::runtime_error("Variável global '" + nomeStr + "': os valores da lista de um array global precisam ser números constantes");
+                const Expressao& item = decl.listaInicial[j];
+                if(ehEnderecoDeFuncao(item)) {
+                    if(larguraElementoApontado(decl.tipo) != 8) throw std::runtime_error("Variável global '" + nomeStr + "': '@funcao' só cabe num array de 8 bytes(longo[])");
+                    const DeclaracaoFuncao* declarada;
+                    if(!corposFuncoesUsuario.buscar(item.esquerda->valor, &declarada)) throw std::runtime_error("Variável global '" + nomeStr + "': a função '" + item.esquerda->valor + "' não foi declarada");
+                    continue;
+                }
+                if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) {
+                    throw std::runtime_error("Variável global '" + nomeStr + "': os valores da lista de um array global precisam ser números constantes ou '@funcao'");
                 }
             }
         }
@@ -88,9 +100,19 @@ inline void GeradorIR::registrarArrayGlobal(const DeclaracaoVariavel& g, const s
     global.ehArray = true;
     global.quantidade = g.tamArray;
     global.totalValores = g.listaInicial.tam;
+    global.alinhamento = g.alinhamento;
     if(global.totalValores > 0) {
         global.valores = (long*)malloc(sizeof(long) * global.totalValores);
-        for(int i = 0; i < global.totalValores; i++) global.valores[i] = valorConstanteGlobal(g.listaInicial[i], tipoElemento);
+        for(int i = 0; i < global.totalValores; i++) {
+            if(ehEnderecoDeFuncao(g.listaInicial[i])) {
+                // "@funcao": o endereço é constante de link, vai como ".quad funcao" no .data
+                global.valores[i] = 0;
+                if(!global.simbolosValores) global.simbolosValores = (char**)calloc(global.totalValores, sizeof(char*));
+                global.simbolosValores[i] = strdup(g.listaInicial[i].esquerda->valor);
+                continue;
+            }
+            global.valores[i] = valorConstanteGlobal(g.listaInicial[i], tipoElemento);
+        }
     }
     globais.empurrar(global);
 }

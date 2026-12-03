@@ -53,6 +53,28 @@ inline int bytesArgsSaida(const Vetor<ComandoIR>& bloco) {
     return maior;
 }
 
+// contexto de uma função @excecao: x0..x30, ELR_EL1 e SPSR_EL1(272 bytes), salvo antes de qualquer outra coisa.
+// Não salva v0..v31: um tratador que usa flutuante suja os do código interrompido.
+inline void emitirSalvarContextoExcecao(std::ostringstream& saida) {
+    saida << "sub sp, sp, #272\n";
+    for(int r = 0; r < 30; r += 2) saida << "stp x" << r << ", x" << r + 1 << ", [sp, #" << r * 8 << "]\n";
+    saida << "str x30, [sp, #240]\n";
+    saida << "mrs x9, elr_el1\n";
+    saida << "mrs x10, spsr_el1\n";
+    saida << "stp x9, x10, [sp, #256]\n\n";
+}
+
+// desfaz emitirSalvarContextoExcecao e volta ao código interrompido(eret no lugar do ret)
+inline void emitirRestaurarContextoExcecao(std::ostringstream& saida) {
+    saida << "ldp x9, x10, [sp, #256]\n";
+    saida << "msr elr_el1, x9\n";
+    saida << "msr spsr_el1, x10\n";
+    saida << "ldr x30, [sp, #240]\n";
+    for(int r = 28; r >= 0; r -= 2) saida << "ldp x" << r << ", x" << r + 1 << ", [sp, #" << r * 8 << "]\n";
+    saida << "add sp, sp, #272\n";
+    saida << "eret\n\n";
+}
+
 inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
     std::ostringstream saida;
 
@@ -79,7 +101,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             const char* diretiva = global.largura == 1 ? ".byte" : global.largura == 2 ? ".hword" : global.largura == 4 ? ".word" : ".quad";
             saida << ".weak " << global.simbolo << "\n";
             saida << ".hidden " << global.simbolo << "\n";
-            saida << ".balign " << global.largura << "\n";
+            saida << ".balign " << (global.alinhamento > global.largura ? global.alinhamento : global.largura) << "\n";
             if(global.ehTabela) {
                 // tabela de métodos: o endereço de cada função é constante de link(relocação em PIE), não precisa gravar em _iniciar_globais
                 saida << global.simbolo << ":\n";
@@ -93,7 +115,10 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
                 continue;
             }
             saida << global.simbolo << ":\n";
-            for(int k = 0; k < global.totalValores; k++) saida << diretiva << " " << global.valores[k] << "\n";
+            for(int k = 0; k < global.totalValores; k++) {
+                if(global.simbolosValores && global.simbolosValores[k]) saida << ".quad " << global.simbolosValores[k] << "\n";
+                else saida << diretiva << " " << global.valores[k] << "\n";
+            }
             int restante = global.quantidade - global.totalValores;
             if(restante > 0) saida << ".zero " << (long)restante * global.largura << "\n";
         }
@@ -104,7 +129,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
                 if(!global.ehArray || global.totalValores != 0 || global.ehTabela) continue;
                 saida << ".weak " << global.simbolo << "\n";
                 saida << ".hidden " << global.simbolo << "\n";
-                saida << ".balign " << global.largura << "\n";
+                saida << ".balign " << (global.alinhamento > global.largura ? global.alinhamento : global.largura) << "\n";
                 saida << global.simbolo << ": .zero " << (long)global.quantidade * global.largura << "\n";
             }
         }
@@ -141,8 +166,13 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
 
         // 'inicio' tambem precisa de frame (slots e arrays moram em [sp, ...]),
         // mas nao salva x29/x30 nem callee-saved: ninguem espera nada de volta.
-        emitirAddSubImediato(saida, "sub", "sp", "sp", tamFrame);
-        if(!funcao.ehInicio) {
+        if(funcao.ehNua) {
+            if(bytesSaida > 0 || funcao.bytesArrays > 0) throw std::runtime_error("Função '" + std::string(funcao.nome) + "' é @nua: não pode usar array nem passar argumentos pela pilha");
+        } else {
+            if(funcao.ehExcecao) emitirSalvarContextoExcecao(saida);
+            emitirAddSubImediato(saida, "sub", "sp", "sp", tamFrame);
+        }
+        if(!funcao.ehInicio && !funcao.ehNua) {
             saida << "stp x29, x30, [sp, #" << posFp << "]\n";
             saida << "add x29, sp, #" << posFp << "\n";
             emitirPuxarPegarSalvo(saida, registradoresUsados, totalRegistradoresUsados, posSalvos, true);
@@ -179,7 +209,8 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
         emitirBlocoComandos(saida, funcao.instrucoes, programa);
         // recebe prologo/epilogo nem "ret". Toda outra funcao pode ser
         // chamada via "bl" e precisa desfazer o frame e retornar.
-        if(!funcao.ehInicio) {
+        if(funcao.ehNua) saida << "_fim_" << funcao.nome << ":\n\n";
+        if(!funcao.ehInicio && !funcao.ehNua) {
             // rotulo de fim: alvo de qualquer "retorne" no meio do corpo
             // (inclusive dentro de "se"/"enquanto"), que salta direto pra
             // ca via "b _fim_<nome>" em vez de continuar o resto do corpo.
@@ -193,7 +224,8 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             emitirPuxarPegarSalvo(saida, registradoresUsados, totalRegistradoresUsados, posSalvos, false);
             saida << "ldp x29, x30, [sp, #" << posFp << "]\n";
             emitirAddSubImediato(saida, "add", "sp", "sp", tamFrame);
-            saida << "ret\n\n";
+            if(funcao.ehExcecao) emitirRestaurarContextoExcecao(saida);
+            else saida << "ret\n\n";
         }
         funcaoAtual = nullptr;
     }
@@ -233,6 +265,28 @@ inline long ARM64::numSistema(ChamadaSistemaId id) {
     }
 }
 
+// mapa: id abstrato de instrução crua -> mnemônico ARM64
+inline void ARM64::emitirInstrucaoCrua(std::ostringstream& saida, const InstrucaoCrua& instrucao) {
+    const char* texto;
+    switch(instrucao.id) {
+        case InstrucaoId::SAIR_EXCECAO: texto = "eret"; break;
+        case InstrucaoId::ESPERAR_INT: texto = "wfi"; break;
+        case InstrucaoId::ESPERAR_EVENTO: texto = "wfe"; break;
+        case InstrucaoId::SINALIZAR_EVENTO: texto = "sev"; break;
+        case InstrucaoId::NADA: texto = "nop"; break;
+        case InstrucaoId::BARREIRA_INST: texto = "isb"; break;
+        case InstrucaoId::BARREIRA_DADOS: texto = "dsb sy"; break;
+        case InstrucaoId::BARREIRA_MEM: texto = "dmb sy"; break;
+        case InstrucaoId::LIMPAR_TLB: texto = "tlbi vmalle1"; break;
+        case InstrucaoId::LIMPAR_ICACHE: texto = "ic iallu"; break;
+        case InstrucaoId::SIS_CHAMADA: texto = "svc #0"; break;
+        case InstrucaoId::HIP_CHAMADA: texto = "hvc #0"; break;
+        case InstrucaoId::SEG_CHAMADA: texto = "smc #0"; break;
+        default: throw std::runtime_error("Arquitetura ARM64: instrução sem mapeamento");
+    }
+    saida << texto << "\n";
+}
+
 // emite cada ComandoIR de um bloco("entao" ou "senao" de um "se");
 // usado tanto pelo corpo normal de uma funcao quanto recursivamente
 // por blocos de "se" aninhados.
@@ -263,6 +317,8 @@ inline void ARM64::emitirBlocoComandos(std::ostringstream& saida, const Vetor<Co
             emitirConversaoNumerica(saida, comando.instrucaoConversaoNumerica);
         } else if(comando.tipo == ComandoIR::Tipo::REGISTRADOR_SISTEMA) {
             emitirRegistradorSistema(saida, comando.instrucaoRegistradorSistema);
+        } else if(comando.tipo == ComandoIR::Tipo::INSTRUCAO_CRUA) {
+            emitirInstrucaoCrua(saida, comando.instrucaoCrua);
         } else {
             emitirRetorne(saida, comando.instrucaoRetorne);
         }

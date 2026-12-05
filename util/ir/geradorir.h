@@ -33,6 +33,7 @@ struct ContextoFuncao {
     Vetor<int> tempSlot; // temporários do comando atual(resultado de operador, texto literal convertido)
     Vetor<int> tempId;
     Vetor<bool> tempHeap; // true se a casca também mora no heap(resultado de operador)
+    Vetor<int> marcasLaco; // liberarSlot.tam no início do corpo de cada laço aberto: o "pare" libera até a marca do laço mais interno
 
     ContextoFuncao(const DeclaracaoFuncao& funcao, Vetor<DadoEstaticoIR>& dados) : funcao(funcao), dados(dados) {
         liberarSlot.iniciar();
@@ -40,6 +41,7 @@ struct ContextoFuncao {
         tempSlot.iniciar();
         tempId.iniciar();
         tempHeap.iniciar();
+        marcasLaco.iniciar();
     }
     void liberar() {
         liberarSlot.liberar();
@@ -47,6 +49,7 @@ struct ContextoFuncao {
         tempSlot.liberar();
         tempId.liberar();
         tempHeap.liberar();
+        marcasLaco.liberar();
     }
 };
 
@@ -189,6 +192,7 @@ public:
     void recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>& saida);
     void gerarApagar(const ComandoApagar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarPare(Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     
     // === gerador_chamadas.h ===
     void gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);

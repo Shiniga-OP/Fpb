@@ -126,6 +126,12 @@ Forma: `#chamada_sistema id, arg1, arg2, ...;`
 | 9 | posicionar |
 | 10 | clone |
 | 11 | futex |
+| 12 | sair em grupo |
+| 13 | relógio |
+| 14 | dormir |
+| 15 | PID |
+| 16 | TID |
+| 17 | ceder |
 
 Para guardar o retorno (sempre 8 bytes), use como valor:
 
@@ -202,6 +208,7 @@ Os nomes aceitos:
 | `CNTV_TVAL_EL0` `CNTV_CTL_EL0` `CNTV_CVAL_EL0` | temporizador virtual: contagem regressiva, controle e valor de comparação |
 | `CNTHCTL_EL2` | controle do acesso do nível 1 ao contador e ao temporizador físicos |
 | `CNTVOFF_EL2` | deslocamento do contador virtual em relação ao físico |
+| `QUADRO_EXCECAO` | endereço dos registradores salvos pelo `@excecao` (só leitura, só dentro de `@excecao`) |
 
 Os nomes com `_EL` são da arquitetura ARM de 64 bits. Um nome desconhecido é erro.
 
@@ -225,6 +232,34 @@ longo intervalo = #ler_reg<CNTFRQ_EL0>;
 #escrever_reg<CNTV_TVAL_EL0, intervalo>;
 #escrever_reg<CNTV_CTL_EL0, 1L>;
 ```
+
+### Quadro de uma exceção
+
+Dentro de uma função `@excecao`, `#ler_reg<QUADRO_EXCECAO>` vale o endereço onde o compilador salvou o estado do código interrompido. Cada posição tem 8 bytes, então o quadro se lê como um array de `longo`:
+
+| Posição | Conteúdo |
+|---|---|
+| 0 a 30 | `x0` a `x30` |
+| 31 | sem uso |
+| 32 | `ELR_EL1` (para onde a exceção volta) |
+| 33 | `SPSR_EL1` (estado salvo) |
+
+Tudo o que for gravado no quadro vale na volta: no fim do tratador, o compilador restaura os registradores a partir dele. Gravar na posição 0 muda o `x0` que o código interrompido recebe de volta.
+
+```
+@excecao
+nulo caso_sincrona() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    longo* quadro = (longo*)q;
+    // chamada de sistema no padrão Linux ARM64: número em x8, argumentos em x0 a x5, retorno em x0
+    quadro[0] = tratar_chamada(quadro[8], quadro[0], quadro[1]);
+}
+```
+
+- Só vale dentro de `@excecao`. Em qualquer outra função é erro de compilação.
+- É só de leitura: `#escrever_reg<QUADRO_EXCECAO, ...>` é erro.
+- O endereço só vale enquanto o tratador roda. Uma função chamada por ele recebe o quadro como parâmetro comum.
+- Os registradores de ponto flutuante não fazem parte do quadro.
 
 ## Anotações com `@`
 
@@ -284,3 +319,4 @@ apagar p;
 - Um caminho `"~..."` sem `FPB_RAIZ` definida é procurado a partir da pasta atual.
 - `#instrucao` não confere o contexto: usar `SAIR_EXCECAO` ou `SIS_CHAMADA` fora do nível certo trava ou derruba o programa na execução, sem erro de compilação.
 - Os registradores de `#ler_reg` e `#escrever_reg` são da arquitetura: o nome precisa existir no alvo escolhido.
+- `QUADRO_EXCECAO` não vale fora de `@excecao`, e escrever em posições além de 33 corrompe a pilha do tratador.

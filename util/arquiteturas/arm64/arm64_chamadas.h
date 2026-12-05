@@ -109,6 +109,22 @@ inline const char* nomeRegistradorSistemaArm64(RegistradorSistemaId id) {
 
 // emite "#ler_reg<NOME>"(mrs) ou "#escrever_reg<NOME, valor>"(msr). x9 e o rascunho. SP usa mov(sp não é registrador de sistema pro mrs/msr).
 inline void ARM64::emitirRegistradorSistema(std::ostringstream& saida, const InstrucaoRegistradorSistema& instrucao) {
+    // QUADRO_EXCECAO: endereço do contexto salvo por emitirSalvarContextoExcecao(x0..x30, ELR_EL1, SPSR_EL1). Fica logo acima do frame da função: sp + tamanho do frame
+    if(instrucao.registrador == RegistradorSistemaId::QUADRO_EXCECAO) {
+        if(instrucao.escrever) {
+            throw std::runtime_error("Arquitetura ARM64: QUADRO_EXCECAO é só de leitura");
+        }
+        if(!funcaoAtual || !funcaoAtual->ehExcecao) {
+            throw std::runtime_error("Arquitetura ARM64: QUADRO_EXCECAO só vale dentro de uma função @excecao");
+        }
+        // mesma conta de gerarAssembly: baseArrays + bytes dos arrays, arredondado pra 16
+        long tamFrame = (baseArrays + funcaoAtual->bytesArrays + 15) & ~15L;
+        emitirMovImediato(saida, "x10", tamFrame, false);
+        saida << "add x9, sp, x10\n";
+        emitirGravarSlot(saida, "x9", instrucao.slotDestino, 8);
+        saida << "\n";
+        return;
+    }
     bool ehSp = instrucao.registrador == RegistradorSistemaId::SP;
     if(instrucao.escrever) {
         emitirCarregarValorEmComLargura(saida, "x9", instrucao.valor, 8);

@@ -319,6 +319,8 @@ inline void ARM64::emitirBlocoComandos(std::ostringstream& saida, const Vetor<Co
             emitirRegistradorSistema(saida, comando.instrucaoRegistradorSistema);
         } else if(comando.tipo == ComandoIR::Tipo::INSTRUCAO_CRUA) {
             emitirInstrucaoCrua(saida, comando.instrucaoCrua);
+        } else if(comando.tipo == ComandoIR::Tipo::PARE) {
+            saida << "b " << rotulosFim.back() << "\n\n";
         } else {
             emitirRetorne(saida, comando.instrucaoRetorne);
         }

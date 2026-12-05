@@ -182,6 +182,7 @@ nulo tratar() {
 - Não tem parâmetros nem retorno.
 - Também é uma **raiz de alcançabilidade**, como `inicio` e `@exportar`: é gerada mesmo que ninguém a chame (veja a próxima seção), já que quem a chama é o processador.
 - Para instalar o tratador, grave o endereço dele no registrador de vetores com `#escrever_reg<VBAR_EL1, ...>` (veja `diretivas.md`).
+- Para ler ou alterar os registradores salvos (por exemplo, para atender uma chamada de sistema), use `#ler_reg<QUADRO_EXCECAO>`: ele dá o endereço do quadro com `x0` a `x30`, `ELR_EL1` e `SPSR_EL1` (veja `diretivas.md`).
 
 ## Só o que é usado é gerado
 

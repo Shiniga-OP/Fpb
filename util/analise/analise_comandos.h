@@ -62,6 +62,12 @@ inline Comando Analisador::analisarComandoSemPosicao() {
         pularPontoVirgula();
         return comando;
     }
+    if(verificar(TipoToken::PARE)) {
+        comando.tipo = Comando::Tipo::PARE;
+        pos++;
+        pularPontoVirgula();
+        return comando;
+    }
     if(verificar(TipoToken::RETORNE)) {
         comando.tipo = Comando::Tipo::RETORNE;
         comando.comandoRetorne = analisarRetorne();

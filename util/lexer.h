@@ -95,6 +95,7 @@ static const PalavraReservada PALAVRAS_CHAVE[] = {
     {"enq", TipoToken::ENQUANTO},
     {"enquanto", TipoToken::ENQUANTO},
     {"por", TipoToken::POR},
+    {"pare", TipoToken::PARE},
     {"retorne", TipoToken::RETORNE},
     {"sem_sinal", TipoToken::SEM_SINAL},
     {"apagar", TipoToken::APAGAR},

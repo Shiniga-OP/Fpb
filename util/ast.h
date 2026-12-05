@@ -246,7 +246,7 @@ struct DeclaracaoVariavel {
     TipoVariavel tipo;
     char* nome; // dono: quem criou a declaracao(strdup)
     Expressao valorInicial; // valido so se ehChamadaSistema == false
-    bool ehChamadaSistema; // true se "tipo nome = #chamada_sistema ...;" foi usada(valor inicial vem do retorno da syscall, x0, em vez de uma expressao normal)
+    bool ehChamadaSistema; // true se "tipo nome = #chamada_sistema ...;" foi usada(valor inicial vem do retorno da syscall, x0, em vez de uma expressão normal)
     ChamadaSistemaCrua chamadaSistemaInicial; // valido so se ehChamadaSistema == true
 
     bool ehArray;
@@ -466,7 +466,7 @@ struct Comando {
         CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
         SE, ENQUANTO, POR, APAGAR,
         RETORNE, ATRIBUICAO_INDEXADA, ATRIBUICAO_CAMPO,
-        EXPRESSAO, INSTRUCAO_CRUA
+        EXPRESSAO, INSTRUCAO_CRUA, PARE
     } tipo;
     DeclaracaoVariavel declaracaoVariavel;
     Reatribuicao reatribuicao;

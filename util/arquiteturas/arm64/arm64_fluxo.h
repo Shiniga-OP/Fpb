@@ -68,7 +68,9 @@ inline void ARM64::emitirEnquanto(std::ostringstream& saida, const InstrucaoEnqu
     const char* saltoSeFalso = mnemonicoSaltoSeFalso(instrucao.operador, instrucao.esquerda.ehFlutuante);
     saida << saltoSeFalso << " " << rotuloFim << "\n\n";
 
+    rotulosFim.push_back(rotuloFim); // "pare" dentro do corpo salta pra cá
     emitirBlocoComandos(saida, *instrucao.corpo, programa);
+    rotulosFim.pop_back();
 
     saida << "b " << rotuloTopo << "\n";
     saida << rotuloFim << ":\n\n";

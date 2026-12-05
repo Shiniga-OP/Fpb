@@ -2,6 +2,7 @@
 #pragma once
 #include <sstream>
 #include <string>
+#include <vector>
 #include <stdexcept>
 #include <string.h>
 #include "../arq.h"
@@ -21,6 +22,7 @@ public:
     int contadorRotulos = 0; // usado pra gerar labels unicos(ex: desvios de se/enquanto)
     int baseArrays = 0;
     int baseSlots = 0;
+    std::vector<std::string> rotulosFim; // rótulo de fim de cada laço aberto na emissão: o "pare" salta pro do topo
 
     // funcao IR sendo emitida no momento: setada no inicio de cada função 
     // em gerarAssembly() e consultada por emitirCarregarSlot/emitirGravarSlot

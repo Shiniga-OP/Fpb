@@ -108,7 +108,31 @@ Forma: `por(inicio; condicao; passo) bloco`.
 
 O `por` é uma forma curta de `inicio; enquanto(condicao) { corpo; passo; }`.
 
-Não existe comando para sair de um laço no meio, nem para pular para a próxima volta. Para sair de dentro de uma função, use `retorne`.
+## `pare`
+
+```
+enquanto(verdade) {
+    int c = ler();
+    se(c == 0) pare;
+    processar(c);
+}
+
+por(int i = 0; i < n; i++) {
+    se(v[i] == alvo) {
+        achou = i;
+        pare;
+    }
+}
+```
+
+Sai do laço mais interno (`enquanto` ou `por`) e continua no comando seguinte a ele. Funciona de dentro de `se`/`senao` aninhados no laço, e em laços aninhados só sai do que o contém.
+
+- Em um `por`, o `pare` pula o passo: `i` fica com o valor que tinha.
+- Antes de sair, os destrutores das variáveis de classe declaradas dentro do corpo do laço rodam, igual ao `retorne` faz com o escopo da função. A variável declarada no início do `por` continua viva até o fim do `por`, que é onde ela é liberada.
+- Fora de um laço é erro: "'pare' só vale dentro de um laço". Um `se` sozinho não conta como laço.
+- O `;` final é opcional, como nos outros comandos.
+
+Não existe comando para pular para a próxima volta. Para sair de dentro de uma função, use `retorne`.
 
 ## Condições
 
@@ -177,3 +201,5 @@ nulo avisar() {
 - Sem `{ }`, só o comando seguinte pertence ao `se`, ao `senao` ou ao laço.
 - A variável do início do `por` não existe depois dele.
 - Em `se(x = 5)`, a condição não é uma atribuição: não use `=` onde queria `==`.
+- `pare` dentro de um `se` sem `{ }` precisa ser o comando do `se`: em `se(x) a = 1; pare;`, o `pare` roda sempre.
+- `pare` é palavra reservada: não dá pra usar como nome de variável ou função.

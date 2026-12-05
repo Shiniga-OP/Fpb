@@ -166,8 +166,8 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
         arg.tipo = ArgumentoIR::Tipo::IMEDIATO;
         arg.simbolo = nullptr;
         arg.imediato = atol(expressao.valor);
-        // literal numerico solto(ex: "10" em "quociente * 10") e' tratado como "int"(32 bits) por padrao, o tipo "natural" da linguagem: se combinado com um "longo"(64 bits) numa operacao, a regra de promocao em resolverExpressao(BINARIA) ja expande o resultado pra 64 bits. Excecao: se o valor nao cabe em 32 bits com sinal, vira 8 bytes, senao o arm64 truncaria o imediato pra 32 bits ao montar com movz/movk em w
-        arg.larguraBytes = (arg.imediato >= -2147483648L && arg.imediato <= 2147483647L) ? 4 : 8;
+        // literal numerico solto(ex: "10" em "quociente * 10") e' tratado como "int"(32 bits) por padrao, o tipo "natural" da linguagem: se combinado com um "longo"(64 bits) numa operacao, a regra de promocao em resolverExpressao(BINARIA) ja expande o resultado pra 64 bits. Excecoes: com sufixo "L", ou se o valor nao cabe em 32 bits com sinal, vira 8 bytes, senao o arm64 truncaria o imediato pra 32 bits ao montar com movz/movk em w
+        arg.larguraBytes = (!strchr(expressao.valor, 'L') && arg.imediato >= -2147483648L && arg.imediato <= 2147483647L) ? 4 : 8;
         return arg;
     }
     if(expressao.tipo == Expressao::Tipo::DECIMAL_LITERAL) {

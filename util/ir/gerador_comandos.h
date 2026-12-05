@@ -392,6 +392,7 @@ inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, Vetor<ComandoI
 // gera IR pra "enquanto(esquerda OP direita) { corpo }". Diferente de gerarComandoSe, as instruções auxiliares da
 // condição (ex: LEITURA_INDEXADA de "txt[i]") vão em comandosCondicao (reemitidas a cada iteração pela arquitetura),
 // NÃO em "saida": senão a condição seria avaliada só uma vez antes do laço e nunca refletiria o "i" atualizado no corpo.
+// marcasLaco: enquanto o corpo é gerado, a marca do laço fica no topo da pilha: é até ela que um "pare" libera.
 inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquanto, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::ENQUANTO;
@@ -400,10 +401,14 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
     
     int marca = ctx.variaveisLocais.abrirEscopo();
     int marcaLib = ctx.liberarSlot.tam;
+    int tamLacos = ctx.marcasLaco.tam;
     try {
+        ctx.marcasLaco.empurrar(marcaLib);
         gerarBlocoComandos(*comandoEnquanto.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        ctx.marcasLaco.tam = tamLacos;
         emitirLiberacoesDeEscopo(marcaLib, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
     } catch(...) {
+        ctx.marcasLaco.tam = tamLacos;
         ctx.variaveisLocais.fecharEscopo(marca);
         ctx.liberarSlot.tam = marcaLib;
         throw;
@@ -499,6 +504,8 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
                 gerarAtribuicaoCampo(comando.atribuicaoCampo, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::APAGAR) {
                 gerarApagar(comando.comandoApagar, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::PARE) {
+                gerarPare(saida, ctx);
             } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
                 resolverExpressao(comando.expressao, saida, ctx);
             } else {
@@ -520,10 +527,12 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
 // "inicio; enquanto(condicao) { corpo; passo; }": reaproveita o ENQUANTO do IR, então
 // alocador de registradores e arquitetura não precisam saber que o "por" existe.
 // Sem "continue" na linguagem, colocar o passo no fim do corpo é equivalente.
+// "pare" salta pro fim do laço, então pula o passo(é o certo).
 // A variável declarada no inicio só existe dentro do "por"(escopo de bloco).
 inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     int marca = ctx.variaveisLocais.abrirEscopo(); // a variável do inicio só existe dentro do "por"
     int marcaPor = ctx.liberarSlot.tam;
+    int tamLacos = ctx.marcasLaco.tam;
     ComandoIR comandoIR;
     try {
         gerarBlocoComandos(*comandoPor.inicio, saida, ctx);
@@ -533,10 +542,13 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<Coman
         comandoIR.instrucaoEnquanto.iniciar();
         resolverCondicao(comandoPor.condicao, *comandoIR.instrucaoEnquanto.comandosCondicao, ctx, comandoIR.instrucaoEnquanto.esquerda, comandoIR.instrucaoEnquanto.operador, comandoIR.instrucaoEnquanto.direita);
 
+        ctx.marcasLaco.empurrar(marcaCorpo); // a variável do inicio sobrevive ao "pare": quem libera é o fim do "por"
         gerarBlocoComandos(*comandoPor.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        ctx.marcasLaco.tam = tamLacos;
         emitirLiberacoesDeEscopo(marcaCorpo, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
         gerarBlocoComandos(*comandoPor.passo, *comandoIR.instrucaoEnquanto.corpo, ctx);
     } catch(...) {
+        ctx.marcasLaco.tam = tamLacos;
         // erro na condição(o resto já se recupera por comando): fecha o escopo do "por" antes de repassar, senão a variável do inicio vazaria pro bloco de fora
         ctx.variaveisLocais.fecharEscopo(marca);
         ctx.liberarSlot.tam = marcaPor;
@@ -546,6 +558,16 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<Coman
     saida.empurrar(comandoIR);
     emitirLiberacoesDeEscopo(marcaPor, true, saida, ctx);
 }
+
+// "pare;": sai do laço mais interno. Libera os espaços por valor declarados desde o início do corpo(sem tirá-los da lista: o fim normal do bloco ainda os libera no caminho sem "pare") e salta pro fim do laço.
+inline void GeradorIR::gerarPare(Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(ctx.marcasLaco.tam == 0) falhar("'pare' só vale dentro de um laço");
+    emitirLiberacoesDeEscopo(ctx.marcasLaco[ctx.marcasLaco.tam - 1], false, saida, ctx);
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::PARE;
+    saida.empurrar(comandoIR);
+}
+
 // "apagar alvo;": chama "Nome_liberar(alvo)"(se existir) e devolve a casca com "mliberar". Se o alvo é um temporário
 // (ex: "apagar a + b;"), tira ele da lista de temporários: senão o fim do comando liberaria a mesma casca duas vezes.
 inline void GeradorIR::gerarApagar(const ComandoApagar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {

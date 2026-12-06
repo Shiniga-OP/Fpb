@@ -261,6 +261,8 @@ inline long ARM64::numSistema(ChamadaSistemaId id) {
         case ChamadaSistemaId::PID: return 172; // obter PID
         case ChamadaSistemaId::TID: return 178; // obter TID
         case ChamadaSistemaId::CEDER: return 124;
+        case ChamadaSistemaId::EXECUTAR: return 221;
+        case ChamadaSistemaId::ESPERAR: return 260;
         default: throw std::runtime_error("Arquitetura ARM64: chamada de sistema sem mapeamento");
     }
 }

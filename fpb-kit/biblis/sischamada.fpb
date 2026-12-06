@@ -16,3 +16,5 @@
 #macro PID 15 #macrofim
 #macro TID 16 #macrofim
 #macro CEDER 17 #macrofim
+#macro EXECUTAR 18 #macrofim
+#macro ESPERAR 19 #macrofim

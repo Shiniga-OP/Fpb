@@ -2,13 +2,60 @@
 #incluir "texs.fpb"
 #incluir "sischamada.fpb"
 
+// o texto é montado aqui e sai numa chamada só, sem outro processo escrever no meio
+estatico final int ACUMULADO_MAX = 512;
+
+#espaco Acumulado {
+    car* dados;
+    int tam;
+}
+
+nulo despejar(Acumulado* s) {
+    se(s.tam > 0) {
+        #chamada_sistema ESCREVER, 1, s.dados, s.tam;
+        s.tam = 0;
+    }
+}
+
+nulo acumular(Acumulado* s, car* txt, longo n) {
+    se(s.tam + n > ACUMULADO_MAX) {
+        despejar(s);
+    }
+    // não cabe nem com o buffer vazio: sai direto
+    se(n > ACUMULADO_MAX) {
+        #chamada_sistema ESCREVER, 1, txt, n;
+        retorne;
+    }
+    car* dados = s.dados;
+    por(longo i = 0; i < n; i++) {
+        dados[s.tam + i] = txt[i];
+    }
+    s.tam += (int)n;
+}
+
+nulo acumular_tex(Acumulado* s, car* txt) {
+    acumular(s, txt, textam(txt));
+}
+
+nulo formatar_hex(longo num, int digitos, car* txt) {
+    por(int i = 0; i < digitos; i++) {
+        longo digito = (num >> ((digitos - 1 - i) * 4)) & 15;
+        se(digito < 10) txt[i] = (car)(digito + 48);
+        senao txt[i] = (car)(digito + 87);
+    }
+}
+
 nulo escrever(car* txt) {
     #chamada_sistema ESCREVER, 1, txt, textam(txt);
 }
 
 nulo escreverl(car* txt) {
-    #chamada_sistema ESCREVER, 1, txt, textam(txt);
-    #chamada_sistema ESCREVER, 1, "\n", 1;
+    car[512] dados;
+    Acumulado s;
+    s.dados = dados;
+    acumular_tex(s, txt);
+    acumular(s, "\n", 1);
+    despejar(s);
 }
 
 nulo escreverint(int num) {
@@ -19,21 +66,13 @@ nulo escreverint(int num) {
 
 nulo escreverhex(int num) {
     car[8] txt;
-    por(int i = 0; i < 8; i++) {
-        int digito = (num >> (28 - i * 4)) & 15;
-        se(digito < 10) txt[i] = (car)(digito + 48);
-        senao txt[i] = (car)(digito + 87);
-    }
+    formatar_hex(num, 8, txt);
     #chamada_sistema ESCREVER, 1, txt, 8;
 }
 
 nulo escreverhex64(longo num) {
     car[16] txt;
-    por(int i = 0; i < 16; i++) {
-        longo digito = (num >> (60 - i * 4)) & 15;
-        se(digito < 10) txt[i] = (car)(digito + 48);
-        senao txt[i] = (car)(digito + 87);
-    }
+    formatar_hex(num, 16, txt);
     #chamada_sistema ESCREVER, 1, txt, 16;
 }
 
@@ -41,13 +80,16 @@ nulo escreverhex64(longo num) {
 // %h(hex de 8 dígitos), %H(hex de 16 dígitos), %t(texto), %c(caractere), %%(porcentagem).
 // os argumentos extras chegam empacotados em "args"(cada um ocupa 8 bytes).
 nulo escreverf(car* fmt, longo... args) {
+    car[512] dados;
+    Acumulado s;
+    s.dados = dados;
     car[1] um;
     int i = 0;
     int inicio = 0;
     int prox = 0;
     enquanto(fmt[i] != 0) {
         se(fmt[i] == '%' && fmt[i + 1] != 0) {
-            #chamada_sistema 1, 1, (car*)((longo)fmt + inicio), i - inicio;
+            acumular(s, (car*)((longo)fmt + inicio), i - inicio);
             i++;
 
             int casas = 6;
@@ -61,35 +103,41 @@ nulo escreverf(car* fmt, longo... args) {
                 se(casas > 18) casas = 18;
             }
             se(fmt[i] == 't') {
-                escrever((car*)args[prox]);
+                acumular_tex(s, (car*)args[prox]);
                 prox++;
             } senao se(fmt[i] == 'i') {
-                escreverint((int)args[prox]);
+                car[24] ti;
+                inttex((int)args[prox], ti);
+                acumular_tex(s, ti);
                 prox++;
             } senao se(fmt[i] == 'l') {
                 car[24] tl;
                 longotex(args[prox], tl);
-                escrever(tl);
+                acumular_tex(s, tl);
                 prox++;
             } senao se(fmt[i] == 'f') {
                 longo bits = args[prox];
                 dobro* ponteiro = (dobro*)@bits;
                 car[48] tex;
                 dobrotex(ponteiro[0], casas, tex);
-                escrever(tex);
+                acumular_tex(s, tex);
                 prox++;
             } senao se(fmt[i] == 'c') {
                 um[0] = (car)args[prox];
-                #chamada_sistema 1, 1, um, 1;
+                acumular(s, um, 1);
                 prox++;
             } senao se(fmt[i] == 'h') {
-                escreverhex((int)args[prox]);
+                car[8] th;
+                formatar_hex(args[prox], 8, th);
+                acumular(s, th, 8);
                 prox++;
             } senao se(fmt[i] == 'H') {
-                escreverhex64(args[prox]);
+                car[16] tg;
+                formatar_hex(args[prox], 16, tg);
+                acumular(s, tg, 16);
                 prox++;
             } senao se(fmt[i] == '%') {
-                escrever("%");
+                acumular(s, "%", 1);
             }
             se(fmt[i] != 0) i++;
             inicio = i;
@@ -97,7 +145,8 @@ nulo escreverf(car* fmt, longo... args) {
             i++;
         }
     }
-    #chamada_sistema ESCREVER, 1, (car*)((longo)fmt + inicio), i - inicio;
+    acumular(s, (car*)((longo)fmt + inicio), i - inicio);
+    despejar(s);
 }
 
 nulo sair(int codigo) {

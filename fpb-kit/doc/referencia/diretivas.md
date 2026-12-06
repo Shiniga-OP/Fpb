@@ -132,6 +132,8 @@ Forma: `#chamada_sistema id, arg1, arg2, ...;`
 | 15 | PID |
 | 16 | TID |
 | 17 | ceder |
+| 18 | executar |
+| 19 | esperar |
 
 Para guardar o retorno (sempre 8 bytes), use como valor:
 

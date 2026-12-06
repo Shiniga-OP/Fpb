@@ -30,6 +30,11 @@ inline void Analisador::analisarParametrosECorpo(DeclaracaoFuncao& funcao) {
 // ou: int/car/car* nome(...) { corpo }(funcao tipada, exige 'retorne' no corpo)
 // corpo pode conter #chamada_sistema cru(direto no corpo) pra chamar o sistema.
 inline DeclaracaoFuncao Analisador::analisarFuncao() {
+    bool ehFinal = false;
+    if(verificar(TipoToken::FINAL)) {
+        pos++;
+        ehFinal = true;
+    }
     TipoRetorno tipoRetorno = analisarTipoRetorno();
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da função");
 
@@ -37,6 +42,7 @@ inline DeclaracaoFuncao Analisador::analisarFuncao() {
     funcao.iniciar();
     funcao.nome = strdup(nome.valor);
     funcao.tipoRetorno = tipoRetorno;
+    funcao.ehFinal = ehFinal;
     // a posição da função é o nome: é ele que o erro da função inteira sublinha(ex: faltou "retorne")
     funcao.arquivo = nome.arquivo;
     funcao.linha = nome.linha;

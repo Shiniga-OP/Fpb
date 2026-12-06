@@ -54,6 +54,15 @@
     }
 }
 
+int ler_car() {
+    car[1] c;
+    longo n = #chamada_sistema 8, 0, c, 1;
+    se(n != 1) {
+        retorne -1;
+    }
+    retorne (int)c[0];
+}
+
 int caridc(car* txt, car c) {
     int i = 0;
     enq(txt[i] != 0) {
@@ -74,7 +83,7 @@ int caridcs(car* txt, car c) {
 int textam(car* txt) {
     int i = 0;
     enq(txt[i] != 0) {
-        i = i + 1;
+        i++;
     }
     retorne i;
 }

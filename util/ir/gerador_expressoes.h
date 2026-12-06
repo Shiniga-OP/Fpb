@@ -90,6 +90,48 @@ inline bool dobrarConstantes(OperadorAritmetico op, const ArgumentoIR& esq, cons
     resultado = r;
     return true;
 }
+// valor inteiro de um IMEDIATO como a arquitetura o enxerga: em largura 4 o imediato guardado sem sinal vale como int
+inline long inteiroDoImediato(const ArgumentoIR& a) {
+    return a.larguraBytes == 4 ? (long)(int)a.imediato : a.imediato;
+}
+
+inline double realDoImediato(const ArgumentoIR& a) {
+    if(!a.ehFlutuante) return (double)inteiroDoImediato(a);
+    if(a.larguraBytes == 4) {
+        unsigned int bits = (unsigned int)a.imediato;
+        float f;
+        memcpy(&f, &bits, 4);
+        return f;
+    }
+    double d;
+    memcpy(&d, &a.imediato, 8);
+    return d;
+}
+
+// decide "esq OP dir" em tempo de compilação quando os dois lados são IMEDIATO. Devolve false se não dá(ponteiro, NaN): aí a comparação segue pro tempo de execução.
+inline bool compararImediatos(OperadorComparacaoIR op, const ArgumentoIR& esq, const ArgumentoIR& dir, bool& resultado) {
+    if(esq.tipo != ArgumentoIR::Tipo::IMEDIATO || dir.tipo != ArgumentoIR::Tipo::IMEDIATO) return false;
+    if(esq.ehPonteiro || dir.ehPonteiro) return false;
+    int ordem;
+    if(esq.ehFlutuante || dir.ehFlutuante) {
+        double a = realDoImediato(esq);
+        double b = realDoImediato(dir);
+        if(a != a || b != b) return false;
+        ordem = a < b ? -1 : (a > b ? 1 : 0);
+    } else {
+        long a = inteiroDoImediato(esq);
+        long b = inteiroDoImediato(dir);
+        ordem = a < b ? -1 : (a > b ? 1 : 0);
+    }
+    if(op == OperadorComparacaoIR::IGUAL) resultado = ordem == 0;
+    else if(op == OperadorComparacaoIR::DIFERENTE) resultado = ordem != 0;
+    else if(op == OperadorComparacaoIR::MAIOR) resultado = ordem > 0;
+    else if(op == OperadorComparacaoIR::MENOR) resultado = ordem < 0;
+    else if(op == OperadorComparacaoIR::MAIOR_IGUAL) resultado = ordem >= 0;
+    else resultado = ordem <= 0;
+    return true;
+}
+
 // resolve qualquer Expressao (literal, identificador, chamada de função, conversão, indexação, bytes ou binária) pra um
 // ArgumentoIR com seu valor final. "saida" recebe as instruções auxiliares que a resolução precisar emitir ANTES do
 // valor ficar pronto. É a ÚNICA rota de resolução de expressão do gerador.
@@ -546,6 +588,14 @@ inline ArgumentoIR GeradorIR::resolverTernaria(const Expressao& expressao, Vetor
     // imediato monta direto na largura do resultado; registrador mantém largura e sinal de origem pra ser estendido certo
     if(valorEntao.tipo == ArgumentoIR::Tipo::IMEDIATO) valorEntao.larguraBytes = largura;
     if(valorSenao.tipo == ArgumentoIR::Tipo::IMEDIATO) valorSenao.larguraBytes = largura;
+
+    // condição e os dois lados constantes: o resultado é o lado escolhido, sem SE nem slot(o tipo já foi unificado acima)
+    bool verdade;
+    if(blocoEntao.tam == 0 && blocoSenao.tam == 0 && valorEntao.tipo == ArgumentoIR::Tipo::IMEDIATO && valorSenao.tipo == ArgumentoIR::Tipo::IMEDIATO && compararImediatos(comandoSe.instrucaoSe.operador, comandoSe.instrucaoSe.esquerda, comandoSe.instrucaoSe.direita, verdade)) {
+        ArgumentoIR escolhido = verdade ? valorEntao : valorSenao;
+        comandoSe.liberar();
+        return escolhido;
+    }
 
     int slot = ctx.variaveisLocais.proximoSlot++;
     empurrarReatribuicao(blocoEntao, slot, valorEntao, largura);

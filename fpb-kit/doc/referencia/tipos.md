@@ -112,6 +112,8 @@ estatico int[4] zerados;
 - O tamanho precisa ser maior que zero.
 - Dentro das funções o nome é usado como qualquer array: `primos[2]`, `primos[2] = 50`, `primos[1]++`.
 
+O tamanho `N` precisa ser um número escrito direto: uma constante `final` ou uma chamada de função `final` ainda não serve.
+
 ### `@alinhado`
 
 `@alinhado(n)` antes de um array global define o alinhamento dele em bytes. `n` precisa ser uma potência de 2. Serve para estruturas que o hardware exige em endereço alinhado, como uma tabela de páginas.
@@ -145,7 +147,10 @@ Cada elemento vira o endereço da função, então a tabela pode ser percorrida 
 
 ```
 final int MAXIMO = 100;
+final int AREA = quadrado(8);
 ```
+
+O valor pode ser um número, uma conta entre constantes, um ternário constante (veja `operadores.md`) ou uma chamada de **função `final`** com todos os argumentos constantes (veja `funcoes.md`). A função roda na compilação e `AREA` vale 64.
 
 ## Conversão de tipo
 

@@ -6,3 +6,5 @@ direcionando ela para o caminho onde a pasta
 Exemplo:
 
 FPB_RAIZ=/casa/fpb/biblis/
+
+AS e LD da GNU necessários para o funcionamento do compilador.

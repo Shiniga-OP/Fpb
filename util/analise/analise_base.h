@@ -18,7 +18,7 @@ inline Programa Analisador::analisar() {
                 programa.espacos.empurrar(analisarEspaco());
             } else if(verificar(TipoToken::CLASSE) || verificar(TipoToken::INTERFACE)) {
                 analisarClasse(programa);
-            } else if(verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
+            } else if(verificar(TipoToken::FINAL) || verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
                 programa.funcoes.empurrar(analisarFuncao());
             } else if(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {
                 // anotações em qualquer ordem antes da declaração: "@exportar", "@nua", "@excecao"

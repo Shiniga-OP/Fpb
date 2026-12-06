@@ -53,6 +53,9 @@ struct ContextoFuncao {
     }
 };
 
+// como termina a execução de um comando na avaliação de função "final"
+enum class FluxoFinal { NORMAL, PARAR, RETORNAR };
+
 class GeradorIR {
 public:
     std::string diretorioBase;
@@ -66,6 +69,9 @@ public:
     Vetor<VariavelGlobalIR> globais; // campos estaticos usados pelas funções geradas(sem repetir); passam pro ProgramaIR no fim de gerar()
     Vetor<const DeclaracaoVariavel*> globaisDeclarados;
     CampoEstatico campoGlobalAtual; // campo estatico não-final("Classe.campo" global escalar) devolvido por buscarEstatico/localizarEstatico: quem chama usa o ponteiro na hora
+    int passosFinal = 0; // passos já gastos na avaliação de função "final" em andamento
+    int profundidadeFinal = 0; // chamadas "final" aninhadas na avaliação em andamento
+    bool vinculandoFinais = false; // true enquanto vincularFinaisGlobais avalia as globais final
 
     // diretorioBase: diretório a partir do qual os "#incluir" são resolvidos.
     explicit GeradorIR(const std::string& diretorioBase, Preprocessador* pre = nullptr) : diretorioBase(diretorioBase) {
@@ -257,6 +263,20 @@ public:
     void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
     int idEspacoDaGlobal(const char* nome);
     bool baseGlobalDeEspaco(const char* nome, ArgumentoIR& base, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+
+    // === gerador_final.h ===
+    bool tentarAvaliarFinal(const char* nome, const Vetor<ArgumentoIR>& argumentos, ArgumentoIR* resultado);
+    ArgumentoIR resolverConstante(const Expressao& expressao, ContextoFuncao& ctx);
+    ArgumentoIR converterConstante(ArgumentoIR valor, bool flutuante, int largura, ContextoFuncao& ctx);
+    bool avaliarCondicaoFinal(const Condicao& cond, ContextoFuncao& ctx);
+    FluxoFinal executarBlocoFinal(const Vetor<Comando>& corpo, ContextoFuncao& ctx, ArgumentoIR& retorno);
+    FluxoFinal executarComandoFinal(const Comando& comando, ContextoFuncao& ctx, ArgumentoIR& retorno);
+    void vincularFinaisGlobais(ContextoFuncao& ctx);
+    void contarPassoFinal();
+    void conferirFuncaoFinal(const DeclaracaoFuncao& funcao);
+    void conferirBlocoFinal(const Vetor<Comando>& corpo, const DeclaracaoFuncao& funcao);
+    const char* motivoExpressaoFinal(const Expressao& e);
+    const char* motivoCondicaoFinal(const Condicao& cond);
 };
 
 // definições dos métodos(cada arquivo inclui este de volta; #pragma once evita ciclo)
@@ -272,3 +292,4 @@ public:
 #include "gerador_estaticos.h"
 #include "gerador_vida.h"
 #include "gerador_globais.h"
+#include "gerador_final.h"

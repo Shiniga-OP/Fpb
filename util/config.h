@@ -37,7 +37,7 @@ enum class TipoToken {
     ENQUANTO, POR, APAGAR, PARE,
     // definição:
     RETORNE, SEM_SINAL, HERDA, ESTATICO, FINAL,
-    NOVO, RESOLVEC, REPRESENTANTE,
+    NOVO, REPRESENTANTE,
     // assembly:
     LER_REG, ESCREVER_REG, INSTRUCAO,
     // fim:

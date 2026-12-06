@@ -569,6 +569,7 @@ struct DeclaracaoFuncao {
     bool ehExportada = false;
     bool ehNua = false; // "@nua": sem prólogo, epílogo nem ret. Só registradores(sem slot na pilha), sem parâmetros nem retorno
     bool ehExcecao = false; // "@excecao": salva x0..x30/ELR/SPSR na entrada e restaura com eret na saída. Sem parâmetros nem retorno
+    bool ehFinal = false; // "final": se todos os argumentos da chamada são constantes, o corpo roda na compilação e a chamada vira constante
     // posição do nome da função no fonte, pros erros da função inteira(ex: faltou "retorne"). arquivo -1 = sem posição
     int arquivo = -1;
     int linha = 0;
@@ -584,6 +585,7 @@ struct DeclaracaoFuncao {
         ehExterna = false;
         ehNua = false;
         ehExcecao = false;
+        ehFinal = false;
         arquivo = -1;
         linha = 0;
         coluna = 0;

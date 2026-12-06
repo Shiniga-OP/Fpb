@@ -4,7 +4,7 @@ Uma função é um bloco de comandos com nome, parâmetros e um tipo de retorno.
 
 ## Declaração
 
-Sintaxe: `tipoRetorno nome(parametros) { corpo }`
+Sintaxe: `[final] tipoRetorno nome(parametros) { corpo }`
 
 ```
 int somar(int a, int b) {
@@ -102,6 +102,61 @@ Chamadas de método (`obj.metodo()`) estão em `classes.md`.
 
 Os 8 primeiros argumentos inteiros e os 8 primeiros flutuantes vão em registradores. Os que passam disso vão pela pilha, sem limite fixo.
 
+## Funções `final`
+
+`final` antes do tipo de retorno marca uma função que o compilador pode executar na compilação.
+
+```
+final int quadrado(int x) {
+    retorne x * x;
+}
+
+final int T = quadrado(8);
+estatico final int TAM = quadrado(8);
+int v = quadrado(3) + 1;
+```
+
+- Se **todos** os argumentos da chamada são constantes, o corpo roda na compilação e a chamada vira um número, como um literal. Vale em `final int x = ...;`, em `estatico final` e em qualquer expressão.
+- Se algum argumento não é constante, é uma chamada normal, e a função é gerada como qualquer outra. Então a mesma função serve para os dois usos.
+- Uma função `final` só usada em constantes não entra no assembly.
+- Vale depois de anotações: `@exportar final int f(int x) { ... }`.
+- O resultado é truncado pela largura e pelo sinal do tipo (um `car` que daria 300 vale 44).
+- Recursão e laços funcionam:
+
+```
+final int fat(int n) {
+    se(n <= 1) retorne 1;
+    retorne n * fat(n - 1);
+}
+
+final int soma(int n) {
+    int total = 0;
+    por(int i = 1; i <= n; i++) {
+        total += i;
+    }
+    retorne total;
+}
+
+estatico final int F = fat(5);
+estatico final int S = soma(100);
+```
+
+Aqui `F` vale 120 e `S` vale 5050.
+
+### O que uma função `final` aceita
+
+Os erros abaixo são de compilação, e apontam o comando da declaração.
+
+- **Parâmetros e retorno:** só escalares (`int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro`). Não vale ponteiro, espaço, variádica, `nulo`, `@nua`, `@excecao` nem função sem corpo.
+- **Comandos do corpo:** declaração de variável escalar, atribuição (inclusive `+=` e `++` como comando), `se`, `enquanto`, `por`, `pare` e `retorne`.
+- **Expressões:** literais, identificadores, aritmética e bits, conversão, `bytes()`, ternário, chamada a outra função `final` e globais `estatico final`.
+- **Proibido:** texto, ponteiro, indexação, campo (inclusive campo estático de classe), `#chamada_sistema`, `#ler_reg`, `novo`, atribuição como valor e chamada de método.
+- **Métodos:** métodos de `#classe` não podem ser `final`.
+
+### Limites
+
+A execução na compilação para em **1.000.000 de passos** ou em **profundidade de recursão 200**. Estourar um dos dois é erro de compilação, por exemplo em um laço infinito.
+
 ## Funções por endereço
 
 `@nome` dá o endereço de uma função. Uma variável que guarda esse endereço pode ser chamada como se fosse a função:
@@ -188,6 +243,8 @@ nulo tratar() {
 
 O compilador gera código apenas para as funções alcançáveis a partir de `inicio`, das funções `@exportar` e das funções `@excecao`. Uma função do arquivo principal que ninguém chama não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
 
+Uma função `final` que só aparece em chamadas dobradas na compilação também não vai para o assembly.
+
 ## Variáveis globais
 
 `estatico tipo nome [= valor];` fora de qualquer função declara uma variável global.
@@ -204,7 +261,7 @@ nulo contar() {
 
 - Globais escalares (`int`, `car*`...) aceitam um número ou um texto constante como valor inicial. Texto só vale em ponteiro. Sem valor (`estatico int x;`), a global começa em zero.
 - A variável é lida e gravada direto na memória a cada uso.
-- `estatico final` é uma constante: vira um número em cada uso.
+- `estatico final` é uma constante: vira um número em cada uso. O valor pode ser uma chamada de função `final` com argumentos constantes: `estatico final int TAM = quadrado(8);`.
 - `estatico Nome x = expressao;` declara um objeto global (veja `espacos.md`).
 - `estatico Nome* x;` e `estatico Nome* x = nulo;` declaram um ponteiro global que começa nulo, e que recebe o objeto depois com `=` (veja `espacos.md`).
 - `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global. A lista só aceita números constantes e, em array de `longo`, `@funcao` (veja `tipos.md`). `@alinhado(n)` controla o alinhamento do array.
@@ -222,3 +279,6 @@ nulo contar() {
 - Nomes que começam com `.` são internos e não podem ser escritos no código fonte.
 - Em `@nua`, o compilador não devolve o controle: se o corpo acabar sem um laço, uma saída ou um desvio, a execução segue para o que estiver depois da função na memória.
 - Em `@nua` e `@excecao`, não há `retorne` com valor: ambas são `nulo`.
+- Uma função `final` com laço sem fim, ou com recursão profunda demais, só dá erro quando é chamada com argumentos constantes. A declaração em si só confere as restrições de sintaxe.
+- Uma chamada `final` com argumento constante é dobrada na compilação e não passa por `bl`: não há como colocar um ponto de parada nela.
+- `final` em função não vale para tamanho de array (`int[quadrado(4)] v;` ainda é erro: o tamanho precisa ser um número) nem para métodos de classe.

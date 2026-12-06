@@ -94,6 +94,15 @@ private:
         alterou = true;
     }
 
+    // o lado esquerdo de um SE só vira imediato quando o direito já é: assim o DobraSe resolve o desvio inteiro e nunca sobra um SE com o esquerdo imediato
+    void substituirEsquerdaDoSe(InstrucaoSe& se, const Estado& estado) {
+        const ArgumentoIR& d = se.direita;
+        if(d.tipo != ArgumentoIR::Tipo::IMEDIATO) return;
+        if(d.ehFlutuante || d.ehPonteiro || d.ehTemporario) return;
+        if(se.esquerda.larguraBytes != d.larguraBytes) return;
+        substituir(se.esquerda, estado);
+    }
+
     void substituirOperandos(ComandoIR& c, const Estado& estado) {
         if(c.tipo == ComandoIR::Tipo::REATRIBUICAO) {
             substituir(c.instrucaoReatribuicao.valor, estado);
@@ -143,6 +152,7 @@ private:
             } else if(c.tipo == ComandoIR::Tipo::SE) {
                 InstrucaoSe& se = c.instrucaoSe;
                 substituir(se.direita, estado);
+                substituirEsquerdaDoSe(se, estado);
                 Estado ramoEntao = estado;
                 processarBloco(*se.entao, ramoEntao);
                 if(se.temSenao) {

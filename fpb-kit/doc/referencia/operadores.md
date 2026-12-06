@@ -98,6 +98,19 @@ Atribuição de espaço por valor só vale como comando (veja `espacos.md`).
 
 Dentro de uma comparação, o ternário precisa de parênteses: `(a ? b : c) == 1`.
 
+### Ternário constante
+
+Se a condição é uma comparação simples e os dois valores são constantes, o compilador já escolhe o lado na compilação: o ternário vira o próprio valor escolhido, sem desvio nem variável temporária. O tipo é unificado como em um ternário comum.
+
+```
+int a = 3 > 2 ? 10 : 20;
+int b = !0;
+```
+
+Aqui `a` vale 10 e `b` vale 1: `!x` é lido como ternário (`x ? 0 : 1`), então `!0` também é calculado na compilação. Isso permite ternários dentro de `final` e de funções `final` (veja `funcoes.md`).
+
+Se a condição usa `&&` ou `||`, o ternário continua sendo resolvido na execução.
+
 ## Endereço
 
 | Forma | Vale |
@@ -130,6 +143,10 @@ Dentro de uma comparação, o ternário precisa de parênteses: `(a ? b : c) == 
 ## `bytes`
 
 `bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, já na compilação, como um literal.
+
+## Chamada de função `final`
+
+Uma chamada a uma função `final` com todos os argumentos constantes é calculada na compilação e vale como um literal, em qualquer expressão: `int v = quadrado(8) + 1;`. Veja `funcoes.md`.
 
 ## Operadores de classe
 

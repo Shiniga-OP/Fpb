@@ -103,7 +103,6 @@ static const PalavraReservada PALAVRAS_CHAVE[] = {
     {"novo", TipoToken::NOVO},
     {"estatico", TipoToken::ESTATICO},
     {"final", TipoToken::FINAL},
-    {"resolvec", TipoToken::RESOLVEC},
     {"representante", TipoToken::REPRESENTANTE},
 };
 

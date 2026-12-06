@@ -77,6 +77,10 @@ inline void GeradorIR::resolverChamada(const char* nome, const Vetor<Expressao>&
     if(comoValor && tipoRetorno.ehNulo) falhar("Função '", nome, "' é 'nulo' e não pode ser usada como valor de expressão");
     ComandoIR comandoIR = montarChamada(nome, {});
     resolverArgumentosChamada(nome, argumentos, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    if(comoValor && tentarAvaliarFinal(nome, comandoIR.chamadaFuncaoUsuario.argumentos, resultado)) {
+        comandoIR.liberar();
+        return;
+    }
     if(comoValor) *resultado = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx); // relevante se o retorno for usado como ponteiro indexado(ex: "malocar(10)[0]")
     else saida.empurrar(comandoIR);
 }

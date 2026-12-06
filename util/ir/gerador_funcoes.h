@@ -213,6 +213,7 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     size_t errosAntes = diagnosticos().size();
     if(funcao.ehNua && funcao.ehExcecao) falhar("Função '", funcao.nome, "' não pode ser '@nua' e '@excecao' ao mesmo tempo");
     if((funcao.ehNua || funcao.ehExcecao) && (funcao.parametros.tam > 0 || !funcao.tipoRetorno.ehNulo)) falhar("Função '", funcao.nome, "' com '@nua' ou '@excecao' não pode ter parâmetros nem retorno");
+    if(funcao.ehFinal) conferirFuncaoFinal(funcao);
     FuncaoIR funcaoIR;
     funcaoIR.iniciar();
     bytesArraysAtual = 0;

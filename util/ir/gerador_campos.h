@@ -98,21 +98,57 @@ inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, const Argume
     return lerCampoDeBase(valor, representante->nome, saida, ctx);
 }
 
+// bytes que o campo ocupa no objeto: a largura do tipo, ou o tamanho do espaço inteiro se o campo é um espaço por valor("Nome campo;").
+inline int GeradorIR::tamDoCampo(const CampoEspaco& campo) {
+    if(campo.tipo != TipoVariavel::ESPACO) return larguraDoTipo(campo.tipo);
+    if(++profundidadeLayout > 32) {
+        profundidadeLayout = 0;
+        falhar("O espaço '", campo.nomeEspaco, "' contém a si mesmo por valor: use 'Nome*'");
+    }
+    int tam = tamDoEspaco(obterIdEspaco(campo.nomeEspaco));
+    profundidadeLayout--;
+    return tam;
+}
+
+// alinhamento do campo: a própria largura, ou o maior alinhamento do espaço interno se o campo é um espaço por valor.
+inline int GeradorIR::alinhamentoDoCampo(const CampoEspaco& campo) {
+    if(campo.tipo != TipoVariavel::ESPACO) return larguraDoTipo(campo.tipo);
+    if(++profundidadeLayout > 32) {
+        profundidadeLayout = 0;
+        falhar("O espaço '", campo.nomeEspaco, "' contém a si mesmo por valor: use 'Nome*'");
+    }
+    int alinhamento = alinhamentoDoEspaco(obterIdEspaco(campo.nomeEspaco));
+    profundidadeLayout--;
+    return alinhamento;
+}
+
+// maior alinhamento entre os campos(8 se o objeto tem o ponteiro da tabela). O tamanho do espaço é arredondado pra ele.
+inline int GeradorIR::alinhamentoDoEspaco(int idEspaco) {
+    int maior = tamCabecalho(idEspaco) > 0 ? 8 : 1;
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
+        int alinhamento = alinhamentoDoCampo(campoDoIndice(idEspaco, i));
+        if(alinhamento > maior) maior = alinhamento;
+    }
+    return maior;
+}
+
 // posição(em bytes, a partir do endereço base) e tipo do campo "campo" do espaço "idEspaco". Os campos da base vêm primeiro(mesmas posições na derivada)
-// e cada campo é alinhado à própria largura, então a posição é múltipla da largura: dá pra reusar LEITURA_INDEXADA/ESCRITA_INDEXADA com índice = pos / largura.
+// e cada campo é alinhado ao próprio alinhamento, então a posição é múltipla da largura: dá pra reusar LEITURA_INDEXADA/ESCRITA_INDEXADA com índice = pos / largura.
+// Espaço por valor(tipo ESPACO) ocupa o tamanho inteiro do espaço interno, dentro do objeto.
 inline void GeradorIR::posicaoDoCampo(int idEspaco, const char* campo, int* posSaida, TipoVariavel* tipoSaida) {
     int total = totalCampos(idEspaco);
     int pos = tamCabecalho(idEspaco); // com tabela, os campos começam depois do ponteiro(posição 0)
     for(int i = 0; i < total; i++) {
         const CampoEspaco& atual = campoDoIndice(idEspaco, i);
-        int largura = larguraDoTipo(atual.tipo);
-        pos = ((pos + largura - 1) / largura) * largura;
+        int alinhamento = alinhamentoDoCampo(atual);
+        pos = ((pos + alinhamento - 1) / alinhamento) * alinhamento;
         if(strcmp(atual.nome, campo) == 0) {
             *posSaida = pos;
             *tipoSaida = atual.tipo;
             return;
         }
-        pos += largura;
+        pos += tamDoCampo(atual);
     }
     falhar("Espaço '", espacos.declaracoes[idEspaco]->nome, "' não tem o campo '", campo, "'");
 }
@@ -121,13 +157,31 @@ inline void GeradorIR::posicaoDoCampo(int idEspaco, const char* campo, int* posS
 inline int GeradorIR::tamDoEspaco(int idEspaco) {
     int total = totalCampos(idEspaco);
     int pos = tamCabecalho(idEspaco);
-    int maiorLargura = pos > 0 ? 8 : 1;
     for(int i = 0; i < total; i++) {
-        int largura = larguraDoTipo(campoDoIndice(idEspaco, i).tipo);
-        pos = ((pos + largura - 1) / largura) * largura + largura;
-        if(largura > maiorLargura) maiorLargura = largura;
+        const CampoEspaco& atual = campoDoIndice(idEspaco, i);
+        int alinhamento = alinhamentoDoCampo(atual);
+        pos = ((pos + alinhamento - 1) / alinhamento) * alinhamento + tamDoCampo(atual);
     }
-    return ((pos + maiorLargura - 1) / maiorLargura) * maiorLargura;
+    int maior = alinhamentoDoEspaco(idEspaco);
+    return ((pos + maior - 1) / maior) * maior;
+}
+
+// endereço do espaço interno(campo por valor) que começa em "base + posCampo": SOMA num slot novo, devolvido já como espaço "idInterno" por valor,
+// pronto pra ser base de "a.b.x", receber "este" numa chamada ou ser origem/destino de cópia.
+inline ArgumentoIR GeradorIR::enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ComandoIR comando;
+    comando.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
+    comando.instrucaoOperacaoAritmetica.slotDestino = slot;
+    comando.instrucaoOperacaoAritmetica.esquerda = copiarArgumento(base);
+    comando.instrucaoOperacaoAritmetica.esquerda.larguraBytes = 8;
+    comando.instrucaoOperacaoAritmetica.operador = OperadorAritmeticoIR::SOMA;
+    comando.instrucaoOperacaoAritmetica.direita = imediatoInt(posCampo);
+    comando.instrucaoOperacaoAritmetica.direita.larguraBytes = 8;
+    saida.empurrar(comando);
+    ArgumentoIR interno = argumentoEspaco(slot, idInterno);
+    interno.espacoPorValor = true;
+    return interno;
 }
 
 // id do espaço apontado pelo campo "Nome* campo" (ou -1 se o campo não aponta pra espaço).
@@ -149,6 +203,8 @@ inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
+    // espaço por valor: o "valor" do campo é o endereço dele dentro do objeto
+    if(tipoCampo == TipoVariavel::ESPACO) return enderecoDoCampoEspaco(base, posCampo, idEspacoDoCampo(base.idEspaco, campo), saida, ctx);
     int largura = larguraDoTipo(tipoCampo);
 
     int slot = ctx.variaveisLocais.proximoSlot++;
@@ -259,6 +315,22 @@ inline ArgumentoIR GeradorIR::gravarEmCampoBase(const ArgumentoIR& base, const c
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
+    if(tipoCampo == TipoVariavel::ESPACO) {
+        // "a.b = valor" com "b" espaço por valor: mesma regra de "x = valor" numa variável por valor
+        int idDestino = idEspacoDoCampo(base.idEspaco, campo);
+        ArgumentoIR destino = enderecoDoCampoEspaco(base, posCampo, idDestino, saida, ctx);
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != idDestino) {
+            falhar("O campo '", campo, "' só pode receber um espaço do mesmo tipo");
+        }
+        emitirLiberar(destino, idDestino, saida);
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == idDestino) {
+            if(valor.ehTemporario) moverEspaco(valor, destino, idDestino, saida, ctx);
+            else copiarObjeto(valor, destino, idDestino, saida, ctx);
+            return valor;
+        }
+        emitirCriar(destino, valor, idDestino, saida);
+        return valor;
+    }
     valor = valorRepresentante(valor, tipoCampo, saida, ctx);
     valor = converterParaTipo(valor, tipoEhFlutuante(tipoCampo), larguraDoTipo(tipoCampo), saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = larguraDoTipo(tipoCampo);

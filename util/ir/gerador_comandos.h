@@ -4,6 +4,15 @@
 
 inline void coletarChamadasUsuario(const Vetor<ComandoIR>& bloco, VetorStr& saida); // definida em gerador_funcoes.h
 
+inline ComandoIR montarTentar(ComandoIR::Tipo tipo, int id, int posContexto, int slotDestino) {
+    ComandoIR c;
+    c.tipo = tipo;
+    c.instrucaoTentar.id = id;
+    c.instrucaoTentar.posContexto = posContexto;
+    c.instrucaoTentar.slotDestino = slotDestino;
+    return c;
+}
+
 // gera IR pra "retorne;" ou "retorne expr;", validando que a presença(ou
 // ausência) de valor bate com o tipo de retorno declarado da função.
 // "saida" e a lista de instruções da funcao(ou do bloco atual): recebe
@@ -31,6 +40,7 @@ inline void GeradorIR::gerarRetorne(const ComandoRetorne& comandoRetorne, Vetor<
     }
     emitirLiberacaoTemporarios(0, false, saida, ctx);
     emitirLiberacoesDeEscopo(0, false, saida, ctx);
+    if(ctx.posTentar.tam > 0) emitirDesempilharTentar(0, saida, ctx);
     saida.empurrar(comandoIR);
 }
 
@@ -403,7 +413,7 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
     int marcaLib = ctx.liberarSlot.tam;
     int tamLacos = ctx.marcasLaco.tam;
     try {
-        ctx.marcasLaco.empurrar(marcaLib);
+        ctx.marcarLaco(marcaLib);
         gerarBlocoComandos(*comandoEnquanto.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
         ctx.marcasLaco.tam = tamLacos;
         emitirLiberacoesDeEscopo(marcaLib, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
@@ -504,8 +514,14 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
                 gerarAtribuicaoCampo(comando.atribuicaoCampo, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::APAGAR) {
                 gerarApagar(comando.comandoApagar, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::TENTAR) {
+                gerarTentar(comando.comandoTentar, saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::LANCAR) {
+                gerarLancar(comando.comandoLancar, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::PARE) {
                 gerarPare(saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::CONTINUE) {
+                gerarContinue(saida, ctx);
             } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
                 resolverExpressao(comando.expressao, saida, ctx);
             } else {
@@ -526,8 +542,7 @@ inline void GeradorIR::gerarBlocoComandos(const Vetor<Comando>& corpo, Vetor<Com
 // gera IR pra "por(inicio; condicao; passo) { corpo }" desdobrando em
 // "inicio; enquanto(condicao) { corpo; passo; }": reaproveita o ENQUANTO do IR, então
 // alocador de registradores e arquitetura não precisam saber que o "por" existe.
-// Sem "continue" na linguagem, colocar o passo no fim do corpo é equivalente.
-// "pare" salta pro fim do laço, então pula o passo(é o certo).
+// O passo fica num bloco à parte(InstrucaoEnquanto::passo): "continue" salta pra antes dele, "pare" salta pro fim e o pula.
 // A variável declarada no inicio só existe dentro do "por"(escopo de bloco).
 inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     int marca = ctx.variaveisLocais.abrirEscopo(); // a variável do inicio só existe dentro do "por"
@@ -542,11 +557,11 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<Coman
         comandoIR.instrucaoEnquanto.iniciar();
         resolverCondicao(comandoPor.condicao, *comandoIR.instrucaoEnquanto.comandosCondicao, ctx, comandoIR.instrucaoEnquanto.esquerda, comandoIR.instrucaoEnquanto.operador, comandoIR.instrucaoEnquanto.direita);
 
-        ctx.marcasLaco.empurrar(marcaCorpo); // a variável do inicio sobrevive ao "pare": quem libera é o fim do "por"
+        ctx.marcarLaco(marcaCorpo); // a variável do inicio sobrevive ao "pare": quem libera é o fim do "por"
         gerarBlocoComandos(*comandoPor.corpo, *comandoIR.instrucaoEnquanto.corpo, ctx);
         ctx.marcasLaco.tam = tamLacos;
         emitirLiberacoesDeEscopo(marcaCorpo, true, *comandoIR.instrucaoEnquanto.corpo, ctx);
-        gerarBlocoComandos(*comandoPor.passo, *comandoIR.instrucaoEnquanto.corpo, ctx);
+        gerarBlocoComandos(*comandoPor.passo, *comandoIR.instrucaoEnquanto.passo, ctx);
     } catch(...) {
         ctx.marcasLaco.tam = tamLacos;
         // erro na condição(o resto já se recupera por comando): fecha o escopo do "por" antes de repassar, senão a variável do inicio vazaria pro bloco de fora
@@ -563,8 +578,21 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, Vetor<Coman
 inline void GeradorIR::gerarPare(Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(ctx.marcasLaco.tam == 0) falhar("'pare' só vale dentro de um laço");
     emitirLiberacoesDeEscopo(ctx.marcasLaco[ctx.marcasLaco.tam - 1], false, saida, ctx);
+    int marcaTentar = ctx.marcasLacoTentar[ctx.marcasLaco.tam - 1];
+    if(ctx.posTentar.tam > marcaTentar) emitirDesempilharTentar(marcaTentar, saida, ctx);
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::PARE;
+    saida.empurrar(comandoIR);
+}
+
+// "continue;": volta pro teste do laço mais interno(no "por", passando pelo passo). Libera e desempilha os "tentar" igual ao "pare".
+inline void GeradorIR::gerarContinue(Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(ctx.marcasLaco.tam == 0) falhar("'continue' só vale dentro de um laço");
+    emitirLiberacoesDeEscopo(ctx.marcasLaco[ctx.marcasLaco.tam - 1], false, saida, ctx);
+    int marcaTentar = ctx.marcasLacoTentar[ctx.marcasLaco.tam - 1];
+    if(ctx.posTentar.tam > marcaTentar) emitirDesempilharTentar(marcaTentar, saida, ctx);
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::CONTINUE;
     saida.empurrar(comandoIR);
 }
 
@@ -581,4 +609,68 @@ inline void GeradorIR::gerarApagar(const ComandoApagar& comando, Vetor<ComandoIR
     if(alvo.ehTemporario) removerTemporario(alvo.registrador, ctx);
     emitirLiberar(alvo, alvo.idEspaco, saida);
     emitirMliberar(alvo, saida);
+}
+
+// tira o contexto de posTentar[indice] da pilha de exceções, sem saltar
+inline void GeradorIR::emitirDesempilharTentar(int indice, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    saida.empurrar(montarTentar(ComandoIR::Tipo::TENTAR_DESEMPILHAR, 0, ctx.posTentar[indice], -1));
+}
+
+// "tentar { corpo } pegar(Nome* e) { ... }": marcadores planos no mesmo bloco(ver InstrucaoTentar).
+// O corpo roda com o contexto empilhado; dentro do "pegar" ele já saiu da pilha, então um "lancar" ali vai pro "tentar" de fora.
+inline void GeradorIR::gerarTentar(const ComandoTentar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int idEspaco = obterIdEspaco(comando.nomeEspaco);
+    int id = contadorSimbolos++;
+    int pos = bytesArraysAtual;
+    bytesArraysAtual += TAM_CONTEXTO_TENTAR;
+    usaTentarAtual = true;
+    usaExcecaoAtual = true;
+    int marcaTentar = ctx.posTentar.tam;
+    saida.empurrar(montarTentar(ComandoIR::Tipo::TENTAR_ENTRAR, id, pos, -1));
+    ctx.posTentar.empurrar(pos);
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    int marcaLib = ctx.liberarSlot.tam;
+    try {
+        gerarBlocoComandos(*comando.corpo, saida, ctx);
+        emitirLiberacoesDeEscopo(marcaLib, true, saida, ctx);
+    } catch(...) {
+        ctx.variaveisLocais.fecharEscopo(marca);
+        ctx.liberarSlot.tam = marcaLib;
+        ctx.posTentar.tam = marcaTentar;
+        throw;
+    }
+    ctx.variaveisLocais.fecharEscopo(marca);
+    ctx.posTentar.tam = marcaTentar;
+    saida.empurrar(montarTentar(ComandoIR::Tipo::TENTAR_SAIR, id, pos, -1));
+
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    saida.empurrar(montarTentar(ComandoIR::Tipo::TENTAR_PEGAR, id, pos, slot));
+    ArgumentoIR variavel = argumentoSlot(slot, TipoVariavel::ESPACO_PONTEIRO);
+    variavel.idEspaco = idEspaco;
+    int marcaPegar = ctx.variaveisLocais.abrirEscopo();
+    ctx.variaveisLocais.definirComSlot(comando.nomeVar, variavel, slot);
+    int marcaLibPegar = ctx.liberarSlot.tam;
+    try {
+        gerarBlocoComandos(*comando.pegar, saida, ctx);
+        emitirLiberacoesDeEscopo(marcaLibPegar, true, saida, ctx);
+    } catch(...) {
+        ctx.variaveisLocais.fecharEscopo(marcaPegar);
+        ctx.liberarSlot.tam = marcaLibPegar;
+        throw;
+    }
+    ctx.variaveisLocais.fecharEscopo(marcaPegar);
+    saida.empurrar(montarTentar(ComandoIR::Tipo::TENTAR_FIM, id, pos, -1));
+}
+
+// "lancar expr;": expr é um objeto(Nome*). Quem captura é o dono e libera com "apagar".
+inline void GeradorIR::gerarLancar(const ComandoLancar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    ArgumentoIR valor = resolverExpressao(comando.valor, saida, ctx);
+    if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) falhar("'lancar' só vale para um objeto (Nome*)");
+    if(valor.espacoPorValor) falhar("'lancar' em variável por valor: use 'novo' ou um ponteiro");
+    if(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+    usaExcecaoAtual = true;
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR::Tipo::LANCAR;
+    comandoIR.instrucaoLancar.valor = valor;
+    saida.empurrar(comandoIR);
 }

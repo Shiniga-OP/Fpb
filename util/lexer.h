@@ -103,7 +103,12 @@ static const PalavraReservada PALAVRAS_CHAVE[] = {
     {"novo", TipoToken::NOVO},
     {"estatico", TipoToken::ESTATICO},
     {"final", TipoToken::FINAL},
+    {"enum", TipoToken::ENUM},
     {"representante", TipoToken::REPRESENTANTE},
+    {"tentar", TipoToken::TENTAR},
+    {"pegar", TipoToken::PEGAR},
+    {"lancar", TipoToken::LANCAR},
+    {"continue", TipoToken::CONTINUE},
 };
 
 // procura "buf" em "tabela"(de "tam" entradas). Devolve true e preenche *saida se achar.

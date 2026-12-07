@@ -68,9 +68,13 @@ int compilar(int tipo, car* fonte) {
 |---|---|
 | `visualizacao(x, y, largura, altura)` | `glViewport` |
 | `habilitar(capacidade)` | `glEnable` |
+| `desabilitar(capacidade)` | `glDisable` |
 | `localAtributo(programa, nome)` | `glGetAttribLocation` |
 | `localUniforme(programa, nome)` | `glGetUniformLocation` |
 | `uniforme1f(local, valor)` | `glUniform1f` |
+| `uniforme2f(local, x, y)` | `glUniform2f` |
+| `uniforme4f(local, x, y, z, w)` | `glUniform4f` |
+| `uniforme1i(local, valor)` | `glUniform1i` |
 | `habilitarAtributo(indice)` | `glEnableVertexAttribArray` |
 | `ponteiroAtributo(indice, tam, tipo, normalizar, passo, dados)` | `glVertexAttribPointer` |
 | `desenharVetores(modo, inicio, qtd)` | `glDrawArrays` |
@@ -96,10 +100,55 @@ GL20.desenharVetores(GL20.TRIANGULOS, 0, 3);
 ctx.trocarBuffers();
 ```
 
+## 2D e transparência
+
+| Método | Função |
+|---|---|
+| `funcaoMistura(origem, destino)` | `glBlendFunc` |
+
+Constantes: `MISTURA` (a capacidade a ligar com `habilitar`), `SRC_ALFA` e `UM_MENOS_SRC_ALFA` (os fatores).
+
+```
+GL20.habilitar(GL20.MISTURA);
+GL20.funcaoMistura(GL20.SRC_ALFA, GL20.UM_MENOS_SRC_ALFA);
+```
+
+Com isso, a cor desenhada se mistura com o que já está na tela pelo valor alfa (a quarta componente da cor).
+
+## Texturas
+
+| Método | Função |
+|---|---|
+| `gerarTextura(qtd, ids)` | `glGenTextures` |
+| `apagarTextura(qtd, ids)` | `glDeleteTextures` |
+| `ligarTextura(alvo, id)` | `glBindTexture` |
+| `unidadeTextura(unidade)` | `glActiveTexture` |
+| `paramTextura(alvo, nome, valor)` | `glTexParameteri` |
+| `imagem2D(alvo, nivel, formatoInterno, largura, altura, borda, formato, tipo, dados)` | `glTexImage2D` |
+
+Constantes: `TEXTURA_2D`, `TEXTURA0`, `FILTRO_MAG`, `FILTRO_MIN`, `ENVOLTORIO_S`, `ENVOLTORIO_T`, `MAIS_PROXIMO`, `LINEAR`, `BORDA_FIXA`.
+
+```
+int[1] ids;
+GL20.gerarTextura(1, ids);
+GL20.unidadeTextura(GL20.TEXTURA0);
+GL20.ligarTextura(GL20.TEXTURA_2D, ids[0]);
+GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MAG, GL20.LINEAR);
+GL20.paramTextura(GL20.TEXTURA_2D, GL20.FILTRO_MIN, GL20.LINEAR);
+GL20.paramTextura(GL20.TEXTURA_2D, GL20.ENVOLTORIO_S, GL20.BORDA_FIXA);
+GL20.paramTextura(GL20.TEXTURA_2D, GL20.ENVOLTORIO_T, GL20.BORDA_FIXA);
+GL20.imagem2D(GL20.TEXTURA_2D, 0, GL20.RGBA, 64, 64, 0, GL20.RGBA, GL20.BYTE_SEM_SINAL, pixels);
+
+// no desenho: o shader lê a unidade 0
+GL20.uniforme1i(GL20.localUniforme(programa, "tex"), 0);
+```
+
 ## Armadilhas
 
-- Só as funções listadas existem. Não há objetos de buffer, texturas, matrizes nem outros tipos de uniforme além de `flu`: os dados dos vértices vêm direto da memória, por `ponteiroAtributo`.
+- Só as funções listadas existem. Não há objetos de buffer, matrizes nem uniformes além de `1f`, `2f`, `4f` e `1i`: os dados dos vértices vêm direto da memória, por `ponteiroAtributo`.
 - `normalizar` é um `int` (`0` ou `1`), não `bool`.
 - Funções de OpenGL não funcionam sem contexto ativo: chame `ContextoEGL.iniciar` antes.
 - `lerPixels` com `RGBA` e `BYTE_SEM_SINAL` precisa de `largura * altura * 4` bytes em `dados`.
+- Uma textura só fica completa com os filtros definidos: sem `FILTRO_MIN` e `FILTRO_MAG` (e com tamanho que não é potência de 2), o desenho sai preto.
+- `uniforme1i` do sampler recebe o número da unidade (`0` para `TEXTURA0`), não o id da textura.
 - Nada confere erros: `glGetError` não está declarada aqui.

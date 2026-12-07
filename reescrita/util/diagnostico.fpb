@@ -1,0 +1,383 @@
+// util/diagnostico.fpb
+#incluir "config.fpb"
+#incluir "~sischamada.fpb"
+
+// os tipos de erro são literais: guardados por ponteiro, sem cópia
+estatico car* ERRO_LEXICO = "erro léxico";
+estatico car* ERRO_SINTAXE = "erro de sintaxe";
+estatico car* ERRO_PRE = "erro de pré-processamento";
+estatico car* ERRO_INCLUSAO = "erro de inclusão";
+estatico car* ERRO_SEMANTICO = "erro semântico";
+
+// códigos de cor sem o ESC inicial(o byte 27 é posto em add_cor)
+estatico car* COR_RESET = "[0m";
+estatico car* COR_NEGRITO = "[1m";
+estatico car* COR_VERMELHO = "[1;31m";
+estatico car* COR_AZUL = "[1;34m";
+estatico car* COR_CIANO = "[1;36m";
+estatico car* COR_MAGENTA = "[1;35m";
+
+#espaco ArquivoFonte {
+    car* caminho;
+    car* conteudo;
+    bool ehBiblioteca;
+}
+
+// "tipo" é literal(sem dono); "mensagem" e "nota" são cópias(donas de si)
+#espaco Diagnostico {
+    car* tipo;
+    int arquivo;
+    int linha;
+    int coluna;
+    int tam;
+    int severidade;
+    car* mensagem;
+    car* nota;
+}
+
+estatico Vetor<ArquivoFonte>* g_fontes = nulo;
+estatico Vetor<Diagnostico>* g_diags = nulo;
+estatico bool g_colorido = falso;
+
+// liga a cor se o stderr for um terminal e NO_COLOR não existir. "amb" é o ambiente do processo.
+nulo diag_detectar_cor(car** amb) {
+    longo[8] termios;
+    longo r = #chamada_sistema CONTROLAR, 2, 21505, termios;
+    g_colorido = r == 0 && ambobter(amb, "NO_COLOR") == 0;
+}
+
+nulo add_cor(Acumulador* a, car* codigo) {
+    se(g_colorido) {
+        a.add_car((car)27);
+        a.add_tex(codigo);
+    }
+}
+
+nulo add_rep(Acumulador* a, car c, int n) {
+    por(int i = 0; i < n; i++) a.add_car(c);
+}
+
+nulo add_int_largura(Acumulador* a, int n, int largura) {
+    car[24] b;
+    inttex(n, b);
+    add_rep(a, ' ', largura - textam(b));
+    a.add_tex(b);
+}
+
+nulo emitir(int fd, Acumulador* a) {
+    #chamada_sistema ESCREVER, fd, a.dados, a.tam;
+    a.liberar();
+    mliberar(a);
+}
+
+Acumulador* novo_acumulador() {
+    Acumulador* a = malocar(bytes(Acumulador));
+    a.iniciar();
+    retorne a;
+}
+
+Vetor<ArquivoFonte>* fontes() {
+    se(g_fontes == (Vetor<ArquivoFonte>*)0) {
+        g_fontes = malocar(bytes(Vetor<ArquivoFonte>));
+        g_fontes.iniciar();
+    }
+    retorne g_fontes;
+}
+
+Vetor<Diagnostico>* diagnosticos() {
+    se(g_diags == (Vetor<Diagnostico>*)0) {
+        g_diags = malocar(bytes(Vetor<Diagnostico>));
+        g_diags.iniciar();
+    }
+    retorne g_diags;
+}
+
+// guarda o texto de cada arquivo lido, pra mostrar o trecho do erro depois.
+// registrar o mesmo caminho duas vezes devolve o mesmo id.
+int registrar_fonte(car* caminho, car* conteudo, bool ehBiblioteca) {
+    Vetor<ArquivoFonte>* v = fontes();
+    por(int i = 0; i < v.tam; i++) {
+        se(texcomp(v.dados[i].caminho, caminho)) retorne i;
+    }
+    ArquivoFonte a;
+    a.caminho = texdup(caminho);
+    a.conteudo = texdup(conteudo);
+    a.ehBiblioteca = ehBiblioteca;
+    v.add(a);
+    retorne v.tam - 1;
+}
+
+ArquivoFonte* fonte_obter(int id) {
+    Vetor<ArquivoFonte>* v = fontes();
+    se(id < 0 || id >= v.tam) retorne (ArquivoFonte*)0;
+    retorne v.dados + id;
+}
+
+// ignora repetido na mesma posição: os níveis de recuperação aninhados podem ver o mesmo erro.
+nulo registrar_diagnostico(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam, car* nota, int severidade) {
+    Vetor<Diagnostico>* v = diagnosticos();
+    por(int i = 0; i < v.tam; i++) {
+        se(v.dados[i].arquivo == arquivo && v.dados[i].linha == linha && v.dados[i].coluna == coluna) retorne;
+    }
+    Diagnostico d;
+    d.tipo = tipo;
+    d.arquivo = arquivo;
+    d.linha = linha;
+    d.coluna = coluna;
+    d.tam = tam;
+    d.severidade = severidade;
+    d.mensagem = texdup(mensagem);
+    d.nota = texdup(nota);
+    v.add(d);
+}
+
+nulo registrar_no_token(car* tipo, car* mensagem, Token* t, car* nota) {
+    registrar_diagnostico(tipo, mensagem, t.arquivo, t.linha, t.coluna, t.tam, nota, 'E');
+}
+
+// erro do gerador sem posição, registrado onde quem o capturou estava: o comando ou a função.
+nulo registrar_erro_semantico(car* mensagem, int arquivo, int linha, int coluna, int tam) {
+    registrar_diagnostico(ERRO_SEMANTICO, mensagem, arquivo, linha, coluna, tam, "", 'E');
+}
+
+// "encontrado 'x'" pro token dado, com texto longo cortado e quebras de linha escapadas.
+// o resultado é dono de quem chamou: mliberar() quando acabar.
+car* nota_encontrado(Token* t) {
+    se(t.tipo == TipoToken.FIM_ARQUIVO) retorne texdup("fim do arquivo");
+    Acumulador* a = novo_acumulador();
+    car* valor = t.valor;
+    se(valor == 0) valor = "";
+    int n = textam(valor);
+    bool cortou = falso;
+    se(n > 24) {
+        n = 24;
+        enq(n > 0 && (((int)valor[n] & 255) & 192) == 128) n--;
+        cortou = verdade;
+    }
+    se(t.tipo == TipoToken.TEXTO) a.add_tex("encontrado \"");
+    senao a.add_tex("encontrado '");
+    por(int i = 0; i < n; i++) {
+        car c = valor[i];
+        se(c == '\n') a.add_tex("\\n");
+        senao se(c == '\t') a.add_tex("\\t");
+        senao a.add_car(c);
+    }
+    se(cortou) a.add_tex("...");
+    se(t.tipo == TipoToken.TEXTO) a.add_car('"');
+    senao a.add_car('\'');
+    car* r = texdup(a.texto());
+    a.liberar();
+    mliberar(a);
+    retorne r;
+}
+
+// começo da linha "numero"(base 1) do fonte; o tamanho vai em saidaTam, sem o '\r'. Não copia nada.
+car* linha_do_fonte(car* fonte, int numero, int* saidaTam) {
+    int inicio = 0;
+    int l = 1;
+    enq(l < numero) {
+        int q = inicio;
+        enq(fonte[q] != 0 && fonte[q] != '\n') q++;
+        se(fonte[q] == 0) {
+            saidaTam[0] = 0;
+            retorne fonte + inicio;
+        }
+        inicio = q + 1;
+        l++;
+    }
+    int fim = inicio;
+    enq(fonte[fim] != 0 && fonte[fim] != '\n') fim++;
+    int n = fim - inicio;
+    se(n > 0 && fonte[inicio + n - 1] == 13) n--;
+    saidaTam[0] = n;
+    retorne fonte + inicio;
+}
+
+nulo add_expandido(Acumulador* a, car* linha, int n) {
+    por(int i = 0; i < n; i++) {
+        se(linha[i] == '\t') a.add_tex("    ");
+        senao a.add_car(linha[i]);
+    }
+}
+
+// largura em colunas do terminal dos bytes [de, ate): tab vale 4 e byte de continuação UTF-8 vale 0.
+int largura_visual(car* linha, int n, int de, int ate) {
+    int largura = 0;
+    por(int i = de; i < ate && i < n; i++) {
+        int u = (int)linha[i] & 255;
+        se(u == 9) largura += 4;
+        senao se((u & 192) != 128) largura++;
+    }
+    retorne largura;
+}
+
+int digitos_de(int n) {
+    int d = 1;
+    enq(n >= 10) {
+        n = n / 10;
+        d++;
+    }
+    retorne d;
+}
+
+nulo imprimir_linha(Acumulador* a, int largura, int numero, car* texto, int n) {
+    add_cor(a, COR_AZUL);
+    add_int_largura(a, numero, largura);
+    a.add_tex(" | ");
+    add_cor(a, COR_RESET);
+    add_expandido(a, texto, n);
+    a.add_car('\n');
+}
+
+nulo imprimir_diagnostico(Diagnostico* d) {
+    Acumulador* a = novo_acumulador();
+    add_cor(a, COR_VERMELHO);
+    a.add_tex(d.tipo);
+    add_cor(a, COR_RESET);
+    add_cor(a, COR_NEGRITO);
+    a.add_tex(": ");
+    a.add_tex(d.mensagem);
+    add_cor(a, COR_RESET);
+    a.add_car('\n');
+    ArquivoFonte* fonte = fonte_obter(d.arquivo);
+    se(fonte == (ArquivoFonte*)0 || d.linha < 1) {
+        se(d.linha > 0) {
+            add_cor(a, COR_AZUL);
+            a.add_tex("--> ");
+            add_cor(a, COR_RESET);
+            a.add_tex("linha ");
+            a.add_int(d.linha);
+            a.add_car('\n');
+        }
+        emitir(2, a);
+        retorne;
+    }
+    int largura = digitos_de(d.linha);
+    add_rep(a, ' ', largura);
+    add_cor(a, COR_AZUL);
+    a.add_tex("--> ");
+    add_cor(a, COR_RESET);
+    se(fonte.ehBiblioteca) {
+        add_cor(a, COR_MAGENTA);
+        a.add_tex("[biblioteca]");
+    } senao {
+        add_cor(a, COR_CIANO);
+        a.add_tex("[arquivo principal]");
+    }
+    add_cor(a, COR_RESET);
+    a.add_car(' ');
+    a.add_tex(fonte.caminho);
+    a.add_car(':');
+    a.add_int(d.linha);
+    a.add_car(':');
+    a.add_int(d.coluna);
+    a.add_car('\n');
+    add_rep(a, ' ', largura);
+    add_cor(a, COR_AZUL);
+    a.add_tex(" |");
+    add_cor(a, COR_RESET);
+    a.add_car('\n');
+
+    int n;
+    int[1] saida;
+    se(d.linha > 1) {
+        car* anterior = linha_do_fonte(fonte.conteudo, d.linha - 1, saida);
+        n = saida[0];
+        bool vazia = verdade;
+        por(int i = 0; i < n; i++) {
+            se(anterior[i] != ' ' && anterior[i] != '\t') vazia = falso;
+        }
+        se(!vazia) imprimir_linha(a, largura, d.linha - 1, anterior, n);
+    }
+    car* texto = linha_do_fonte(fonte.conteudo, d.linha, saida);
+    n = saida[0];
+    imprimir_linha(a, largura, d.linha, texto, n);
+    se(d.coluna < 1) {
+        emitir(2, a);
+        retorne;
+    }
+    int recuo = largura_visual(texto, n, 0, d.coluna - 1);
+    int tamanho = largura_visual(texto, n, d.coluna - 1, d.coluna - 1 + d.tam);
+    se(tamanho < 1) tamanho = 1;
+    add_rep(a, ' ', largura);
+    add_cor(a, COR_AZUL);
+    a.add_tex(" | ");
+    add_cor(a, COR_RESET);
+    add_rep(a, ' ', recuo);
+    add_cor(a, COR_VERMELHO);
+    add_rep(a, '^', tamanho);
+    se(textam(d.nota) > 0) {
+        a.add_car(' ');
+        a.add_tex(d.nota);
+    }
+    add_cor(a, COR_RESET);
+    a.add_car('\n');
+    emitir(2, a);
+}
+
+// erros sem posição.
+nulo imprimir_erro_simples(car* mensagem) {
+    Acumulador* a = novo_acumulador();
+    add_cor(a, COR_VERMELHO);
+    a.add_tex("erro");
+    add_cor(a, COR_RESET);
+    add_cor(a, COR_NEGRITO);
+    a.add_tex(": ");
+    a.add_tex(mensagem);
+    add_cor(a, COR_RESET);
+    a.add_car('\n');
+    emitir(2, a);
+}
+
+// saída normal: todos os diagnósticos, no formato bonito.
+nulo imprimir_diagnosticos() {
+    Vetor<Diagnostico>* v = diagnosticos();
+    por(int i = 0; i < v.tam; i++) {
+        imprimir_diagnostico(v.dados + i);
+    }
+}
+
+// saída do -diag: "linha:colIni:colFim:E:mensagem", base 0, só do arquivo principal.
+// erro sem arquivo sai na linha 0: senão o editor veria o código de saída 1 sem mensagem nenhuma.
+nulo imprimir_diagnosticos_editor(int arquivoPrincipal) {
+    Vetor<Diagnostico>* v = diagnosticos();
+    por(int i = 0; i < v.tam; i++) {
+        Diagnostico* d = v.dados + i;
+        bool semArquivo = d.arquivo < 0;
+        se(semArquivo || (d.arquivo == arquivoPrincipal && d.linha >= 1)) {
+            int linha = 0;
+            int colIni = 0;
+            int colFim = 1;
+            se(!semArquivo) {
+                linha = d.linha - 1;
+                se(d.coluna > 0) colIni = d.coluna - 1;
+                colFim = colIni + 1;
+                se(d.tam > 0) colFim = colIni + d.tam;
+            }
+            Acumulador* a = novo_acumulador();
+            a.add_int(linha);
+            a.add_car(':');
+            a.add_int(colIni);
+            a.add_car(':');
+            a.add_int(colFim);
+            a.add_car(':');
+            a.add_car((car)d.severidade);
+            a.add_car(':');
+            Acumulador* m = novo_acumulador();
+            m.add_tex(d.mensagem);
+            se(textam(d.nota) > 0) {
+                m.add_tex(" (");
+                m.add_tex(d.nota);
+                m.add_car(')');
+            }
+            por(longo k = 0; k < m.tam; k++) {
+                se(m.dados[k] == '\n' || m.dados[k] == 13) m.dados[k] = ' ';
+            }
+            a.add_tex(m.texto());
+            a.add_car('\n');
+            m.liberar();
+            mliberar(m);
+            emitir(1, a);
+        }
+    }
+}

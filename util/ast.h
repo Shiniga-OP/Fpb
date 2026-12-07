@@ -7,7 +7,7 @@
 enum class OperadorAritmetico { SOMA, SUBTRACAO, MULTIPLICACAO, DIVISAO, MODULO, E_BIT, OU_BIT, XOU, DESL_ESQ, DESL_DIR };
 
 // tipo declarado de uma variável: int(32 bits, 4 bytes), car(caractere/byte de 8 bits), longo(64 bits, 8 bytes) ou os respectivos ponteiros(car*, int*, longo*, sempre 8 bytes de endereco, mas indexando elementos de largura diferente). Declarado aqui em cima pois CONVERSAO referencia o tipo alvo.
-enum class TipoVariavel { INT, CAR, CAR_PONTEIRO, LONGO, LONGO_PONTEIRO, INT_PONTEIRO, NULO_PONTEIRO, BOOL, BOOL_PONTEIRO, BYTE, BYTE_PONTEIRO, CURTO, CURTO_PONTEIRO, ESPACO, ESPACO_PONTEIRO, FLUTUANTE, FLUTUANTE_PONTEIRO, DOBRO, DOBRO_PONTEIRO };
+enum class TipoVariavel { INT, CAR, CAR_PONTEIRO, LONGO, LONGO_PONTEIRO, INT_PONTEIRO, NULO_PONTEIRO, BOOL, BOOL_PONTEIRO, BYTE, BYTE_PONTEIRO, CURTO, CURTO_PONTEIRO, ESPACO, ESPACO_PONTEIRO, FLUTUANTE, FLUTUANTE_PONTEIRO, DOBRO, DOBRO_PONTEIRO, CAR_PONTEIRO2 };
 
 // tudo que o compilador sabe de cada TipoVariavel, numa linha por tipo. Ponto ÚNICO de verdade: tipo novo = linha nova aqui(na mesma ordem do enum).
 // largura: bytes que o próprio VALOR ocupa(qualquer ponteiro = 8; ESPACO = 8, só por compatibilidade: espaço por valor não passa por aqui).
@@ -44,11 +44,12 @@ constexpr InfoTipo TABELA_TIPOS[] = {
     {TipoVariavel::FLUTUANTE_PONTEIRO, 8, true, false, true, TipoVariavel::FLUTUANTE_PONTEIRO, TipoVariavel::FLUTUANTE},
     {TipoVariavel::DOBRO, 8, true, true, false, TipoVariavel::DOBRO_PONTEIRO, TipoVariavel::DOBRO},
     {TipoVariavel::DOBRO_PONTEIRO, 8, true, false, true, TipoVariavel::DOBRO_PONTEIRO, TipoVariavel::DOBRO},
+    {TipoVariavel::CAR_PONTEIRO2, 8, true, false, true, TipoVariavel::CAR_PONTEIRO2, TipoVariavel::CAR_PONTEIRO},
 };
 
 // confere em tempo de compilação que cada linha está na posição do seu tipo no enum(esquecer ou trocar uma linha não compila).
 constexpr bool tabelaTiposEmOrdem() {
-    if(sizeof(TABELA_TIPOS) / sizeof(TABELA_TIPOS[0]) != (int)TipoVariavel::DOBRO_PONTEIRO + 1) return false;
+    if(sizeof(TABELA_TIPOS) / sizeof(TABELA_TIPOS[0]) != (int)TipoVariavel::CAR_PONTEIRO2 + 1) return false;
     for(int i = 0; i < (int)(sizeof(TABELA_TIPOS) / sizeof(TABELA_TIPOS[0])); i++) {
         if((int)TABELA_TIPOS[i].tipo != i) return false;
     }
@@ -458,6 +459,33 @@ struct ComandoInstrucao {
     }
 };
 
+// "tentar { corpo } pegar(Nome* var) { pegar }"
+struct ComandoTentar {
+    Vetor<Comando>* corpo;
+    Vetor<Comando>* pegar;
+    char* nomeEspaco;
+    char* nomeVar;
+
+    void iniciar() {
+        corpo = new Vetor<Comando>();
+        corpo->iniciar();
+        pegar = new Vetor<Comando>();
+        pegar->iniciar();
+        nomeEspaco = nullptr;
+        nomeVar = nullptr;
+    }
+    void liberar();
+};
+
+// "lancar expr;": expr é um objeto(Nome*)
+struct ComandoLancar {
+    Expressao valor;
+
+    void liberar() {
+        valor.liberar();
+    }
+};
+
 // um comando dentro do corpo de uma função: declaracao de variável,
 // chamada de função normal, chamada de sistema crua, "se", "enquanto", "retorne" ou atribuição indexada(txt[i] = valor).
 struct Comando {
@@ -466,7 +494,7 @@ struct Comando {
         CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
         SE, ENQUANTO, POR, APAGAR,
         RETORNE, ATRIBUICAO_INDEXADA, ATRIBUICAO_CAMPO,
-        EXPRESSAO, INSTRUCAO_CRUA, PARE
+        EXPRESSAO, INSTRUCAO_CRUA, PARE, CONTINUE, TENTAR, LANCAR
     } tipo;
     DeclaracaoVariavel declaracaoVariavel;
     Reatribuicao reatribuicao;
@@ -481,6 +509,8 @@ struct Comando {
     AtribuicaoCampo atribuicaoCampo;
     Expressao expressao;
     ComandoInstrucao instrucaoCrua;
+    ComandoTentar comandoTentar;
+    ComandoLancar comandoLancar;
     // posição do comando no fonte, pro gerador apontar o erro dele. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo próprio compilador)
     int arquivo = -1;
     int linha = 0;
@@ -501,6 +531,8 @@ struct Comando {
         else if(tipo == Tipo::APAGAR) comandoApagar.liberar();
         else if(tipo == Tipo::EXPRESSAO) expressao.liberar();
         else if(tipo == Tipo::INSTRUCAO_CRUA) instrucaoCrua.liberar();
+        else if(tipo == Tipo::TENTAR) comandoTentar.liberar();
+        else if(tipo == Tipo::LANCAR) comandoLancar.liberar();
     }
 };
 
@@ -541,6 +573,15 @@ inline void ComandoPor::liberar() {
     liberarBlocoComandos(passo);
     liberarBlocoComandos(corpo);
     condicao.liberar();
+}
+
+inline void ComandoTentar::liberar() {
+    liberarBlocoComandos(corpo);
+    liberarBlocoComandos(pegar);
+    free(nomeEspaco);
+    nomeEspaco = nullptr;
+    free(nomeVar);
+    nomeVar = nullptr;
 }
 
 // parâmetro formal de uma função: int nome ou car* nome

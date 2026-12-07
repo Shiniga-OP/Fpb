@@ -67,11 +67,53 @@ inline void GeradorIR::emitirCriar(const ArgumentoIR& destino, ArgumentoIR valor
 // "Nome_liberar(alvo)", se o espaço tiver esse método.
 inline void GeradorIR::emitirLiberar(const ArgumentoIR& alvo, int idEspaco, Vetor<ComandoIR>& saida) {
     // destrutores encadeados: o da classe primeiro, depois o de cada base
+    // e, depois do destrutor de cada classe, os espaços internos(campos por valor) dela, do último pro primeiro
     for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
         std::string nome = std::string(espacos.declaracoes[id]->nome) + "_.liberar";
         int totalParametros;
         if(funcoesUsuario.buscar(nome.c_str(), &totalParametros)) emitirChamada(nome.c_str(), {copiarArgumento(alvo)}, saida);
+        liberarCamposInternos(alvo, idEspaco, id, saida);
     }
+}
+
+// libera os campos por valor que a classe "idClasse"(o próprio espaço ou uma base dele) declarou, dentro do objeto "alvo" de tipo "idEspaco".
+inline void GeradorIR::liberarCamposInternos(const ArgumentoIR& alvo, int idEspaco, int idClasse, Vetor<ComandoIR>& saida) {
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[idClasse];
+    for(int c = espaco.campos.tam - 1; c >= 0; c--) {
+        const CampoEspaco& campo = espaco.campos[c];
+        if(campo.tipo != TipoVariavel::ESPACO) continue;
+        int idInterno = obterIdEspaco(campo.nomeEspaco);
+        if(!espacoTemDestrutor(idInterno)) continue;
+        if(!contextoAtual) falhar("Não foi possível liberar o campo '", campo.nome, "' de '", espaco.nome, "' fora de uma função");
+        int posCampo;
+        TipoVariavel tipoCampo;
+        posicaoDoCampo(idEspaco, campo.nome, &posCampo, &tipoCampo);
+        ArgumentoIR interno = enderecoDoCampoEspaco(alvo, posCampo, idInterno, saida, *contextoAtual);
+        emitirLiberar(interno, idInterno, saida);
+    }
+}
+
+// true se o espaço, uma base dele ou algum espaço interno(por valor) tem destrutor.
+inline bool GeradorIR::espacoTemDestrutor(int idEspaco) {
+    if(++profundidadeLayout > 32) {
+        profundidadeLayout = 0;
+        falhar("O espaço '", espacos.declaracoes[idEspaco]->nome, "' contém a si mesmo por valor: use 'Nome*'");
+    }
+    bool tem = false;
+    for(int id = idEspaco; id >= 0 && !tem; id = baseDoEspaco(id)) {
+        std::string candidato = std::string(espacos.declaracoes[id]->nome) + "_.liberar";
+        int totalParametros;
+        if(funcoesUsuario.buscar(candidato.c_str(), &totalParametros)) {
+            tem = true;
+            break;
+        }
+        const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+        for(int c = 0; c < espaco.campos.tam && !tem; c++) {
+            if(espaco.campos[c].tipo == TipoVariavel::ESPACO) tem = espacoTemDestrutor(obterIdEspaco(espaco.campos[c].nomeEspaco));
+        }
+    }
+    profundidadeLayout--;
+    return tem;
 }
 
 // "mliberar(alvo)": devolve a memória da casca de um temporário de heap.
@@ -116,17 +158,44 @@ inline void GeradorIR::moverEspaco(const ArgumentoIR& temp, const ArgumentoIR& d
 // grava, na posição 0 do corpo "objeto"(endereço base de um espaço de tipo EXATO "idEspaco"), o endereço da tabela da classe.
 // Chamar assim que o corpo passa a existir(malocar ou reserva no frame), antes de qualquer construtor: "Derivada*" já serve como "Base*" porque o ponteiro fica na raiz.
 // Hierarquia sem tabela(temTabela) não grava nada. A tabela em si(símbolo "_tabela_Classe" e o conteúdo) é registrada por enderecoDaTabela.
+// Também é aqui que os espaços internos(campos por valor) nascem: ver iniciarCamposInternos.
 inline void GeradorIR::emitirGravarTabela(const ArgumentoIR& objeto, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(espacos.declaracoes[idEspaco]->ehInterface) return;
-    if(!temTabela(idEspaco)) return;
-    ArgumentoIR tabela = enderecoDaTabela(idEspaco, saida, ctx);
-    emitirEscritaCampo(objeto, 0, TipoVariavel::NULO_PONTEIRO, tabela, saida);
+    if(temTabela(idEspaco)) {
+        ArgumentoIR tabela = enderecoDaTabela(idEspaco, saida, ctx);
+        emitirEscritaCampo(objeto, 0, TipoVariavel::NULO_PONTEIRO, tabela, saida);
+    }
+    iniciarCamposInternos(objeto, idEspaco, saida, ctx);
+}
+
+// cada campo por valor("Nome campo;") do objeto começa assim que o corpo existe, antes do construtor do objeto: grava a tabela dele, chama o construtor
+// sem argumentos(se tiver) ou zera os campos. Em criarCopiaEspaco(iniciarInternosZerados) só zera, porque a cópia que vem depois sobrescreve tudo.
+inline void GeradorIR::iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
+        const CampoEspaco& campo = campoDoIndice(idEspaco, i);
+        if(campo.tipo != TipoVariavel::ESPACO) continue;
+        int posCampo;
+        TipoVariavel tipoCampo;
+        posicaoDoCampo(idEspaco, campo.nome, &posCampo, &tipoCampo);
+        int idInterno = obterIdEspaco(campo.nomeEspaco);
+        ArgumentoIR interno = enderecoDoCampoEspaco(objeto, posCampo, idInterno, saida, ctx);
+        emitirGravarTabela(interno, idInterno, saida, ctx);
+        std::string nomeCriar = std::string(espacos.declaracoes[idInterno]->nome) + "_.criar";
+        int totalParametros = 0;
+        if(!iniciarInternosZerados && funcoesUsuario.buscar(nomeCriar.c_str(), &totalParametros) && totalParametros == 1) {
+            emitirChamada(nomeCriar.c_str(), {copiarArgumento(interno)}, saida);
+        } else {
+            zerarEspaco(interno, idInterno, saida);
+        }
+    }
 }
 
 // "Nome x;" sem valor: zera os campos(inclusive os das bases), pra "liberar" não receber lixo da pilha. O ponteiro da tabela(posição 0) não é tocado: já foi gravado por emitirGravarTabela na criação do corpo.
 inline void GeradorIR::zerarEspaco(const ArgumentoIR& destino, int idEspaco, Vetor<ComandoIR>& saida) {
     int total = totalCampos(idEspaco);
     for(int i = 0; i < total; i++) {
+        if(campoDoIndice(idEspaco, i).tipo == TipoVariavel::ESPACO) continue; // espaço interno já foi iniciado por emitirGravarTabela
         int posCampo;
         TipoVariavel tipoCampo;
         posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome, &posCampo, &tipoCampo);
@@ -148,13 +217,7 @@ inline ArgumentoIR GeradorIR::criarTemporarioDeValor(int idEspaco, ArgumentoIR v
 
 // variável por valor cujo espaço tem "liberar": entra na lista de escopo.
 inline void GeradorIR::registrarLiberacaoAutomatica(int slot, int idEspaco, ContextoFuncao& ctx) {
-    bool temDestrutor = false;
-    for(int id = idEspaco; id >= 0 && !temDestrutor; id = baseDoEspaco(id)) {
-        std::string candidato = std::string(espacos.declaracoes[id]->nome) + "_.liberar";
-        int totalParametros;
-        temDestrutor = funcoesUsuario.buscar(candidato.c_str(), &totalParametros);
-    }
-    if(!temDestrutor) return;
+    if(!espacoTemDestrutor(idEspaco)) return;
     ctx.liberarSlot.empurrar(slot);
     ctx.liberarId.empurrar(idEspaco);
 }
@@ -253,6 +316,14 @@ inline void GeradorIR::copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR
         int posCampo;
         TipoVariavel tipoCampo;
         posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome, &posCampo, &tipoCampo);
+        if(tipoCampo == TipoVariavel::ESPACO) {
+            // espaço interno: copia com o "copiar" dele(ou campo a campo) no endereço dele dentro de cada objeto
+            int idInterno = idEspacoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome);
+            ArgumentoIR origemInterna = enderecoDoCampoEspaco(origem, posCampo, idInterno, saida, ctx);
+            ArgumentoIR destinoInterno = enderecoDoCampoEspaco(destino, posCampo, idInterno, saida, ctx);
+            copiarObjeto(origemInterna, destinoInterno, idInterno, saida, ctx);
+            continue;
+        }
         int largura = larguraDoTipo(tipoCampo);
 
         int slot = ctx.variaveisLocais.proximoSlot++;
@@ -279,7 +350,10 @@ inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int id
     copia.registrador = slot;
     copia.idEspaco = idEspaco;
     copia.espacoPorValor = true;
+    bool zeradosAntes = iniciarInternosZerados;
+    iniciarInternosZerados = true;
     emitirGravarTabela(copia, idEspaco, saida, ctx); // a cópia tem o tipo exato do parâmetro, então a tabela é a dele, não a da origem
+    iniciarInternosZerados = zeradosAntes;
     copiarObjeto(origem, copia, idEspaco, saida, ctx);
     return copia;
 }

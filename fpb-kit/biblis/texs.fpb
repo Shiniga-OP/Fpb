@@ -1,6 +1,4 @@
 // ~texs.fpb
-#incluir "mem.fpb";
-
 #classe Texto {
     representante car* txt;
     longo tam;
@@ -52,6 +50,23 @@
     bool igual(Texto* outro) {
         retorne texcomp(este.txt, outro.txt);
     }
+}
+
+car* ambobter(car** amb, car* nome) {
+    int n = textam(nome);
+    int i = 0;
+    enq(amb[i] != 0) {
+        car* linha = amb[i];
+        int j = 0;
+        enq(j < n && linha[j] == nome[j]) {
+            j++;
+        }
+        se(j == n && linha[n] == '=') {
+            retorne linha + n + 1;
+        }
+        i++;
+    }
+    retorne 0;
 }
 
 int ler_car() {
@@ -151,26 +166,6 @@ nulo inttex(int numero, car* buffer) {
     }
 }
 
-int texint(car* txt) {
-    int i = 0;
-    enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
-        i++;
-    }
-    int sinal = 1;
-    se(txt[i] == '-') {
-        sinal = -1;
-        i++;
-    } senao se(txt[i] == '+') {
-        i++;
-    }
-    int resultado = 0;
-    enq(txt[i] >= '0' && txt[i] <= '9') {
-        resultado = resultado * 10 + (txt[i] - '0');
-        i++;
-    }
-    retorne resultado * sinal;
-}
-
 nulo dobrotex(dobro numero, int casas, car* buffer) {
     dobro valor = numero;
     bool negativo = falso;
@@ -180,10 +175,10 @@ nulo dobrotex(dobro numero, int casas, car* buffer) {
     }
     longo escala = 1;
     por(int c = 0; c < casas; c++) {
-        escala = escala * 10;
+        escala *= 10;
     }
     dobro escalaDobro = (dobro)escala;
-    valor = valor + 0.5 / escalaDobro;
+    valor += 0.5 / escalaDobro;
 
     longo inteiro = (longo)valor;
     longo fracao = (longo)((valor - (dobro)inteiro) * escalaDobro);
@@ -224,7 +219,7 @@ nulo dobrotex(dobro numero, int casas, car* buffer) {
             buffer[ultimo - i] = (car)(restoFracao + 48);
             fracao = quocFracao;
         }
-        pos = pos + casas;
+        pos += casas;
     }
     buffer[pos] = 0;
 }
@@ -252,5 +247,106 @@ nulo longotex(longo numero, car* buffer) {
         buffer[inicio] = buffer[indice];
         inicio++;
         indice++;
+    }
+}
+
+#classe Numeros {
+    // texto para dobro: [espaços][+-]dígitos[.dígitos][e[+-]dígitos]
+    // caminho exato(Clinger): mantissa até 2^53 e expoente decimal entre -22 e 22
+    // fora disso o resultado pode errar no último bit
+    estatico dobro valordobro(car* txt) {
+        int i = 0;
+        enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
+            i++;
+        }
+        bool negativo = falso;
+        se(txt[i] == '-') {
+            negativo = verdade;
+            i++;
+        } senao se(txt[i] == '+') {
+            i++;
+        }
+        longo mant = 0;
+        int exp10 = 0;
+        int sig = 0;
+        bool truncou = falso;
+        bool fracao = falso;
+        bool lendo = verdade;
+        enq(lendo) {
+            car c = txt[i];
+            se(c == '.' && !fracao) {
+                fracao = verdade;
+                i++;
+            } senao se(c >= '0' && c <= '9') {
+                se(sig < 18) {
+                    se(mant != 0 || c != '0') sig++;
+                    mant *= 10 + (c - '0');
+                    se(fracao) exp10--;
+                } senao {
+                    se(c != '0') truncou = verdade;
+                    se(!fracao) exp10++;
+                }
+                i++;
+            } senao {
+                lendo = falso;
+            }
+        }
+        se(txt[i] == 'e' || txt[i] == 'E') {
+            i++;
+            int esinal = 1;
+            se(txt[i] == '-') {
+                esinal = -1;
+                i++;
+            } senao se(txt[i] == '+') {
+                i++;
+            }
+            int e = 0;
+            enq(txt[i] >= '0' && txt[i] <= '9') {
+                se(e < 10000) e *= 10 + (txt[i] - '0');
+                i++;
+            }
+            exp10 += e * esinal;
+        }
+        dobro r = (dobro)mant;
+        se(mant != 0) {
+            se(!truncou && mant <= 9007199254740992 && exp10 >= -22 && exp10 <= 22) {
+                se(exp10 > 0) r *= pot10(exp10);
+                senao se(exp10 < 0) r /= pot10(0 - exp10);
+            } senao {
+                dobro p22 = pot10(22);
+                enq(exp10 > 22) {
+                    r *= p22;
+                    exp10 -= 22;
+                }
+                enq(exp10 < -22) {
+                    r /= p22;
+                    exp10 += 22;
+                }
+                se(exp10 > 0) r *= pot10(exp10);
+                senao se(exp10 < 0) r /= pot10(0 - exp10);
+            }
+        }
+        se(negativo) r = -r;
+        retorne r;
+    }
+    
+    estatico int valorint(car* txt) {
+        int i = 0;
+        enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
+            i++;
+        }
+        int sinal = 1;
+        se(txt[i] == '-') {
+            sinal = -1;
+            i++;
+        } senao se(txt[i] == '+') {
+            i++;
+        }
+        int resultado = 0;
+        enq(txt[i] >= '0' && txt[i] <= '9') {
+            resultado *= 10 + (txt[i] - '0');
+            i++;
+        }
+        retorne resultado * sinal;
     }
 }

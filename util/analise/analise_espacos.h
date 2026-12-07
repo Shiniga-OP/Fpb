@@ -36,7 +36,7 @@ inline void Analisador::analisarCamposExtras(DeclaracaoEspaco& espaco, const Cam
 }
 
 // analisa: #espaco Nome { tipo campo; tipo campo; ... }
-// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*" e "Outro*"(ponteiro pra outro espaco). Espaco dentro de espaco so por ponteiro.
+// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco) e "Outro"(o espaço inteiro por valor).
 inline DeclaracaoEspaco Analisador::analisarEspaco() {
     consumir(TipoToken::ESPACO, "esperado #espaco");
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do espaço após #espaco");
@@ -51,10 +51,15 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
             consumir(TipoToken::VEZES, "esperado '*' apos 'nulo' no campo(nulo sozinho nao e' um tipo de valor valido)");
             campo.tipo = TipoVariavel::NULO_PONTEIRO;
         } else if(verificar(TipoToken::IDENTIFICADOR)) {
+            // "Nome* campo" = ponteiro pra outro espaço; "Nome campo" = o espaço inteiro dentro deste(por valor)
             campo.nomeEspaco = strdup(atual().valor);
             pos++;
-            consumir(TipoToken::VEZES, "espaço dentro de espaço só por ponteiro: use 'Nome* campo'");
-            campo.tipo = TipoVariavel::ESPACO_PONTEIRO;
+            if(verificar(TipoToken::VEZES)) {
+                pos++;
+                campo.tipo = TipoVariavel::ESPACO_PONTEIRO;
+            } else {
+                campo.tipo = TipoVariavel::ESPACO;
+            }
         } else {
             campo.tipo = analisarTipoValor("esperado tipo do campo");
         }
@@ -165,6 +170,13 @@ inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
                 ehDestrutor = true;
                 tipo.ehNulo = true;
                 nomeMembro = ".liberar";
+            } else if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::IDENTIFICADOR) {
+                // "Nome campo;": espaço por valor dentro da classe
+                tipo.tipo = TipoVariavel::ESPACO;
+                tipo.nomeEspaco = strdup(atual().valor);
+                pos++;
+                posNome = pos;
+                nomeMembro = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo").valor;
             } else {
                 tipo = analisarTipoRetorno();
                 posNome = pos;
@@ -172,6 +184,7 @@ inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
             }
             size_t posNomeFim = pos;
             if(verificar(TipoToken::ABRE_PARENTESE)) {
+                if(tipo.tipo == TipoVariavel::ESPACO) erro("método não pode devolver espaço por valor: use 'Nome*'");
                 if(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante || ehUnico)) erro("#interface só aceita métodos comuns");
                 if(ehUnico && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@unico' só vale para método comum(não estatico, construtor nem destrutor)");
                 if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");

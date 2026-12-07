@@ -15,7 +15,9 @@ enum class ChamadaSistemaId {
     SAIR_GRUPO = 12,
     RELOGIO = 13, DORMIR = 14,
     PID = 15, TID = 16, CEDER = 17,
-    EXECUTAR = 18, ESPERAR = 19
+    EXECUTAR = 18, ESPERAR = 19,
+    CANO = 20, DUPLICAR = 21,
+    REMOVER = 22, LER_LINK = 23, PASTA_ATUAL = 24, CRIAR_PASTA = 25, CONTROLAR = 26
 };
 
 // uma instrução IR genérica: "chame o sistema X com estes argumentos".
@@ -188,12 +190,15 @@ struct InstrucaoEnquanto {
     OperadorComparacaoIR operador;
     ArgumentoIR direita;
     Vetor<ComandoIR>* corpo; // dono: quem criou a instrucao(alocado com new)
+    Vetor<ComandoIR>* passo; // dono: idem. passo do "por", emitido depois do rótulo do "continue"(vazio no "enquanto")
 
     void iniciar() {
         comandosCondicao = new Vetor<ComandoIR>();
         comandosCondicao->iniciar();
         corpo = new Vetor<ComandoIR>();
         corpo->iniciar();
+        passo = new Vetor<ComandoIR>();
+        passo->iniciar();
     }
     void liberar();
 };
@@ -324,6 +329,26 @@ inline bool obterInstrucaoId(const char* nome, InstrucaoId* saida) {
     return false;
 }
 
+// bytes do contexto de um "tentar" no frame: anterior, sp, x29, endereço do "pegar", x19..x27
+#define TAM_CONTEXTO_TENTAR 112
+
+// marcadores planos do "tentar": ENTRAR, corpo, SAIR, PEGAR(rótulo + grava a exceção em slotDestino), corpo do pegar, FIM.
+// DESEMPILHAR tira o contexto da pilha sem saltar("retorne" e "pare" dentro do corpo).
+struct InstrucaoTentar {
+    int id;
+    int posContexto;
+    int slotDestino;
+    void liberar() {}
+};
+
+struct InstrucaoLancar {
+    ArgumentoIR valor;
+
+    void liberar() {
+        valor.liberar();
+    }
+};
+
 // um comando no nivel de IR: chamada de sistema crua(#chamada_sistema direto no corpo), chamada a uma função de usuario(bl), desvio condicional(se), laço(enquanto), reatribuição de variável, operação aritméticas, leitura/escrita indexada(ponteiro[indice]) ou conversão numérica.
 struct ComandoIR {
     enum class Tipo {
@@ -331,7 +356,8 @@ struct ComandoIR {
         SE, ENQUANTO, REATRIBUICAO, OPERACAO_ARITMETICA,
         RETORNE, LEITURA_INDEXADA, ESCRITA_INDEXADA,
         ENDERECO_FRAME, ENDERECO_SLOT, CONVERSAO_NUMERICA,
-        REGISTRADOR_SISTEMA, INSTRUCAO_CRUA, PARE
+        REGISTRADOR_SISTEMA, INSTRUCAO_CRUA, PARE, CONTINUE,
+        TENTAR_ENTRAR, TENTAR_SAIR, TENTAR_PEGAR, TENTAR_FIM, TENTAR_DESEMPILHAR, LANCAR
     } tipo;
     InstrucaoChamadaSistemaCrua chamadaSistemaCrua;
     InstrucaoChamadaFuncaoUsuario chamadaFuncaoUsuario;
@@ -347,6 +373,8 @@ struct ComandoIR {
     InstrucaoConversaoNumerica instrucaoConversaoNumerica;
     InstrucaoRegistradorSistema instrucaoRegistradorSistema;
     InstrucaoCrua instrucaoCrua;
+    InstrucaoTentar instrucaoTentar;
+    InstrucaoLancar instrucaoLancar;
 
     void liberar() {
         if(tipo == Tipo::CHAMADA_SISTEMA_CRUA) chamadaSistemaCrua.liberar();
@@ -363,6 +391,7 @@ struct ComandoIR {
         else if(tipo == Tipo::CONVERSAO_NUMERICA) instrucaoConversaoNumerica.liberar();
         else if(tipo == Tipo::REGISTRADOR_SISTEMA) instrucaoRegistradorSistema.liberar();
         else if(tipo == Tipo::INSTRUCAO_CRUA) instrucaoCrua.liberar();
+        else if(tipo == Tipo::LANCAR) instrucaoLancar.liberar();
     }
 };
 
@@ -385,6 +414,7 @@ inline void InstrucaoSe::liberar() {
 inline void InstrucaoEnquanto::liberar() {
     liberarBloco(comandosCondicao);
     liberarBloco(corpo);
+    liberarBloco(passo);
     esquerda.liberar();
     direita.liberar();
 }
@@ -392,7 +422,7 @@ inline void InstrucaoEnquanto::liberar() {
 // ===== percorrer a IR =====
 // quem precisa descer em SE/ENQUANTO escreve só o tratamento de UM bloco e passa a si mesmo como "fn":
 // paraCadaFilho chama fn(bloco, ctx) pra cada bloco aninhado do comando, na ordem de emissão
-// (SE: então, senão; ENQUANTO: comandosCondicao, corpo). Comando sem bloco aninhado não chama nada.
+// (SE: então, senão; ENQUANTO: comandosCondicao, corpo, passo). Comando sem bloco aninhado não chama nada.
 template<typename T>
 inline void paraCadaFilho(const ComandoIR& c, void (*fn)(const Vetor<ComandoIR>&, T&), T& ctx) {
     if(c.tipo == ComandoIR::Tipo::SE) {
@@ -401,6 +431,7 @@ inline void paraCadaFilho(const ComandoIR& c, void (*fn)(const Vetor<ComandoIR>&
     } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
         fn(*c.instrucaoEnquanto.comandosCondicao, ctx);
         fn(*c.instrucaoEnquanto.corpo, ctx);
+        fn(*c.instrucaoEnquanto.passo, ctx);
     }
 }
 
@@ -437,6 +468,8 @@ inline void paraCadaOperando(const ComandoIR& c, void (*fn)(const ArgumentoIR&, 
         fn(c.instrucaoConversaoNumerica.origem, ctx);
     } else if(c.tipo == ComandoIR::Tipo::REGISTRADOR_SISTEMA) {
         if(c.instrucaoRegistradorSistema.escrever) fn(c.instrucaoRegistradorSistema.valor, ctx);
+    } else if(c.tipo == ComandoIR::Tipo::LANCAR) {
+        fn(c.instrucaoLancar.valor, ctx);
     }
 }
 
@@ -451,6 +484,7 @@ inline int slotDefinidoPor(const ComandoIR& c) {
     if(c.tipo == ComandoIR::Tipo::ENDERECO_SLOT) return c.instrucaoEnderecoSlot.slotDestino;
     if(c.tipo == ComandoIR::Tipo::CONVERSAO_NUMERICA) return c.instrucaoConversaoNumerica.slotDestino;
     if(c.tipo == ComandoIR::Tipo::REGISTRADOR_SISTEMA) return c.instrucaoRegistradorSistema.escrever ? -1 : c.instrucaoRegistradorSistema.slotDestino;
+    if(c.tipo == ComandoIR::Tipo::TENTAR_PEGAR) return c.instrucaoTentar.slotDestino;
     return -1;
 }
 
@@ -496,6 +530,8 @@ struct FuncaoIR {
     // acessado via pilha(ldr/str), igual ao comportamento antigo. Tamanho
     // igual a totalSlots; indice by slot.
     Vetor<int> registradorDoSlot;
+    bool usaTentar = false; // tem 'tentar': nenhum slot ganha registrador físico(o salto do 'lancar' desfaria o valor)
+    bool usaExcecao = false; // usa 'tentar' ou 'lancar': o programa precisa das globais _excecao_topo e _excecao_atual
 
     int bytesArrays = 0;
     

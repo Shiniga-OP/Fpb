@@ -1,0 +1,599 @@
+// util/preprocessador.fpb
+#incluir "config.fpb"
+#incluir "lexer.fpb"
+#incluir "diagnostico.fpb"
+#incluir "~sistema.fpb"
+#incluir "~arquivos.fpb"
+
+// lançado com "lancar" por todo erro do pré-processador. O diagnóstico já foi registrado antes: o pegar só precisa saber que falhou.
+#espaco ErroPre {
+    int codigo;
+}
+
+#espaco BlocoCond {
+    bool paiAtivo;
+    bool tomou;
+    bool temSenao;
+    Token origem;
+}
+
+// ponteiro pro token "i" do vetor
+Token* token_em(Vetor<Token>* v, int i) {
+    retorne (Token*)((longo)v.dados + i * bytes(Token));
+}
+
+Vetor<Token>* novo_vetor_token() {
+    Vetor<Token>* v = malocar(bytes(Vetor<Token>));
+    v.iniciar();
+    retorne v;
+}
+
+// libera só o array. A struct é de quem alocou.
+nulo liberar_vetor(Vetor<Token>* v) {
+    se(v.dados != (Token*)0) v.liberar();
+}
+
+// libera o valor de cada token e o array.
+nulo liberar_tokens(Vetor<Token>* v) {
+    por(int i = 0; i < v.tam; i++) token_liberar(token_em(v, i));
+    liberar_vetor(v);
+}
+
+longo texlongo(car* txt) {
+    longo r = 0;
+    int i = 0;
+    enq(txt[i] >= '0' && txt[i] <= '9') {
+        r = r * 10 + (txt[i] - '0');
+        i++;
+    }
+    retorne r;
+}
+
+nulo registrar_pre(car* mensagem, Token* t, car* nota) {
+    registrar_no_token(ERRO_PRE, mensagem, t, nota);
+}
+
+nulo lancar_pre() {
+    ErroPre* e = novo ErroPre;
+    e.codigo = 1;
+    lancar e;
+}
+
+nulo erro_pre(car* mensagem, Token* t) {
+    registrar_pre(mensagem, t, "");
+    lancar_pre();
+}
+
+nulo erro_pre3(car* a, car* b, car* c, Token* t) {
+    Acumulador* m = novo_acumulador();
+    m.add_tex(a);
+    m.add_tex(b);
+    m.add_tex(c);
+    registrar_pre(m.texto(), t, "");
+    m.liberar();
+    mliberar(m);
+    lancar_pre();
+}
+
+// erro de "(NOME)" mal formado: aponta pro token "i" se existir, senão pra própria diretiva.
+nulo falhar_condicao(Vetor<Token>* e, int i, Token* diretiva, car* mensagem) {
+    se(i < e.tam) {
+        car* nota = nota_encontrado(token_em(e, i));
+        registrar_pre(mensagem, token_em(e, i), nota);
+        mliberar(nota);
+    } senao {
+        registrar_pre(mensagem, diretiva, "");
+    }
+    lancar_pre();
+}
+
+// única fonte de verdade pra resolver o caminho de um "#incluir"(usada aqui e no CarregadorBiblis).
+// "~caminho" e "~/caminho" são relativos a "raizBiblis"; qualquer outro é relativo a "diretorioAtual".
+// o resultado é dono de quem chamou: mliberar() quando acabar.
+car* resolver_caminho_inclusao(car* relativo, car* diretorioAtual, car* raizBiblis) {
+    Acumulador* a = novo_acumulador();
+    se(relativo[0] == '~') {
+        car* resto = relativo + 1;
+        enq(resto[0] == '/') resto++;
+        a.add_tex(raizBiblis);
+        se(a.tam > 0 && a.dados[a.tam - 1] != '/') a.add_car('/');
+        a.add_tex(resto);
+    } senao se(relativo[0] == '/' || diretorioAtual[0] == 0) {
+        a.add_tex(relativo);
+    } senao {
+        a.add_tex(diretorioAtual);
+        se(a.dados[a.tam - 1] != '/') a.add_car('/');
+        a.add_tex(relativo);
+    }
+    car* r = texdup(a.texto());
+    a.liberar();
+    mliberar(a);
+    retorne r;
+}
+
+// caminho absoluto, sem "." nem ".." nem "//". Devolve 0 se o arquivo não existe. Não resolve links simbólicos.
+// o resultado é dono de quem chamou.
+car* caminho_canonico(car* caminho) {
+    se(!Arquivo.existe(caminho)) retorne (car*)0;
+    Acumulador* bruto = novo_acumulador();
+    se(caminho[0] != '/') {
+        car[4096] pasta;
+        longo r = Sistema.pastaAtual(pasta, 4096);
+        se(r > 0) {
+            bruto.add_tex(pasta);
+            bruto.add_car('/');
+        }
+    }
+    bruto.add_tex(caminho);
+    Acumulador* res = novo_acumulador();
+    car* b = bruto.texto();
+    int i = 0;
+    enq(b[i] != 0) {
+        enq(b[i] == '/') i++;
+        int ini = i;
+        enq(b[i] != 0 && b[i] != '/') i++;
+        int n = i - ini;
+        se(n == 0) pare;
+        se(n == 1 && b[ini] == '.') {
+        } senao se(n == 2 && b[ini] == '.' && b[ini + 1] == '.') {
+            int k = (int)res.tam;
+            enq(k > 0 && res.dados[k - 1] != '/') k--;
+            se(k > 0) k--;
+            res.tam = k;
+        } senao {
+            car* seg = b + ini;
+            res.add_car('/');
+            res.add(seg, n);
+        }
+    }
+    se(res.tam == 0) res.add_car('/');
+    car* r = texdup(res.texto());
+    bruto.liberar();
+    mliberar(bruto);
+    res.liberar();
+    mliberar(res);
+    retorne r;
+}
+
+// pasta que contém o arquivo "caminho"(absoluto). O resultado é dono de quem chamou.
+car* diretorio_pai(car* caminho) {
+    int ult = -1;
+    por(int i = 0; caminho[i] != 0; i++) {
+        se(caminho[i] == '/') ult = i;
+    }
+    se(ult < 0) retorne texdup(".");
+    se(ult == 0) retorne texdup("/");
+    retorne texdupn(caminho, ult);
+}
+
+// conteúdo inteiro do arquivo, com 0 no fim. Devolve 0 se não abre. O resultado é dono de quem chamou.
+car* ler_arquivo_inteiro(car* caminho) {
+    Arquivo* a = Arquivo.abrir(caminho);
+    se(a == (Arquivo*)0) retorne (car*)0;
+    longo n = a.tam();
+    car* buf = malocar(n + 1);
+    longo lido = 0;
+    enq(lido < n) {
+        longo r = a.ler((nulo*)((longo)buf + lido), n - lido);
+        se(r <= 0) pare;
+        lido += r;
+    }
+    buf[lido] = 0;
+    a.fechar();
+    mliberar(a);
+    retorne buf;
+}
+
+// raiz das bibliotecas: variável de ambiente FPB_RAIZ, ou "." se não existir. "env" é o ambiente do processo.
+car* raiz_biblis_padrao(car** env) {
+    car* v = ambobter(env, "FPB_RAIZ");
+    se(v != (car*)0 && v[0] != 0) retorne v;
+    retorne ".";
+}
+
+// roda entre o Lexer e o Analisador: guarda cada "#macro NOME ... #macrofim" numa tabela, troca cada uso de NOME pelo corpo e junta textos adjacentes ("a" "b" vira "ab").
+// a tabela é única: o arquivo principal e todas as bibliotecas usam a mesma instância, então uma macro definida numa biblioteca vale em quem a inclui.
+// pra isso, ao achar "#incluir", o pré-processador varre o arquivo incluído só pra coletar as macros(os tokens dele são descartados, o CarregadorBiblis lê o arquivo de novo).
+// todo erro registra o diagnóstico e faz "lancar" de um ErroPre*.
+#classe Preprocessador {
+    VetorStr nomes;
+    Vetor<Vetor<Token>> corpos; // dono: Preprocessador. paralelo a nomes
+    VetorStr arquivosVistos; // caminhos absolutos já varridos
+    VetorStr pilha; // macros sendo expandidas agora, pra barrar recursão
+    VetorStr constantesEnum; // "Enum.CONST" de cada constante de enum já vista, em qualquer arquivo
+    Vetor<longo> valoresEnum; // paralelo a constantesEnum
+    car* raizBiblis; // raiz das bibliotecas, usada nos "~caminho". Dono de si
+
+    nulo iniciar(car** env) {
+        este.nomes.iniciar();
+        este.corpos.iniciar();
+        este.arquivosVistos.iniciar();
+        este.pilha.iniciar();
+        este.constantesEnum.iniciar();
+        este.valoresEnum.iniciar();
+        este.raizBiblis = texdup(raiz_biblis_padrao(env));
+    }
+
+    nulo liberar() {
+        este.nomes.liberar();
+        por(int i = 0; i < este.corpos.tam; i++) {
+            liberar_tokens(este.corpoEm(i));
+        }
+        se(este.corpos.dados != (Vetor<Token>*)0) este.corpos.liberar();
+        este.arquivosVistos.liberar();
+        este.pilha.liberar();
+        este.constantesEnum.liberar();
+        se(este.valoresEnum.dados != (longo*)0) este.valoresEnum.liberar();
+        mliberar(este.raizBiblis);
+        este.raizBiblis = (car*)0;
+    }
+
+    // ponteiro pro corpo da macro de índice "i"
+    Vetor<Token>* corpoEm(int i) {
+        retorne (Vetor<Token>*)((longo)este.corpos.dados + i * bytes(Vetor<Token>));
+    }
+
+    // consome "entrada"(os tokens são movidos ou liberados aqui, e o array também; a struct é de quem chamou) e devolve o vetor já expandido, dono de quem chamou.
+    // "diretorio" resolve os "#incluir" relativos.
+    Vetor<Token>* processar(Vetor<Token>* entrada, car* diretorio) {
+        Vetor<Token>* saida = novo_vetor_token();
+        int pos = 0;
+        Vetor<BlocoCond>* conds = malocar(bytes(Vetor<BlocoCond>));
+        conds.iniciar();
+        bool ativo = verdade;
+        int[1] pp;
+        longo[1] ve;
+
+        enq(pos < entrada.tam) {
+            Token t = entrada.dados[pos];
+
+            se(t.tipo == TipoToken.PRE_SE) {
+                Token origem = t;
+                origem.valor = 0;
+                token_liberar(t);
+                pos++;
+                pp[0] = pos;
+                bool cond = este.lerCondicao(entrada, pp, origem);
+                pos = pp[0];
+                BlocoCond b;
+                b.paiAtivo = ativo;
+                b.tomou = ativo && cond;
+                b.temSenao = falso;
+                b.origem = origem;
+                conds.add(b);
+                ativo = ativo && cond;
+            } senao se(t.tipo == TipoToken.PRE_SENAOSE) {
+                se(conds.tam == 0 || conds.dados[conds.tam - 1].temSenao) erro_pre("'#senaose' inesperado", t);
+                Token origem = t;
+                origem.valor = 0;
+                token_liberar(t);
+                pos++;
+                pp[0] = pos;
+                bool cond = este.lerCondicao(entrada, pp, origem);
+                pos = pp[0];
+                int topo = conds.tam - 1;
+                bool toma = conds.dados[topo].paiAtivo && !conds.dados[topo].tomou && cond;
+                conds.dados[topo].tomou = conds.dados[topo].tomou || toma;
+                ativo = toma;
+            } senao se(t.tipo == TipoToken.PRE_SENAO) {
+                se(conds.tam == 0 || conds.dados[conds.tam - 1].temSenao) erro_pre("'#senao' inesperado", t);
+                int topo = conds.tam - 1;
+                conds.dados[topo].temSenao = verdade;
+                ativo = conds.dados[topo].paiAtivo && !conds.dados[topo].tomou;
+                token_liberar(t);
+                pos++;
+            } senao se(t.tipo == TipoToken.PRE_FIM) {
+                se(conds.tam == 0) erro_pre("'#sefim' sem '#se'", t);
+                ativo = conds.dados[conds.tam - 1].paiAtivo;
+                conds.tam--;
+                token_liberar(t);
+                pos++;
+            } senao se(!ativo) {
+                token_liberar(t);
+                pos++;
+            } senao se(t.tipo == TipoToken.MACRO) {
+                pos = este.lerMacro(entrada, pos);
+            } senao se(t.tipo == TipoToken.MACROFIM) {
+                erro_pre("'#macrofim' sem '#macro'", t);
+            } senao {
+                se(t.tipo == TipoToken.ENUM) este.registrarEnum(entrada, pos); // só registra: os tokens seguem pro Analisador
+                bool feito = falso;
+                se(t.tipo == TipoToken.INCLUIR && pos + 1 < entrada.tam && entrada.dados[pos + 1].tipo == TipoToken.TEXTO) {
+                    Token prox = entrada.dados[pos + 1];
+                    este.varrerInclusao(prox.valor, diretorio);
+                    saida.add(t);
+                    saida.add(prox);
+                    pos += 2;
+                    feito = verdade;
+                } senao se(t.tipo == TipoToken.IDENTIFICADOR) {
+                    se(este.buscarConstanteEnum(entrada, pos, ve)) {
+                        // "Enum.CONST"(3 tokens) vira só o número, na posição de "Enum"
+                        car[24] num;
+                        longotex(ve[0], num);
+                        mliberar(t.valor);
+                        t.valor = texdup(num);
+                        t.tipo = TipoToken.NUMERO;
+                        token_liberar(token_em(entrada, pos + 1));
+                        token_liberar(token_em(entrada, pos + 2));
+                        saida.add(t);
+                        pos += 3;
+                        feito = verdade;
+                    } senao {
+                        int indice = este.buscar(t.valor);
+                        se(indice >= 0) {
+                            este.pilha.add_tex(t.valor);
+                            este.expandir(este.corpoEm(indice), t, saida);
+                            este.pilha.tam--;
+                            token_liberar(t);
+                            pos++;
+                            feito = verdade;
+                        }
+                    }
+                }
+                se(!feito) {
+                    saida.add(t);
+                    pos++;
+                }
+            }
+        }
+        se(conds.tam > 0) {
+            Token o = conds.dados[conds.tam - 1].origem;
+            erro_pre("'#se' sem '#sefim'", o);
+        }
+        se(conds.dados != (BlocoCond*)0) conds.liberar();
+        mliberar(conds);
+        liberar_vetor(entrada); // só o array: cada token já foi movido pra saida ou liberado
+        Vetor<Token>* r = este.juntarTextos(saida);
+        mliberar(saida);
+        retorne r;
+    }
+
+    // índice da macro "nome", ou -1.
+    int buscar(car* nome) {
+        retorne este.nomes.buscar_tex(nome);
+    }
+
+    // macro do compilador: corpo é só o número "valor". Um "#macro" do usuário com o mesmo nome e corpo diferente dá erro de redefinição.
+    nulo defPredefinida(car* nome, longo valor) {
+        Vetor<Token>* corpo = novo_vetor_token();
+        car[24] num;
+        longotex(valor, num);
+        Token t;
+        t.tipo = TipoToken.NUMERO;
+        t.valor = texdup(num);
+        t.linha = 0;
+        corpo.add(t);
+        Token origem;
+        origem.tipo = TipoToken.MACRO;
+        origem.valor = 0;
+        origem.linha = 0;
+        este.def(nome, corpo, origem);
+        mliberar(corpo);
+    }
+
+    // "enum Nome { A, B = 5, C }" a partir de "pos"(no 'enum'): guarda "Nome.A", "Nome.B"... com o valor de cada um, sem consumir token. Enum sem nome ou mal formado fica pro Analisador.
+    nulo registrarEnum(Vetor<Token>* e, int pos) {
+        int i = pos + 1;
+        se(i >= e.tam || e.dados[i].tipo != TipoToken.IDENTIFICADOR) retorne;
+        car* nomeEnum = e.dados[i].valor;
+        i++;
+        se(i >= e.tam || e.dados[i].tipo != TipoToken.ABRE_CHAVE) retorne;
+        i++;
+        longo proximo = 0;
+        enq(i < e.tam && e.dados[i].tipo == TipoToken.IDENTIFICADOR) {
+            int iNome = i;
+            Acumulador* chave = novo_acumulador();
+            chave.add_tex(nomeEnum);
+            chave.add_car('.');
+            chave.add_tex(e.dados[iNome].valor);
+            i++;
+            se(i < e.tam && e.dados[i].tipo == TipoToken.IGUAL) {
+                i++;
+                se(i >= e.tam || e.dados[i].tipo != TipoToken.NUMERO) {
+                    chave.liberar();
+                    mliberar(chave);
+                    retorne;
+                }
+                proximo = texlongo(e.dados[i].valor);
+                i++;
+            }
+            int indice = este.constantesEnum.buscar_tex(chave.texto());
+            se(indice < 0) {
+                este.constantesEnum.add_tex(chave.texto());
+                este.valoresEnum.add(proximo);
+            } senao se(este.valoresEnum.dados[indice] != proximo) {
+                erro_pre3("constante '", chave.texto(), "' do enum redefinida com valor diferente", token_em(e, iNome));
+            }
+            proximo++;
+            chave.liberar();
+            mliberar(chave);
+            se(i < e.tam && e.dados[i].tipo == TipoToken.VIRGULA) i++;
+        }
+    }
+
+    // "Enum.CONST" a partir de "pos": true e o valor em "valor[0]" se for uma constante de enum já registrada.
+    bool buscarConstanteEnum(Vetor<Token>* e, int pos, longo* valor) {
+        se(este.constantesEnum.tam == 0 || pos + 2 >= e.tam) retorne falso;
+        se(e.dados[pos + 1].tipo != TipoToken.PONTO || e.dados[pos + 2].tipo != TipoToken.IDENTIFICADOR) retorne falso;
+        Acumulador* chave = novo_acumulador();
+        chave.add_tex(e.dados[pos].valor);
+        chave.add_car('.');
+        chave.add_tex(e.dados[pos + 2].valor);
+        int indice = este.constantesEnum.buscar_tex(chave.texto());
+        chave.liberar();
+        mliberar(chave);
+        se(indice < 0) retorne falso;
+        valor[0] = este.valoresEnum.dados[indice];
+        retorne verdade;
+    }
+
+    // "(NOME)" ou "(!NOME)" a partir de "pos[0]", logo depois da diretiva. Libera os tokens e deixa "pos[0]" depois do ')'.
+    bool lerCondicao(Vetor<Token>* e, int* pos, Token* diretiva) {
+        car* formato = "esperado '(NOME)' ou '(!NOME)' após a diretiva";
+        int i = pos[0];
+        se(i >= e.tam || e.dados[i].tipo != TipoToken.ABRE_PARENTESE) falhar_condicao(e, i, diretiva, formato);
+        i++;
+        bool nega = i < e.tam && e.dados[i].tipo == TipoToken.EXCLAMACAO;
+        se(nega) i++;
+        se(i >= e.tam || e.dados[i].tipo != TipoToken.IDENTIFICADOR) falhar_condicao(e, i, diretiva, formato);
+        bool definido = este.buscar(e.dados[i].valor) >= 0;
+        i++;
+        se(i >= e.tam || e.dados[i].tipo != TipoToken.FECHA_PARENTESE) falhar_condicao(e, i, diretiva, formato);
+        i++;
+        por(int k = pos[0]; k < i; k++) token_liberar(token_em(e, k));
+        pos[0] = i;
+        retorne definido != nega;
+    }
+
+    // copia "t" pra "saida" com a posição do ponto de uso, pras mensagens de erro apontarem pro lugar certo.
+    nulo copiarToken(Token* t, Token* uso, Vetor<Token>* saida) {
+        Token c;
+        c.tipo = t.tipo;
+        c.valor = texdup(t.valor);
+        c.linha = uso.linha;
+        c.coluna = uso.coluna;
+        c.tam = uso.tam;
+        c.arquivo = uso.arquivo;
+        saida.add(c);
+    }
+
+    bool mesmoCorpo(Vetor<Token>* a, Vetor<Token>* b) {
+        se(a.tam != b.tam) retorne falso;
+        por(int i = 0; i < a.tam; i++) {
+            se(a.dados[i].tipo != b.dados[i].tipo || !texcomp(a.dados[i].valor, b.dados[i].valor)) retorne falso;
+        }
+        retorne verdade;
+    }
+
+    // lê "#macro NOME corpo #macrofim" a partir de "pos"(no #macro), registra e devolve a posição depois do #macrofim.
+    int lerMacro(Vetor<Token>* entrada, int pos) {
+        Token origem = entrada.dados[pos];
+        origem.valor = 0;
+        token_liberar(token_em(entrada, pos));
+        pos++;
+        se(pos >= entrada.tam || entrada.dados[pos].tipo != TipoToken.IDENTIFICADOR) {
+            se(pos < entrada.tam) erro_pre("esperado nome da macro após '#macro'", token_em(entrada, pos));
+            senao erro_pre("esperado nome da macro após '#macro'", origem);
+        }
+        car* nome = texdup(entrada.dados[pos].valor);
+        token_liberar(token_em(entrada, pos));
+        pos++;
+
+        Vetor<Token>* corpo = novo_vetor_token();
+        enq(verdade) {
+            se(pos >= entrada.tam || entrada.dados[pos].tipo == TipoToken.FIM_ARQUIVO) {
+                liberar_tokens(corpo);
+                erro_pre3("macro '", nome, "' não foi fechada: falta '#macrofim'", origem);
+            }
+            se(entrada.dados[pos].tipo == TipoToken.MACRO) {
+                Token interno = entrada.dados[pos];
+                liberar_tokens(corpo);
+                erro_pre3("'#macro' dentro da macro '", nome, "'", interno);
+            }
+            se(entrada.dados[pos].tipo == TipoToken.MACROFIM) pare;
+            Token mover = entrada.dados[pos];
+            corpo.add(mover);
+            pos++;
+        }
+        token_liberar(token_em(entrada, pos));
+        pos++;
+        este.def(nome, corpo, origem);
+        mliberar(corpo);
+        mliberar(nome);
+        retorne pos;
+    }
+
+    // registra a macro. Repetir a mesma definição(biblioteca lida duas vezes) é aceito; corpo diferente é erro.
+    // fica com os tokens e o array de "corpo"(ou os libera, se a macro já existe). A struct é de quem chamou.
+    nulo def(car* nome, Vetor<Token>* corpo, Token* origem) {
+        int indice = este.buscar(nome);
+        se(indice >= 0) {
+            bool igual = este.mesmoCorpo(este.corpoEm(indice), corpo);
+            liberar_tokens(corpo);
+            se(!igual) erro_pre3("macro '", nome, "' redefinida com corpo diferente", origem);
+            retorne;
+        }
+        este.nomes.add_tex(nome);
+        Vetor<Token> c;
+        c.dados = corpo.dados;
+        c.tam = corpo.tam;
+        c.cap = corpo.cap;
+        este.corpos.add(c);
+    }
+
+    // copia o corpo pra "saida", expandindo macros dentro dele. Os tokens ganham a posição do ponto de uso.
+    nulo expandir(Vetor<Token>* corpo, Token* uso, Vetor<Token>* saida) {
+        por(int i = 0; i < corpo.tam; i++) {
+            Token* t = token_em(corpo, i);
+            bool tratado = falso;
+            se(t.tipo == TipoToken.IDENTIFICADOR) {
+                int indice = este.buscar(t.valor);
+                se(indice >= 0) {
+                    se(este.pilha.buscar_tex(t.valor) >= 0) erro_pre3("macro '", t.valor, "' se referencia a si mesma", uso);
+                    este.pilha.add_tex(t.valor);
+                    este.expandir(este.corpoEm(indice), uso, saida);
+                    este.pilha.tam--;
+                    tratado = verdade;
+                }
+            }
+            se(!tratado) este.copiarToken(t, uso, saida);
+        }
+    }
+
+    // junta TEXTO adjacente: "a" "b" vira "ab". Consome o array de "entrada"(a struct é de quem chamou).
+    Vetor<Token>* juntarTextos(Vetor<Token>* entrada) {
+        Vetor<Token>* saida = novo_vetor_token();
+        por(int i = 0; i < entrada.tam; i++) {
+            Token t = entrada.dados[i];
+            se(t.tipo == TipoToken.TEXTO && saida.tam > 0 && saida.dados[saida.tam - 1].tipo == TipoToken.TEXTO) {
+                Token* anterior = token_em(saida, saida.tam - 1);
+                longo a = textam(anterior.valor);
+                longo b = textam(t.valor);
+                anterior.valor = (car*)mrealocar(anterior.valor, a + b + 1);
+                por(longo k = 0; k <= b; k++) anterior.valor[a + k] = t.valor[k];
+                token_liberar(t);
+            } senao {
+                saida.add(t);
+            }
+        }
+        liberar_vetor(entrada);
+        retorne saida;
+    }
+
+    // lê o arquivo incluído só pra registrar as macros dele(e das que ele inclui). Arquivo que não abre é ignorado aqui: o CarregadorBiblis reporta o erro.
+    nulo varrerInclusao(car* caminhoRelativo, car* diretorio) {
+        car* resolvido = resolver_caminho_inclusao(caminhoRelativo, diretorio, este.raizBiblis);
+        car* absoluto = caminho_canonico(resolvido);
+        mliberar(resolvido);
+        se(absoluto == (car*)0) retorne;
+        se(este.arquivosVistos.buscar_tex(absoluto) >= 0) {
+            mliberar(absoluto);
+            retorne;
+        }
+        este.arquivosVistos.add_tex(absoluto);
+
+        car* conteudo = ler_arquivo_inteiro(absoluto);
+        se(conteudo == (car*)0) {
+            mliberar(absoluto);
+            retorne;
+        }
+        int idArquivo = registrar_fonte(absoluto, conteudo, verdade);
+        Vetor<Token>* tokens = novo_vetor_token();
+        bool ok = lexer_tokenizar(conteudo, idArquivo, tokens);
+        mliberar(conteudo);
+        se(!ok) {
+            // o erro léxico já foi registrado
+            liberar_tokens(tokens);
+            mliberar(tokens);
+            mliberar(absoluto);
+            lancar_pre();
+        }
+        car* pasta = diretorio_pai(absoluto);
+        Vetor<Token>* resultado = este.processar(tokens, pasta);
+        liberar_tokens(resultado);
+        mliberar(resultado);
+        mliberar(tokens);
+        mliberar(pasta);
+        mliberar(absoluto);
+    }
+}

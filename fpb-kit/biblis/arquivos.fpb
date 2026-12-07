@@ -28,6 +28,32 @@
         retorne verdade;
     }
 
+    // apaga um arquivo. Devolve falso em erro
+    estatico bool remover(car* caminho) {
+        longo r = #chamada_sistema REMOVER, -100, caminho, 0;
+        se(r < 0) retorne falso;
+        retorne verdade;
+    }
+
+    // apaga uma pasta vazia(AT_REMOVEDIR = 512)
+    estatico bool removerPasta(car* caminho) {
+        longo r = #chamada_sistema REMOVER, -100, caminho, 512;
+        se(r < 0) retorne falso;
+        retorne verdade;
+    }
+
+    // permissão 511 = 0777(antes do umask)
+    estatico bool criarPasta(car* caminho) {
+        longo r = #chamada_sistema CRIAR_PASTA, -100, caminho, 511;
+        se(r < 0) retorne falso;
+        retorne verdade;
+    }
+
+    // alvo de um link simbólico no buffer. Devolve os bytes escritos(negativo em erro). Não grava o 0 no fim
+    estatico longo lerLink(car* caminho, car* buffer, longo tam) {
+        retorne #chamada_sistema LER_LINK, -100, caminho, buffer, tam;
+    }
+
     longo ler(nulo* buffer, longo tam) {
         retorne #chamada_sistema LER, este.ad, buffer, tam;
     }

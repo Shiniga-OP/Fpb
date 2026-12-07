@@ -164,6 +164,7 @@ private:
                 if(se.temSenao) coletarDefinicoes(*se.senaoCorpo, defs);
                 esquecer(estado, defs);
             } else {
+                if(c.tipo == ComandoIR::Tipo::TENTAR_PEGAR || c.tipo == ComandoIR::Tipo::TENTAR_FIM) estado.conhecido.assign(total, false);
                 substituirOperandos(c, estado);
                 registrarDefinicao(c, estado);
             }

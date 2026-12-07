@@ -213,10 +213,17 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     size_t errosAntes = diagnosticos().size();
     if(funcao.ehNua && funcao.ehExcecao) falhar("Função '", funcao.nome, "' não pode ser '@nua' e '@excecao' ao mesmo tempo");
     if((funcao.ehNua || funcao.ehExcecao) && (funcao.parametros.tam > 0 || !funcao.tipoRetorno.ehNulo)) falhar("Função '", funcao.nome, "' com '@nua' ou '@excecao' não pode ter parâmetros nem retorno");
+    if(strcmp(funcao.nome, "inicio") == 0) {
+        int total = funcao.parametros.tam;
+        if(total != 0 && total != 2 && total != 3) falhar("Função 'inicio' deve ter 0 parâmetros, 2 ('int argc, car** argv') ou 3 ('int argc, car** argv, car** env')");
+        if(funcao.ehVariadica) falhar("Função 'inicio' não pode ser variádica");
+    }
     if(funcao.ehFinal) conferirFuncaoFinal(funcao);
     FuncaoIR funcaoIR;
     funcaoIR.iniciar();
     bytesArraysAtual = 0;
+    usaTentarAtual = false;
+    usaExcecaoAtual = false;
     funcaoIR.nome = strdup(funcao.nome);
     funcaoIR.ehExportada = funcao.ehExportada;
     funcaoIR.totalParametros = funcao.parametros.tam;
@@ -230,6 +237,9 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     // são pre-registrados aqui como REGISTRADOR, sem copia nenhuma. Novas
     // variáveis declaradas no corpo continuam alocando slots a partir daqui.
     ContextoFuncao ctx(funcao, dados);
+    ContextoFuncao* contextoAnterior = contextoAtual;
+    contextoAtual = &ctx;
+    iniciarInternosZerados = false;
     ctx.variaveisLocais.iniciar(funcao.parametros.tam);
     for(int i = 0; i < funcao.parametros.tam; i++) {
         ArgumentoIR arg = argumentoSlot(i, funcao.parametros[i].tipo);
@@ -250,7 +260,7 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
     funcaoIR.retornoLargura = funcao.tipoRetorno.ehNulo ? 8 : larguraDoTipo(funcao.tipoRetorno.tipo);
     gerarBlocoComandos(funcao.corpo, funcaoIR.instrucoes, ctx);
     const Comando* ultimo = funcao.corpo.tam > 0 ? &funcao.corpo[funcao.corpo.tam - 1] : nullptr;
-    bool terminaComRetorne = ultimo && ultimo->tipo == Comando::Tipo::RETORNE;
+    bool terminaComRetorne = ultimo && (ultimo->tipo == Comando::Tipo::RETORNE || ultimo->tipo == Comando::Tipo::LANCAR);
     // o ultimo ComandoIR emitido por uma chamada de sistema e a propria chamada(os auxiliares vem antes)
     bool terminaComSair = ultimo && ultimo->tipo == Comando::Tipo::CHAMADA_SISTEMA_CRUA && funcaoIR.instrucoes.tam > 0 && comandoCrahamadaTerminaProcesso(funcaoIR.instrucoes[funcaoIR.instrucoes.tam - 1]);
     if(!terminaComRetorne && !terminaComSair) emitirLiberacoesDeEscopo(0, false, funcaoIR.instrucoes, ctx);
@@ -268,11 +278,14 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, Vetor<Dad
         std::string nomeStr = funcao.nome;
         throw std::runtime_error("Função '" + nomeStr + "' precisa terminar com 'retorne <valor>;'");
     }
+    funcaoIR.usaTentar = usaTentarAtual;
+    funcaoIR.usaExcecao = usaExcecaoAtual;
     funcaoIR.bytesArrays = bytesArraysAtual;
     // total de slots de 16 bytes que o frame precisa: parâmetros +
     // variáveis declaradas(variaveisLocais.proximoSlot já contabiliza os dois).
     funcaoIR.totalSlots = ctx.variaveisLocais.proximoSlot;
     ctx.variaveisLocais.liberar();
+    contextoAtual = contextoAnterior;
     ctx.liberar();
 
     // comando com erro foi descartado do IR(ver gerarBlocoComandos): IR incompleto não passa pelo alocador, e o resultado nem vai ser montado

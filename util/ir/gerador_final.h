@@ -134,6 +134,7 @@ inline FluxoFinal GeradorIR::executarComandoFinal(const Comando& comando, Contex
                 fluxo = FluxoFinal::NORMAL;
                 break;
             }
+            fluxo = FluxoFinal::NORMAL; // CONTINUAR segue pro passo
             for(int i = 0; i < por.passo->tam; i++) executarComandoFinal((*por.passo)[i], ctx, retorno);
         }
         ctx.variaveisLocais.fecharEscopo(marca);
@@ -148,6 +149,7 @@ inline FluxoFinal GeradorIR::executarComandoFinal(const Comando& comando, Contex
         return FluxoFinal::RETORNAR;
     }
     if(comando.tipo == Comando::Tipo::PARE) return FluxoFinal::PARAR;
+    if(comando.tipo == Comando::Tipo::CONTINUE) return FluxoFinal::CONTINUAR;
     throw NaoConstanteFinal();
 }
 
@@ -291,8 +293,8 @@ inline void GeradorIR::conferirBlocoFinal(const Vetor<Comando>& corpo, const Dec
             conferirBlocoFinal(*comando.comandoPor.corpo, funcao);
         } else if(comando.tipo == Comando::Tipo::RETORNE) {
             if(comando.comandoRetorne.temValor) motivo = motivoExpressaoFinal(comando.comandoRetorne.valor);
-        } else if(comando.tipo != Comando::Tipo::PARE) {
-            motivo = "comando não permitido (só declaração, atribuição, se, enquanto, por, pare e retorne)";
+        } else if(comando.tipo != Comando::Tipo::PARE && comando.tipo != Comando::Tipo::CONTINUE) {
+            motivo = "comando não permitido (só declaração, atribuição, se, enquanto, por, pare, continue e retorne)";
         }
         if(motivo) registrarErroSemantico(std::runtime_error(std::string("Função 'final' '") + funcao.nome + "': " + motivo), comando.arquivo, comando.linha, comando.coluna, comando.tam);
     }

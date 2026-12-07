@@ -131,8 +131,80 @@ Sai do laço mais interno (`enquanto` ou `por`) e continua no comando seguinte a
 - Antes de sair, os destrutores das variáveis de classe declaradas dentro do corpo do laço rodam, igual ao `retorne` faz com o escopo da função. A variável declarada no início do `por` continua viva até o fim do `por`, que é onde ela é liberada.
 - Fora de um laço é erro: "'pare' só vale dentro de um laço". Um `se` sozinho não conta como laço.
 - O `;` final é opcional, como nos outros comandos.
+- Dentro de um `tentar` que está no laço, o `pare` também desfaz o contexto da exceção (veja `tentar`).
 
-Não existe comando para pular para a próxima volta. Para sair de dentro de uma função, use `retorne`.
+Para pular para a próxima volta sem sair do laço, use `continue`. Para sair de dentro de uma função, use `retorne`.
+
+## `continue`
+
+```
+por(int i = 0; i < n; i++) {
+    se(v[i] < 0) continue;
+    soma += v[i];
+}
+
+int i = 0;
+enquanto(i < n) {
+    i++;
+    se(v[i - 1] == 0) continue;
+    processar(v[i - 1]);
+}
+```
+
+Pula o resto do corpo do laço mais interno (`enquanto` ou `por`) e começa a próxima volta. Funciona de dentro de `se`/`senao` aninhados no laço, e em laços aninhados só afeta o que o contém.
+
+- Em um `enquanto`, o `continue` volta direto para a condição, que é avaliada de novo. Atenção: se a variável da condição só muda no fim do corpo, o `continue` pula essa mudança e o laço pode nunca terminar.
+- Em um `por`, o `continue` **executa o passo** antes de testar a condição. Isso é o contrário do `pare`, que pula o passo. No primeiro exemplo acima, o `i++` roda mesmo quando o `continue` é executado.
+- Antes de pular, os destrutores das variáveis de classe declaradas dentro do corpo do laço rodam, igual ao `pare`. A variável declarada no início do `por` continua viva, porque o `por` ainda não terminou.
+- Fora de um laço é erro: "'continue' só vale dentro de um laço". Um `se` sozinho não conta como laço.
+- O `;` final é opcional, como nos outros comandos.
+- Dentro de um `tentar` que está no laço, o `continue` também desfaz o contexto da exceção (veja `tentar`).
+
+## `tentar`, `pegar` e `lancar`
+
+Tratamento de exceções: `lancar` interrompe o fluxo normal, e o `pegar` do `tentar` ativo mais próximo continua dali.
+
+```
+#classe Erro {
+    int codigo;
+}
+
+nulo dividir(int a, int b) {
+    se(b == 0) {
+        Erro* e = novo Erro;
+        e.codigo = 7;
+        lancar e;
+    }
+}
+
+nulo inicio() {
+    tentar {
+        dividir(1, 0);
+        escreverl("não chega aqui");
+    } pegar(Erro* e) {
+        escreverf("erro %d\n", e.codigo);
+        apagar e;
+    }
+}
+```
+
+Formas:
+
+- `tentar { ... } pegar(Nome* e) { ... }`: o bloco do `pegar` roda se algo for lançado dentro do `tentar` (inclusive em funções chamadas por ele). `e` é a variável que recebe o valor lançado, e só existe dentro do `pegar`.
+- `lancar expressao;`: lança um ponteiro (de um espaço ou classe, ou qualquer endereço). `lançar` com acento também vale.
+
+Regras:
+
+- O `pegar` captura **qualquer** valor lançado, qualquer que seja o tipo: o `Nome*` só diz como `e` é visto dentro do bloco. Não há vários `pegar` por `tentar`, nem escolha pelo tipo.
+- Quem aloca o objeto lançado é o dono dele: o `pegar` precisa liberar com `apagar e;` quando for o caso.
+- **Nenhum destrutor roda** ao desfazer a pilha até o `pegar`: variáveis de classe declaradas entre o `tentar` e o `lancar` não são destruídas. Libere recursos antes de lançar, ou guarde-os em ponteiros que o `pegar` possa liberar.
+- `tentar` pode ser aninhado, e o `lancar` vai para o `pegar` mais interno ativo. Para repassar, lance de novo dentro do `pegar`.
+- Um `lancar` sem nenhum `tentar` ativo encerra o programa com código de saída 1.
+- `retorne`, `pare` e `continue` dentro de um `tentar` saem do bloco desfazendo o contexto da exceção, então o `tentar` deixa de estar ativo.
+- Uma função que tem `tentar` não usa registradores para as variáveis dela: tudo fica na pilha, para o valor ser o mesmo depois do desvio. O custo é só de velocidade.
+- Em `-O1`, a propagação de constantes esquece o que sabe na entrada do `pegar` (veja `otimizacoes.md`).
+
+Por dentro, o `tentar` guarda um contexto de 112 bytes (a pilha e os registradores salvos `x29` e `x19` a `x27`) numa lista ligada pelas globais `_excecao_topo` e `_excecao_atual`; o `lancar` restaura o contexto do topo e pula para o `pegar`.
 
 ## Condições
 
@@ -202,4 +274,9 @@ nulo avisar() {
 - A variável do início do `por` não existe depois dele.
 - Em `se(x = 5)`, a condição não é uma atribuição: não use `=` onde queria `==`.
 - `pare` dentro de um `se` sem `{ }` precisa ser o comando do `se`: em `se(x) a = 1; pare;`, o `pare` roda sempre.
-- `pare` é palavra reservada: não dá pra usar como nome de variável ou função.
+- `continue` dentro de um `se` sem `{ }` tem o mesmo cuidado do `pare`: em `se(x) a = 1; continue;`, o `continue` roda sempre.
+- Em um `enquanto`, o `continue` não executa nenhum passo. Se o avanço da variável da condição fica depois dele, o laço pode ficar preso. No `por` isso não acontece, porque o passo sempre roda.
+- `pare` e `continue` são palavras reservadas: não dá pra usar como nome de variável ou função. O mesmo vale para `tentar`, `pegar` e `lancar`.
+- `lancar` não roda destrutores: um objeto de classe com destrutor, declarado por valor entre o `tentar` e o `lancar`, vaza o que ele guardava.
+- O `pegar` pega tudo, inclusive o que não é do tipo declarado: lance sempre o mesmo tipo de ponteiro para o `pegar` poder usá-lo.
+- Esquecer o `pegar` depois de um `tentar` é erro de sintaxe, e um `lancar` fora de qualquer `tentar` ativo derruba o programa com código 1.

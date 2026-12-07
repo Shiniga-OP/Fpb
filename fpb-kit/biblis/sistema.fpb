@@ -44,4 +44,14 @@
     estatico nulo ceder() {
         #chamada_sistema CEDER;
     }
+
+    // pasta atual no buffer, com 0 no fim. Devolve o tamanho gravado(com o 0), ou negativo em erro
+    estatico longo pastaAtual(car* buffer, longo tam) {
+        retorne #chamada_sistema PASTA_ATUAL, buffer, tam;
+    }
+
+    // ioctl: "pedido" é o número do pedido do driver e "arg" o ponteiro dele
+    estatico longo controlar(int ad, longo pedido, nulo* arg) {
+        retorne #chamada_sistema CONTROLAR, ad, pedido, arg;
+    }
 }

@@ -37,6 +37,7 @@ inline void varrerBlocoParaUsos(const Vetor<ComandoIR>& bloco, UsosSlots& usos) 
             varrerBlocoParaUsos(*c.instrucaoEnquanto.comandosCondicao, usos);
             paraCadaOperando(c, registrarUsoArgumento, usos);
             varrerBlocoParaUsos(*c.instrucaoEnquanto.corpo, usos);
+            varrerBlocoParaUsos(*c.instrucaoEnquanto.passo, usos);
             for(int s = 0; s < usos.ultimaPos.tam; s++) {
                 if(usos.ultimaPos[s] >= posAntesDoLaco && usos.ultimaPos[s] <= usos.pos) {
                     usos.ultimaPos[s] = usos.pos;
@@ -69,7 +70,7 @@ inline void alocarRegistradores(FuncaoIR& funcaoIR) {
     int totalSlots = funcaoIR.totalSlots;
     funcaoIR.registradorDoSlot.iniciar();
     for(int i = 0; i < totalSlots; i++) funcaoIR.registradorDoSlot.empurrar(DONO_SLOT_NENHUM);
-    if(totalSlots == 0 || (funcaoIR.ehInicio && !funcaoIR.ehNua)) return;
+    if(totalSlots == 0 || (funcaoIR.ehInicio && !funcaoIR.ehNua) || funcaoIR.usaTentar) return;
 
     UsosSlots usos;
     usos.primeiraPos.iniciar();

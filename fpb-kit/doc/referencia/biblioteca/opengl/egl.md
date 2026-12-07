@@ -6,7 +6,7 @@ Liga o desenho à tela: escolhe a configuração, cria a superfície e o context
 #incluir "~opengl/egl.fpb"
 ```
 
-A biblioteca liga `libEGL` (`#ligar "EGL"`), então o executável é dinâmico (veja `diretivas.md`).
+A biblioteca liga `libEGL` (`#ligar "EGL"`), então o executável é dinâmico (veja `diretivas.md`). Ela inclui `~mem.fpb`.
 
 ## `ContextoEGL`
 
@@ -24,6 +24,8 @@ int a = ctx.altura();
 
 | Membro | O que faz |
 |---|---|
+| `ContextoEGL()` | construtor: chama `padrao()` |
+| `nulo padrao()` | põe os valores iniciais dos campos abaixo |
 | `int vermelho, verde, azul` | bits por cor pedidos (começam em 8) |
 | `int profundidade` | bits de profundidade (começa em 16) |
 | `int versao` | versão do cliente (começa em 2) |
@@ -33,7 +35,7 @@ int a = ctx.altura();
 | `int largura()` / `int altura()` | tamanho da superfície em pixels |
 | `nulo trocarBuffers()` | mostra o quadro desenhado |
 
-Ajuste os campos antes de `iniciar` se quiser outros valores. `iniciar` usa uma superfície de janela, tira o contexto como atual e pede a troca a cada atualização do vídeo (`trocarIntervalo(tela, 1)`).
+Como `ContextoEGL ctx;` já chama o construtor, os campos começam com os valores acima. Ajuste-os antes de `iniciar` se quiser outros. `iniciar` usa uma superfície de janela, tira o contexto como atual e pede a troca a cada atualização do vídeo (`trocarIntervalo(tela, 1)`).
 
 Para `idTela`, passe `(nulo*)0` (a tela padrão).
 

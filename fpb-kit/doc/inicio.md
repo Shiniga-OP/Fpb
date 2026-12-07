@@ -39,8 +39,10 @@ fpbc <arquivo.fpb> [opcoes]
 | `-s saida` | caminho do executável final |
 | `-asm` | mantém o arquivo `.asm` gerado |
 | `--alvo arquitetura-sistema` | escolhe o alvo. O `#alvo` do fonte vale mais |
+| `-O0` / `-O1` | nível de otimização. O padrão é `-O0` (nenhuma). Veja `otimizacoes.md` |
+| `-otimi-info` | mostra no `stderr` o que cada otimização alterou |
 | `-base endereco` | endereço do `.text` no executável (o `-Ttext` do `ld`) |
-| `-pie` | gera executável de posição independente. Em alguns alvos, é ligado sozinho quando o programa usa `#ligar` |
+| `-pie` | gera executável de posição independente. É ligado sozinho quando o programa usa `#ligar` e o alvo é Android (ou o ligador dinâmico é o `linker` do Android) |
 | `-interp caminho` | ligador dinâmico do executável. O padrão é o do próprio `fpbc` |
 | `-rota pasta` | pasta de bibliotecas, usada na ligação e gravada no executável |
 | `-diag` | só imprime os diagnósticos, sem montar nem ligar |
@@ -49,7 +51,9 @@ fpbc <arquivo.fpb> [opcoes]
 
 Se o arquivo de entrada for `-`, o código vem da entrada padrão e, sem `-s`, o programa é compilado, executado e apagado em seguida; o código de saída dele vira o do `fpbc`. Com um arquivo normal, o executável fica no disco.
 
-O `-base` serve para programas que não rodam sobre um sistema operacional (como um núcleo): o `inicio` fica sempre no primeiro endereço do binário (veja `referencia/funcoes.md`), então `-base` define onde ele é carregado.
+O alvo tem o formato `arquitetura-sistema` (por exemplo `arm64-linux`). Hoje só existe a arquitetura `arm64`; outra dá o erro "Arquitetura desconhecida".
+
+O `-base` serve para programas que não rodam sobre um sistema operacional (como um núcleo): ele define o endereço onde o `.text` é carregado. O ponto de entrada é o símbolo `inicio` (`-e inicio` no `ld`).
 
 ```
 fpbc nucleo.fpb -base 0x80000
@@ -74,6 +78,7 @@ Um arquivo `.fpb` é uma sequência de:
 
 - diretivas: `#incluir`, `#alvo`, `#ligar`, `#macro`... (veja `referencia/diretivas.md`);
 - tipos: `#espaco`, `#classe` e `#interface` (veja `referencia/espacos.md` e `referencia/classes.md`);
+- enumerações: `enum Nome { A, B }` (veja `referencia/tipos.md`);
 - variáveis globais: `estatico int x = 0;`;
 - funções (veja `referencia/funcoes.md`).
 
@@ -85,13 +90,14 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 
 | Página | Assunto |
 |---|---|
-| `referencia/tipos.md` | tipos, literais, conversões, arrays e constantes |
+| `referencia/tipos.md` | tipos, literais, conversões, arrays, constantes e `enum` |
 | `referencia/operadores.md` | operadores e precedência |
-| `referencia/comandos.md` | `se`, `enquanto`, `por`, atribuição, `retorne` |
+| `referencia/comandos.md` | `se`, `enquanto`, `por`, `pare`, `continue`, atribuição, `retorne`, `tentar` e `lancar` |
 | `referencia/funcoes.md` | funções, parâmetros, retorno, globais, `@nua` e `@excecao` |
 | `referencia/espacos.md` | tipos compostos |
 | `referencia/classes.md` | classes, construtores, herança, interfaces |
 | `referencia/diretivas.md` | `#incluir`, macros, condicionais, chamadas de sistema, instruções e registradores |
+| `referencia/otimizacoes.md` | `-O1` e as otimizações da IR |
 
 ## Palavras reservadas
 
@@ -99,9 +105,10 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 |---|---|
 | Tipos | `nulo` `int` `longo` `curto` `byte` `car` `bool` `flu` `dobro` |
 | Valores | `verdade` `falso` |
-| Controle | `se` `senao` (ou `senão`) `enquanto` (ou `enq`) `por` `retorne` |
+| Controle | `se` `senao` (ou `senão`) `enquanto` (ou `enq`) `por` `pare` `continue` `retorne` |
+| Exceções | `tentar` `pegar` `lancar` (ou `lançar`) |
 | Memória | `novo` `apagar` |
-| Declaração | `final` `estatico` `herda` `representante` |
-| Reservadas, sem uso hoje | `sem_sinal` `resolvec` |
+| Declaração | `final` `estatico` `enum` `herda` `representante` |
+| Reservada, sem uso hoje | `sem_sinal` |
 
 `bytes` não é uma palavra reservada, mas `bytes(...)` é tratado de forma especial (veja `referencia/tipos.md`).

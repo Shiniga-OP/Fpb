@@ -1,6 +1,6 @@
 # arquivos.fpb
 
-A classe `Arquivo`: abrir e ler arquivos. Só leitura.
+A classe `Arquivo`: abrir e ler arquivos, e operações básicas de pasta. Não escreve dentro de arquivos.
 
 ```
 #incluir "~arquivos.fpb"
@@ -15,8 +15,14 @@ A classe `Arquivo`: abrir e ler arquivos. Só leitura.
 | `longo ler(nulo* buffer, longo tam)` | lê até `tam` bytes; devolve quantos leu |
 | `longo tam()` | tamanho do arquivo em bytes |
 | `nulo fechar()` | fecha o arquivo |
+| `estatico bool Arquivo.remover(car* caminho)` | apaga um arquivo; `falso` em erro |
+| `estatico bool Arquivo.removerPasta(car* caminho)` | apaga uma pasta vazia; `falso` em erro |
+| `estatico bool Arquivo.criarPasta(car* caminho)` | cria uma pasta com permissão 0777 (antes do umask); `falso` em erro |
+| `estatico longo Arquivo.lerLink(car* caminho, car* buffer, longo tam)` | grava o alvo de um link simbólico em `buffer`; devolve os bytes escritos, ou negativo em erro |
 
 Campos: `int ad` (o descritor do sistema) e `car* caminho` (o mesmo ponteiro recebido em `abrir`, sem cópia).
+
+Há também a constante `Arquivo.separador`: 47 (`/`) em Linux e Android, 92 (`\`) em Windows.
 
 ## Ler um arquivo inteiro
 
@@ -55,5 +61,8 @@ nulo inicio() {
 - `fechar` não libera o objeto, e `apagar` não fecha o arquivo. Faça os dois.
 - `ler` não coloca o 0 final: se vai tratar como texto, reserve um byte a mais e grave o 0 você mesmo.
 - `caminho` não é copiado: o texto precisa continuar vivo enquanto o `Arquivo` for usado.
-- Não existe escrita, criação nem remoção de arquivos nesta biblioteca.
+- Não existe escrita de conteúdo nem criação de arquivos: só leitura, remoção e criação de pastas.
+- `removerPasta` só apaga pasta vazia, e `remover` não apaga pasta.
+- `lerLink` não grava o 0 final: use `tam - 1` e grave o 0 você mesmo, como em `ler`.
+- `criarPasta` falha se a pasta já existe.
 - `existe` abre e fecha o arquivo: falha também quando não há permissão de leitura.

@@ -38,6 +38,8 @@ public:
     Vetor<Vetor<Token>> corpos; // dono: Preprocessador. paralelo a nomes
     VetorStr arquivosVistos; // caminhos absolutos já varridos
     VetorStr pilha; // macros sendo expandidas agora, pra barrar recursão
+    VetorStr constantesEnum; // "Enum.CONST" de cada constante de enum já vista, em qualquer arquivo
+    Vetor<long> valoresEnum; // paralelo a constantesEnum
     std::string raizBiblis = raizBiblisPadrao(); // raiz das bibliotecas, usada nos "~caminho"
 
     Preprocessador() {
@@ -45,6 +47,8 @@ public:
         corpos.iniciar();
         arquivosVistos.iniciar();
         pilha.iniciar();
+        constantesEnum.iniciar();
+        valoresEnum.iniciar();
     }
 
     Preprocessador(const Preprocessador&) = delete;
@@ -59,6 +63,8 @@ public:
         corpos.liberar();
         arquivosVistos.liberar();
         pilha.liberar();
+        constantesEnum.liberar();
+        valoresEnum.liberar();
     }
 
     // consome "entrada"(os tokens são movidos ou liberados aqui) e devolve o vetor já expandido. "diretorio" resolve os "#incluir" relativos.
@@ -132,6 +138,7 @@ public:
             if(t.tipo == TipoToken::MACROFIM) {
                 throw erroNoToken(ERRO_PRE, "'#macrofim' sem '#macro'", t);
             }
+            if(t.tipo == TipoToken::ENUM) registrarEnum(entrada, pos); // só registra: os tokens seguem pro Analisador
             if(t.tipo == TipoToken::INCLUIR && pos + 1 < entrada.tam && entrada[pos + 1].tipo == TipoToken::TEXTO) {
                 varrerInclusao(entrada[pos + 1].valor, diretorio);
                 saida.empurrar(t);
@@ -140,6 +147,18 @@ public:
                 continue;
             }
             if(t.tipo == TipoToken::IDENTIFICADOR) {
+                long valorEnum;
+                if(buscarConstanteEnum(entrada, pos, valorEnum)) {
+                    // "Enum.CONST"(3 tokens) vira só o número, na posição de "Enum"
+                    free(t.valor);
+                    t.valor = strdup(std::to_string(valorEnum).c_str());
+                    t.tipo = TipoToken::NUMERO;
+                    entrada[pos + 1].liberar();
+                    entrada[pos + 2].liberar();
+                    saida.empurrar(t);
+                    pos += 3;
+                    continue;
+                }
                 int indice = buscar(t.valor);
                 if(indice >= 0) {
                     pilha.empurrar(t.valor);
@@ -180,6 +199,48 @@ public:
         def(nome, corpo, origem);
     }
 private:
+    // "enum Nome { A, B = 5, C }" a partir de "pos"(no 'enum'): guarda "Nome.A", "Nome.B"... com o valor de cada um, sem consumir token. Enum sem nome ou mal formado fica pro Analisador.
+    void registrarEnum(const Vetor<Token>& e, int pos) {
+        int i = pos + 1;
+        if(i >= e.tam || e[i].tipo != TipoToken::IDENTIFICADOR) return;
+        std::string nomeEnum = e[i].valor;
+        i++;
+        if(i >= e.tam || e[i].tipo != TipoToken::ABRE_CHAVE) return;
+        i++;
+        long proximo = 0;
+        while(i < e.tam && e[i].tipo == TipoToken::IDENTIFICADOR) {
+            const Token& nome = e[i];
+            std::string chave = nomeEnum + "." + nome.valor;
+            i++;
+            if(i < e.tam && e[i].tipo == TipoToken::IGUAL) {
+                i++;
+                if(i >= e.tam || e[i].tipo != TipoToken::NUMERO) return;
+                proximo = strtol(e[i].valor, nullptr, 0);
+                i++;
+            }
+            int indice = constantesEnum.buscar(chave.c_str());
+            if(indice < 0) {
+                constantesEnum.empurrar(chave.c_str());
+                valoresEnum.empurrar(proximo);
+            } else if(valoresEnum[indice] != proximo) {
+                throw erroNoToken(ERRO_PRE, "constante '" + chave + "' do enum redefinida com valor diferente", nome);
+            }
+            proximo++;
+            if(i < e.tam && e[i].tipo == TipoToken::VIRGULA) i++;
+        }
+    }
+
+    // "Enum.CONST" a partir de "pos": true e o valor em "valor" se for uma constante de enum já registrada.
+    bool buscarConstanteEnum(const Vetor<Token>& e, int pos, long& valor) {
+        if(constantesEnum.tam == 0 || pos + 2 >= e.tam) return false;
+        if(e[pos + 1].tipo != TipoToken::PONTO || e[pos + 2].tipo != TipoToken::IDENTIFICADOR) return false;
+        std::string chave = std::string(e[pos].valor) + "." + e[pos + 2].valor;
+        int indice = constantesEnum.buscar(chave.c_str());
+        if(indice < 0) return false;
+        valor = valoresEnum[indice];
+        return true;
+    }
+
     // "(NOME)" ou "(!NOME)" a partir de "pos", logo depois da diretiva. Libera os tokens e deixa "pos" depois do ')'.
     [[noreturn]] static void falharCondicao(const Vetor<Token>& e, int i, const Token& diretiva, const std::string& mensagem) {
         if(i < e.tam) throw erroNoToken(ERRO_PRE, mensagem, e[i], notaEncontrado(e[i]));

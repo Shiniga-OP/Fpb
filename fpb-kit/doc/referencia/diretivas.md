@@ -56,7 +56,28 @@ A troca é só de texto. Use parênteses no corpo se ele for uma conta: com `#ma
 
 ### Macros do compilador
 
-O compilador define sozinho, com o valor 1, macros que dizem qual é o alvo da compilação (a arquitetura e o sistema). Elas servem para `#se`.
+O compilador define sozinho, com o valor 1, macros que dizem qual é o alvo da compilação. Elas servem para `#se`.
+
+| Macro | Definida quando |
+|---|---|
+| `__ARM64__` | a arquitetura é `arm64` |
+| `__LINUX__` | o sistema é Linux ou Android |
+| `__ANDROID__` | o sistema é Android |
+| `__WIN__` | o sistema é Windows |
+
+Como `__LINUX__` também vale no Android, teste `__ANDROID__` primeiro quando precisar diferenciar os dois:
+
+```
+#se(__ANDROID__)
+    #macro CAMINHO
+        "/data/local/tmp"
+    #macrofim
+#senaose(__LINUX__)
+    #macro CAMINHO
+        "/tmp"
+    #macrofim
+#sefim
+```
 
 ## Compilação condicional
 
@@ -109,31 +130,38 @@ Chama o sistema operacional direto, sem biblioteca.
 
 Forma: `#chamada_sistema id, arg1, arg2, ...;`
 
-- `id` é um número **da linguagem**, não o da chamada real, e precisa ser constante. Cada arquitetura traduz para o número certo.
+- `id` é um número **da linguagem**, não o da chamada real, e precisa ser constante. Cada arquitetura traduz para o número certo. A biblioteca `sischamada.fpb` dá nome a cada um (veja `sischamada.md`).
 - Os demais valores vão na ordem para os argumentos da chamada, no máximo 6.
 - Um texto literal vira o endereço dele.
 
-| id | Chamada |
-|---|---|
-| 1 | escrever |
-| 2 | sair |
-| 3 | alocar |
-| 4 | liberar |
-| 5 | aleatório |
-| 6 | abrir |
-| 7 | fechar |
-| 8 | ler |
-| 9 | posicionar |
-| 10 | clone |
-| 11 | futex |
-| 12 | sair em grupo |
-| 13 | relógio |
-| 14 | dormir |
-| 15 | PID |
-| 16 | TID |
-| 17 | ceder |
-| 18 | executar |
-| 19 | esperar |
+| id | Chamada | Número em ARM64 Linux |
+|---|---|---|
+| 1 | escrever | 64 |
+| 2 | sair | 93 |
+| 3 | alocar | 222 |
+| 4 | liberar | 215 |
+| 5 | aleatório | 278 |
+| 6 | abrir | 56 |
+| 7 | fechar | 57 |
+| 8 | ler | 63 |
+| 9 | posicionar | 62 |
+| 10 | clone | 220 |
+| 11 | futex | 98 |
+| 12 | sair em grupo | 94 |
+| 13 | relógio | 113 |
+| 14 | dormir | 101 |
+| 15 | PID | 172 |
+| 16 | TID | 178 |
+| 17 | ceder | 124 |
+| 18 | executar | 221 |
+| 19 | esperar | 260 |
+| 20 | cano | 59 |
+| 21 | duplicar | 24 |
+| 22 | remover | 35 |
+| 23 | ler link | 78 |
+| 24 | pasta atual | 17 |
+| 25 | criar pasta | 34 |
+| 26 | controlar | 29 |
 
 Para guardar o retorno (sempre 8 bytes), use como valor:
 
@@ -268,10 +296,13 @@ nulo caso_sincrona() {
 | Anotação | Onde | O que faz |
 |---|---|---|
 | `@exportar` | antes de uma função | exporta a função e a torna raiz de compilação (veja `funcoes.md`) |
+| `@exportar` | antes de uma `#classe` | exporta a classe: os métodos que não são `@unico` passam pela tabela de métodos (veja `classes.md`) |
 | `@nua` | antes de uma função | função sem prólogo, epílogo nem `ret` (veja `funcoes.md`) |
 | `@excecao` | antes de uma função | tratador de exceção: salva o estado e termina em `eret` (veja `funcoes.md`) |
 | `@alinhado(n)` | antes de um array global | alinha o array em `n` bytes (veja `tipos.md`) |
 | `@sobrepor` | antes de um método | marca a redefinição de um método da base (veja `classes.md`) |
+| `@unico` | antes de um método | o método não pode ser sobreposto, e é chamado direto (veja `classes.md`) |
+| `@consulta` | antes de um método de `#interface` | método que pergunta por outra interface (veja `classes.md`) |
 | `@lista` | antes de um método | marca o método que recebe cada item de `{ a, b }` (veja `classes.md`) |
 
 ## Modelos
@@ -319,6 +350,7 @@ apagar p;
 - Esquecer `#sefim` ou `#macrofim` é erro, e o erro aponta para o início do bloco.
 - `#alvo` só é lido no arquivo principal.
 - Um caminho `"~..."` sem `FPB_RAIZ` definida é procurado a partir da pasta atual.
+- `__LINUX__` vale também no Android: para tratar só o Linux "puro", teste `__ANDROID__` antes.
 - `#instrucao` não confere o contexto: usar `SAIR_EXCECAO` ou `SIS_CHAMADA` fora do nível certo trava ou derruba o programa na execução, sem erro de compilação.
 - Os registradores de `#ler_reg` e `#escrever_reg` são da arquitetura: o nome precisa existir no alvo escolhido.
 - `QUADRO_EXCECAO` não vale fora de `@excecao`, e escrever em posições além de 33 corrompe a pilha do tratador.

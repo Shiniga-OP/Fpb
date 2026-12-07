@@ -29,6 +29,7 @@ Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou
 ## Campos
 
 - Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`).
+- Campo de instância também pode ser **outro espaço ou classe por valor** (`Nome campo;`): ele mora dentro do objeto, é construído junto com ele e destruído junto com ele (veja `espacos.md`). O construtor e o destrutor do campo rodam sozinhos, nesta ordem: os campos internos são construídos antes do corpo do construtor da classe, e destruídos depois do corpo do destrutor.
 - Campo estático: `estatico tipo nome [= valor];`. É uma declaração igual à de uma global de topo (veja `funcoes.md`), com o nome `Classe.campo`. Não entra no corpo do objeto. Acesso por `Classe.campo` ou por um objeto.
 - Vale qualquer tipo que uma global aceita: escalares (`int`, `longo`, `flu`, `dobro`, `car*`...), `Nome*`, `Nome` por valor e array (`estatico int[4] v;`). O valor inicial segue as regras das globais: número, texto constante em `car*`, ou `novo Nome(...)` em ponteiro de espaço. Sem valor, o escalar começa em zero e o ponteiro começa nulo.
 - A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.
@@ -60,7 +61,7 @@ Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou
 
 ## Métodos
 
-Sintaxe: `[@sobrepor] [estatico] tipoRetorno nome(parametros) { corpo }`
+Sintaxe: `[@sobrepor] [@unico] [estatico] tipoRetorno nome(parametros) { corpo }`
 
 ```
 c.somar(5);
@@ -70,9 +71,36 @@ Limites.contar();
 
 - `x.metodo(args)` chama `Classe_metodo(x, args)`.
 - `Classe.metodo(args)` chama um método `estatico`, que não recebe `este`.
-- Métodos de instância são **virtuais**: o método executado é o da **classe real** do objeto, não o do tipo declarado da variável. Se `x` é declarado como `Base*` mas aponta para uma `Derivada` que sobrepõe o método, roda o da `Derivada`. A busca começa na classe real e sobe pela cadeia de bases.
-- Métodos `estatico` não recebem `este` e não são virtuais.
+- Métodos `estatico` não recebem `este` e nunca passam pela tabela de métodos.
 - O receptor pode ser qualquer expressão que resulte em um objeto: `a.b.metodo()` e `lista[i].metodo()`.
+
+### Chamada direta e tabela de métodos
+
+Uma classe só paga o custo da chamada virtual quando precisa dela. Há duas formas de chamar um método de instância:
+
+- **Chamada direta:** o compilador chama `Classe_metodo` diretamente, pelo tipo declarado da variável. É a forma usada por padrão.
+- **Pela tabela de métodos:** o objeto guarda, nos 8 primeiros bytes, o endereço de uma tabela com os métodos da classe real, e a chamada lê o endereço dali. O método executado é o da **classe real** do objeto, não o do tipo declarado da variável.
+
+A tabela existe (e o cabeçalho de 8 bytes é acrescentado ao objeto, empurrando os campos para a posição 8) quando a hierarquia da classe tem **algum `@sobrepor`**, ou quando a classe é `@exportar`. Todas as classes da mesma hierarquia (a base e as derivadas) passam a ter o cabeçalho, para um `Base*` poder apontar para qualquer uma.
+
+Quando a tabela existe, todo método de instância que não é `@unico` é chamado por ela. Se `x` é declarado como `Base*` mas aponta para uma `Derivada` que sobrepõe o método, roda o da `Derivada`. Métodos `@unico` continuam sendo chamados direto.
+
+Sem `@sobrepor` e sem `@exportar`, não há tabela: o objeto não tem cabeçalho, a chamada é direta, e não existe custo extra. Ou seja, só há comportamento "virtual" onde o programa o pede.
+
+### `@exportar` em uma classe
+
+```
+@exportar
+#classe Plugin {
+    int valor;
+
+    int obter() {
+        retorne valor;
+    }
+}
+```
+
+`@exportar` antes de `#classe` força a tabela de métodos nessa classe e na hierarquia dela, de modo que um código de fora (outra biblioteca, outro idioma) possa chamar os métodos pela tabela, como em uma `#interface`. Os métodos `@unico` ficam de fora da tabela e são chamados direto.
 
 ## Construtor
 
@@ -90,6 +118,7 @@ Contador* d = novo Contador(10);
 - `Contador c;` chama o construtor sem argumentos (só `este`), se existir. Senão, zera os campos.
 - `novo Contador(10)` aloca na memória RAM, chama o construtor e devolve o ponteiro. Também vale como valor inicial de uma global: `estatico Contador* g = novo Contador(10);` (a construção roda quando o programa inicia), e `estatico Contador g = novo Contador(10);` para a global por valor.
 - `Contador x = valor;`, quando `valor` não é um `Contador`, chama o construtor com 1 parâmetro. Serve como conversão: com uma classe `Texto` que tem `Texto(car* origem)`, `Texto t = "abc";` funciona.
+- Com tabela de métodos, o construtor grava o endereço da tabela da classe real no cabeçalho antes de rodar o corpo.
 
 Sem construtor, a lista `{ a, b }` dá um valor por campo, como em um espaço.
 
@@ -102,6 +131,7 @@ Sem construtor, a lista `{ a, b }` dá um valor por campo, como em um espaço.
 - Em uma atribuição `x = y` de variável por valor, o conteúdo antigo de `x` é liberado antes de receber o novo.
 - Para objetos alocados na memória RAM (`Nome*`), nada é automático: use `apagar p;`, que chama o destrutor e devolve a memória (exige `mliberar` da biblioteca de memória).
 - Com herança, o destrutor da classe roda primeiro e depois o de cada base.
+- Os destrutores **não** rodam quando uma exceção (`lancar`) desfaz a pilha (veja `comandos.md`).
 
 ## Cópia e transferência
 
@@ -159,13 +189,13 @@ Regras:
 ```
 
 - Os campos da base vêm primeiro na disposição, então um `Cao*` serve onde se espera um `Animal*`.
-- Métodos são procurados a partir da classe real do objeto, subindo a cadeia de bases (veja Métodos).
+- Como `Cao` tem um `@sobrepor`, a hierarquia ganha a tabela de métodos: `Animal` e `Cao` passam a ter o cabeçalho de 8 bytes, e `obterIdade` é chamado pela tabela (veja Métodos).
 - `@sobrepor` é **obrigatório** ao redefinir um método que já existe em uma base, e é **erro** se nenhuma base tem o método. Construtor e destrutor não precisam dele.
 - A base precisa existir, não pode haver herança circular, e um campo não pode repetir o nome de um campo da base.
 
 ### `@unico`
 
-Todo método de instância pode ser sobreposto por uma classe derivada. `@unico` impede isso: marca o método como definitivo.
+Todo método de instância pode ser sobreposto por uma classe derivada. `@unico` impede isso: marca o método como definitivo, e ele é chamado direto, sem passar pela tabela de métodos.
 
 ```
 #classe Ser {
@@ -181,17 +211,18 @@ Todo método de instância pode ser sobreposto por uma classe derivada. `@unico`
 
 #classe Humano herda Ser {
     @sobrepor
-    nulo info() {                  // vale: info não é @unico
+    nulo info() {
         escreverf("Humano, categoria: %t\n", este.categ());
     }
-
-    // @sobrepor car* categ() { ... }   // erro de compilação: categ é @unico
 }
 ```
+
+Na classe `Humano`, `@sobrepor car* categ() { ... }` seria erro de compilação, porque `categ` é `@unico`; já `info` pode ser sobreposto.
 
 - `@unico` vai antes do método, como `@sobrepor`.
 - Sobrepor um método `@unico` de uma base é **erro de compilação**.
 - Um método que sobrepõe outro (`@sobrepor`) também pode ser `@unico`, para travar a cadeia daquele ponto em diante.
+- Marcar como `@unico` os métodos que nunca serão sobrepostos é a forma de manter a chamada direta (mais rápida) em uma classe que tem tabela de métodos.
 
 ## `@lista`
 
@@ -252,7 +283,7 @@ nulo usar(Leitor* l) {
 
 Como funciona:
 
-- O objeto é um `Interface*`. Os primeiros 8 bytes dele (`obj[0]`) guardam o endereço da tabela de funções, e a posição de cada método na tabela é a **ordem de declaração** na interface. Quem cria o objeto monta a tabela: a linguagem só lê.
+- O objeto é um `Interface*`. Os primeiros 8 bytes dele (`obj[0]`) guardam o endereço da tabela de funções, e a posição de cada método na tabela é a **ordem de declaração** na interface. Quem cria o objeto monta a tabela: a linguagem só lê. Uma classe `@exportar` monta uma tabela desse mesmo formato (veja Métodos).
 - `obj.metodo(args)` lê a tabela, pega a função da posição do método e chama por endereço, passando `obj` como primeiro argumento (o `este`). No máximo 8 argumentos inteiros e 8 flutuantes.
 - Não há conferência de assinatura em tempo de execução: a tabela precisa bater com a declaração.
 - Um método com retorno pode ser usado como valor. Um método `nulo` não.
@@ -288,4 +319,6 @@ Essa forma só vale quando há **um único argumento**, que é um identificador,
 - `@lista` não vale em estático, construtor nem destrutor.
 - Chamar um método em algo que não é um objeto dá erro ("não é um espaço, não tem métodos").
 - Em `#interface`, a ordem dos métodos é a posição na tabela de funções: reordenar a declaração quebra a compatibilidade com quem criou o objeto.
+- Sem `@sobrepor` na hierarquia e sem `@exportar`, os métodos **não** são virtuais: chamar pelo tipo declarado da variável chama o método desse tipo.
+- Um objeto de uma hierarquia com tabela tem 8 bytes a mais: o `bytes(Classe)` já os conta, mas qualquer conta feita à mão sobre os campos erra por 8.
 - Nomes que começam com `.` (como `.criar` e `.liberar`, os nomes internos do construtor e do destrutor) não podem ser escritos no código fonte.

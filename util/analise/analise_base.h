@@ -18,6 +18,8 @@ inline Programa Analisador::analisar() {
                 programa.espacos.empurrar(analisarEspaco());
             } else if(verificar(TipoToken::CLASSE) || verificar(TipoToken::INTERFACE)) {
                 analisarClasse(programa);
+            } else if(verificar(TipoToken::ENUM)) {
+                analisarEnum();
             } else if(verificar(TipoToken::FINAL) || verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
                 programa.funcoes.empurrar(analisarFuncao());
             } else if(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {
@@ -143,7 +145,12 @@ inline TipoVariavel Analisador::analisarTipoValor(const char* mensagemErro) {
     else tipo = TipoVariavel::CURTO;
     if(verificar(TipoToken::VEZES)) {
         pos++;
-        return ponteiroDoTipo(tipo);
+        tipo = ponteiroDoTipo(tipo);
+        // "car**": único ponteiro duplo(argv/env). Só car* ganha o segundo '*'
+        if(tipo == TipoVariavel::CAR_PONTEIRO && verificar(TipoToken::VEZES)) {
+            pos++;
+            return TipoVariavel::CAR_PONTEIRO2;
+        }
     }
     return tipo;
 }
@@ -167,8 +174,8 @@ inline void Analisador::sincronizar(size_t inicio, bool topo) {
         TipoToken t = atual().tipo;
         if(!primeiro) {
             if(chaves == 0 && parenteses == 0) {
-                if(topo && (t == TipoToken::INCLUIR || t == TipoToken::LIGAR || t == TipoToken::ALVO || t == TipoToken::ESPACO || t == TipoToken::CLASSE || t == TipoToken::INTERFACE)) return;
-                if(!topo && (t == TipoToken::SE || t == TipoToken::ENQUANTO || t == TipoToken::POR || t == TipoToken::RETORNE || t == TipoToken::APAGAR || t == TipoToken::PARE)) return;
+                if(topo && (t == TipoToken::INCLUIR || t == TipoToken::LIGAR || t == TipoToken::ALVO || t == TipoToken::ESPACO || t == TipoToken::CLASSE || t == TipoToken::INTERFACE || t == TipoToken::ENUM)) return;
+                if(!topo && (t == TipoToken::SE || t == TipoToken::ENQUANTO || t == TipoToken::POR || t == TipoToken::RETORNE || t == TipoToken::APAGAR || t == TipoToken::PARE || t == TipoToken::CONTINUE || t == TipoToken::TENTAR || t == TipoToken::LANCAR)) return;
             }
             if(!topo && t == TipoToken::FECHA_CHAVE && chaves == 0) return;
         }

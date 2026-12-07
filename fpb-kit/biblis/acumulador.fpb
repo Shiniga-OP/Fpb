@@ -1,0 +1,73 @@
+// ~acumulador.fpb
+#incluir "mem.fpb"
+#incluir "texs.fpb"
+
+// buffer de texto que cresce sozinho (substitui o ostringstream do compilador em C++)
+#classe Acumulador {
+    representante car* dados;
+    longo tam;
+    longo cap;
+
+    nulo iniciar() {
+        este.dados = (car*)0;
+        este.tam = 0;
+        este.cap = 0;
+    }
+    nulo liberar() {
+        se(este.dados != (car*)0) mliberar(este.dados);
+        este.iniciar();
+    }
+    nulo limpar() {
+        este.tam = 0;
+    }
+
+    // garante espaço para "extra" bytes mais o terminador
+    nulo reservar(longo extra) {
+        longo precisa = este.tam + extra + 1;
+        se(precisa <= este.cap) retorne;
+        longo nova = este.cap ? este.cap : 64;
+        enq(nova < precisa) nova = nova * 2;
+        este.dados = (car*)mrealocar(este.dados, nova);
+        este.cap = nova;
+    }
+
+    nulo add(car* txt, longo n) {
+        este.reservar(n);
+        por(longo i = 0; i < n; i++) {
+            este.dados[este.tam + i] = txt[i];
+        }
+        este.tam += n;
+        este.dados[este.tam] = 0;
+    }
+    nulo add_car(car c) {
+        este.reservar(1);
+        este.dados[este.tam] = c;
+        este.tam++;
+        este.dados[este.tam] = 0;
+    }
+    nulo add_tex(car* txt) {
+        este.add(txt, textam(txt));
+    }
+    nulo add_int(int n) {
+        car[24] buf;
+        inttex(n, buf);
+        este.add_tex(buf);
+    }
+    nulo add_longo(longo n) {
+        car[24] buf;
+        longotex(n, buf);
+        este.add_tex(buf);
+    }
+    nulo add_dobro(dobro n, int casas) {
+        car[48] buf;
+        dobrotex(n, casas, buf);
+        este.add_tex(buf);
+    }
+
+    // texto terminado em 0 (vale até a próxima alteração)
+    car* texto() {
+        este.reservar(0);
+        este.dados[este.tam] = 0;
+        retorne este.dados;
+    }
+}

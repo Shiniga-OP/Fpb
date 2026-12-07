@@ -32,6 +32,7 @@ Todo ponteiro ocupa 8 bytes (um endereço). Escreva `*` depois do tipo:
 | Tipo | Aponta para |
 |---|---|
 | `int*`, `longo*`, `curto*`, `byte*`, `car*`, `bool*`, `flu*`, `dobro*` | elementos do tipo indicado |
+| `car**` | um vetor de textos (`car*`); é o **único** ponteiro duplo |
 | `nulo*` | endereço genérico, sem tipo de elemento |
 | `Nome*` | um espaço (ou classe) chamado `Nome` |
 
@@ -41,6 +42,8 @@ Indexar um ponteiro com `p[i]` anda de `i` em `i` elementos, o endereço é `p +
 car* texto = "ola";
 car primeira = texto[0];
 ```
+
+`car**` existe para os argumentos de `inicio` (`car** argv`, `car** env`: veja `funcoes.md`) e para vetores de textos. `argv[1]` é um `car*`, e `argv[1][0]` é o primeiro caractere dele. Qualquer outro ponteiro duplo (`int**`, `Nome**`) é erro.
 
 `nulo` sozinho não é tipo de valor: serve apenas como tipo de retorno (função sem retorno) ou em `nulo*`. Em uma expressão, `nulo` vale 0.
 
@@ -101,14 +104,37 @@ car[16] buffer;
 
 Se a lista de inicialização tem menos valores que o tamanho, os que faltam ficam zerados. Mais valores que o tamanho é erro. Sem lista, o conteúdo não é inicializado.
 
-Um array também pode ser global, com `estatico`. Ele mora na memória estática do programa, não na pilha:
+### Tamanho pela lista
+
+Com uma lista de inicialização, o tamanho pode ficar de fora: `tipo[] nome = { ... };` usa a quantidade de valores da lista.
+
+```
+int[] primos = { 2, 3, 5, 7, 11 };
+estatico dobro[] pesos = { 0.5, 1.5, 2.5 };
+```
+
+Aqui `primos` tem 5 elementos. Sem lista, `tipo[]` é erro, porque não há de onde tirar o tamanho. A lista não pode ser vazia.
+
+### Arrays de textos
+
+`car*[N]` é um array de `N` textos. Cada elemento ocupa 8 bytes (um `car*`), e a lista aceita textos literais.
+
+```
+car*[3] dias = { "seg", "ter", "qua" };
+car*[] nomes = { "ana", "bia" };
+escreverl(dias[1]);
+```
+
+O mesmo vale como global: `estatico car*[] nomes = { "ana", "bia" };`. Sem valor, um elemento fica nulo (zero).
+
+Um array global também pode ser declarado com `estatico`. Ele mora na memória estática do programa, não na pilha:
 
 ```
 estatico int[5] primos = { 2, 3, 5, 7, 11 };
 estatico int[4] zerados;
 ```
 
-- A lista de um array global só aceita números constantes (e `@funcao`, em array de `longo`: veja abaixo). Os elementos que faltam, e todos os de um array sem lista, ficam zerados.
+- A lista de um array global só aceita números constantes (e `@funcao`, em array de `longo`: veja abaixo; e textos literais, em array de `car*`). Os elementos que faltam, e todos os de um array sem lista, ficam zerados.
 - O tamanho precisa ser maior que zero.
 - Dentro das funções o nome é usado como qualquer array: `primos[2]`, `primos[2] = 50`, `primos[1]++`.
 
@@ -151,6 +177,28 @@ final int AREA = quadrado(8);
 ```
 
 O valor pode ser um número, uma conta entre constantes, um ternário constante (veja `operadores.md`) ou uma chamada de **função `final`** com todos os argumentos constantes (veja `funcoes.md`). A função roda na compilação e `AREA` vale 64.
+
+## Enumerações
+
+`enum` declara um conjunto de constantes inteiras com nome. Fica no nível de topo do arquivo.
+
+```
+enum Cor { VERMELHO, VERDE, AZUL }
+enum Estado { PARADO, ANDANDO = 5, CORRENDO }
+
+nulo inicio() {
+    int c = Cor.VERDE;
+    se(c == Cor.VERDE) { }
+}
+```
+
+- Os valores começam em 0 e crescem de 1 em 1. Com `= numero`, o valor é aquele, e os seguintes continuam a partir dele (`CORRENDO` vale 6).
+- Só valem literais numéricos não negativos como valor (`= 5`, `= 0x10`). Uma conta, uma constante ou um número negativo é erro.
+- Cada nome vira uma constante, como um `final int`: não ocupa memória, e cada uso é trocado pelo número. O tipo é `int`.
+- `Nome.A` funciona em qualquer arquivo, depois de incluído o arquivo onde o `enum` foi declarado: a troca é feita antes da análise, pelo pré-processador.
+- O nome solto (`A`, sem `Nome.`) só vale **no mesmo arquivo**, depois da declaração. Em outro arquivo, use sempre `Nome.A`.
+- O `enum` não é um tipo: não existe variável do tipo `Cor`, use `int`.
+- Nomes repetidos entre `enum`s do mesmo arquivo, ou iguais a uma função ou variável global, são erro.
 
 ## Conversão de tipo
 
@@ -254,3 +302,6 @@ O método precisa ter exatamente um parâmetro além de `este` e não pode ser `
 - Uma conta entre dois literais `int` é feita em 4 bytes, mesmo que o destino seja `longo`: `longo x = 2147483647 + 1;` estoura. Use `2147483647L + 1`.
 - `@alinhado(n)` com `n` que não é potência de 2 é erro.
 - `@funcao` na lista de um array global só vale em array de `longo`: em outro tipo de elemento não cabe um endereço de 8 bytes.
+- `int**` e outros ponteiros duplos não existem: só `car**`.
+- `tipo[] x;` sem lista é erro: o tamanho vem da lista.
+- Em um `enum`, o valor não pode ser negativo nem uma conta; e `Cor` não é tipo de variável.

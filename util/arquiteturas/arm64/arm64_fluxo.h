@@ -59,6 +59,7 @@ inline void ARM64::emitirSe(std::ostringstream& saida, const InstrucaoSe& instru
 inline void ARM64::emitirEnquanto(std::ostringstream& saida, const InstrucaoEnquanto& instrucao, const ProgramaIR& programa) {
     int idRotulo = contadorRotulos++;
     std::string rotuloTopo = "_enquanto_topo_" + std::to_string(idRotulo);
+    std::string rotuloContinue = "_enquanto_continue_" + std::to_string(idRotulo);
     std::string rotuloFim = "_enquanto_fim_" + std::to_string(idRotulo);
 
     saida << rotuloTopo << ":\n";
@@ -69,9 +70,13 @@ inline void ARM64::emitirEnquanto(std::ostringstream& saida, const InstrucaoEnqu
     saida << saltoSeFalso << " " << rotuloFim << "\n\n";
 
     rotulosFim.push_back(rotuloFim); // "pare" dentro do corpo salta pra cá
+    rotulosContinue.push_back(rotuloContinue); // "continue" salta pro passo(ou direto pro topo, se não tem passo)
     emitirBlocoComandos(saida, *instrucao.corpo, programa);
+    rotulosContinue.pop_back();
     rotulosFim.pop_back();
 
+    saida << rotuloContinue << ":\n";
+    emitirBlocoComandos(saida, *instrucao.passo, programa);
     saida << "b " << rotuloTopo << "\n";
     saida << rotuloFim << ":\n\n";
 }
@@ -93,6 +98,13 @@ inline void ARM64::emitirRetorne(std::ostringstream& saida, const InstrucaoRetor
         } else {
             emitirCarregarValorEm(saida, "x0", valor);
         }
+    }
+    // a "inicio" não tem epílogo nem ret(ninguém espera retorno dela): o retorne encerra o processo com o valor de x0
+    if(funcaoAtual->ehInicio && !funcaoAtual->ehNua) {
+        if(!instrucao.temValor) saida << "mov x0, #0\n";
+        saida << "mov x8, #" << numSistema(ChamadaSistemaId::SAIR_GRUPO) << "\n";
+        saida << "svc #0\n\n";
+        return;
     }
     saida << "b _fim_" << funcaoAtual->nome << "\n\n";
 }

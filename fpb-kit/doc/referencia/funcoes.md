@@ -32,8 +32,32 @@ Os nomes de função são únicos no programa inteiro, inclusive entre o arquivo
 
 - Se o corpo não termina com uma chamada de sistema de saída, o compilador acrescenta uma saída com código 0.
 - Um programa sem `inicio` (no arquivo principal ou nos incluídos) é compilado como **biblioteca** (`.so`), e todas as funções dela ficam exportadas.
-- O `inicio` vai na seção `.text.startup`, e fica sempre no primeiro endereço do binário. Com a opção `-base`, esse é o endereço onde o `.text` começa (veja `inicio.md`).
+- O ponto de entrada é o símbolo `inicio`, indicado ao ligador (`-e inicio`). Não há seção nem posição especial: com `-base`, o que define o endereço de carga é o início do `.text` (veja `inicio.md`).
 - Um `inicio` marcado com `@nua` recebe os registradores como estão na entrada, em vez de uma pilha pronta (veja `@nua`).
+
+`inicio` pode ter 0, 2 ou 3 parâmetros:
+
+| Forma | O que recebe |
+|---|---|
+| `nulo inicio()` | nada |
+| `nulo inicio(int argc, car** argv)` | a quantidade de argumentos e o vetor deles |
+| `nulo inicio(int argc, car** argv, car** env)` | o mesmo, mais o vetor das variáveis de ambiente |
+
+```
+#incluir "~impressao.fpb"
+#incluir "~texs.fpb"
+
+nulo inicio(int argc, car** argv, car** env) {
+    por(int i = 0; i < argc; i++) {
+        escreverl(argv[i]);
+    }
+    car* casa = ambobter(env, "HOME");
+}
+```
+
+- `argv[0]` é o nome do programa, e `argv[i]` é um `car*`. O vetor `argv` termina em `0`.
+- `env` é um vetor de textos `nome=valor`, terminado em `0`. Para procurar uma variável pelo nome, use `ambobter` (veja `texs.md`).
+- Outras combinações (um parâmetro, tipos diferentes de `int` e `car**`) são erro.
 
 ## Parâmetros
 
@@ -43,6 +67,7 @@ Cada parâmetro é `tipo nome`. Os tipos aceitos:
 |---|---|
 | `int x`, `car x`, `flu x`... | uma cópia do valor |
 | `int* p`, `car* t`, `nulo* p` | um endereço |
+| `car** v` | o endereço de um vetor de textos |
 | `Nome* p` | o endereço de um objeto |
 | `Nome x` | uma **cópia** do objeto, feita pelo chamador (veja `espacos.md` e `classes.md`) |
 
@@ -150,7 +175,7 @@ Os erros abaixo são de compilação, e apontam o comando da declaração.
 - **Parâmetros e retorno:** só escalares (`int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro`). Não vale ponteiro, espaço, variádica, `nulo`, `@nua`, `@excecao` nem função sem corpo.
 - **Comandos do corpo:** declaração de variável escalar, atribuição (inclusive `+=` e `++` como comando), `se`, `enquanto`, `por`, `pare` e `retorne`.
 - **Expressões:** literais, identificadores, aritmética e bits, conversão, `bytes()`, ternário, chamada a outra função `final` e globais `estatico final`.
-- **Proibido:** texto, ponteiro, indexação, campo (inclusive campo estático de classe), `#chamada_sistema`, `#ler_reg`, `novo`, atribuição como valor e chamada de método.
+- **Proibido:** texto, ponteiro, indexação, campo (inclusive campo estático de classe), `#chamada_sistema`, `#ler_reg`, `novo`, atribuição como valor, chamada de método, `tentar` e `lancar`.
 - **Métodos:** métodos de `#classe` não podem ser `final`.
 
 ### Limites
@@ -203,6 +228,8 @@ int somar(int a, int b) {
 }
 ```
 
+Antes de uma `#classe`, `@exportar` exporta a classe inteira (veja `classes.md`).
+
 ## `@nua`
 
 `@nua` antes de uma função tira tudo o que o compilador acrescenta em volta do corpo: não há prólogo, não há epílogo e não há `ret`. A função é só o código que você escreveu, e usa apenas registradores.
@@ -223,7 +250,7 @@ nulo esperar() {
 
 ## `@excecao`
 
-`@excecao` antes de uma função a transforma em um tratador de exceção. Na entrada, o compilador salva os registradores `x0` a `x30`, `ELR_EL1` e `SPSR_EL1`. No fim, restaura tudo e termina em `eret`, retornando para onde a exceção aconteceu.
+`@excecao` antes de uma função a transforma em um tratador de exceção **do processador** (não confundir com `tentar`/`pegar`, em `comandos.md`). Na entrada, o compilador salva os registradores `x0` a `x30`, `ELR_EL1` e `SPSR_EL1`. No fim, restaura tudo e termina em `eret`, retornando para onde a exceção aconteceu.
 
 ```
 estatico int excecoes = 0;
@@ -264,7 +291,8 @@ nulo contar() {
 - `estatico final` é uma constante: vira um número em cada uso. O valor pode ser uma chamada de função `final` com argumentos constantes: `estatico final int TAM = quadrado(8);`.
 - `estatico Nome x = expressao;` declara um objeto global (veja `espacos.md`).
 - `estatico Nome* x;` e `estatico Nome* x = nulo;` declaram um ponteiro global que começa nulo, e que recebe o objeto depois com `=` (veja `espacos.md`).
-- `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global. A lista só aceita números constantes e, em array de `longo`, `@funcao` (veja `tipos.md`). `@alinhado(n)` controla o alinhamento do array.
+- `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global; o tamanho pode ser omitido quando há lista (`estatico int[] v = { 1, 2 };`). A lista só aceita números constantes e, em array de `longo`, `@funcao` (veja `tipos.md`). `@alinhado(n)` controla o alinhamento do array.
+- `estatico car*[] nomes = { "ana", "bia" };` declara um array global de textos (veja `tipos.md`).
 - Campo `estatico` de uma classe é uma global com o nome `Classe.campo`, com as mesmas regras (veja `classes.md`).
 - Um parâmetro ou uma variável local com o mesmo nome sombreia a global.
 - A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.
@@ -282,3 +310,4 @@ nulo contar() {
 - Uma função `final` com laço sem fim, ou com recursão profunda demais, só dá erro quando é chamada com argumentos constantes. A declaração em si só confere as restrições de sintaxe.
 - Uma chamada `final` com argumento constante é dobrada na compilação e não passa por `bl`: não há como colocar um ponto de parada nela.
 - `final` em função não vale para tamanho de array (`int[quadrado(4)] v;` ainda é erro: o tamanho precisa ser um número) nem para métodos de classe.
+- `inicio(int argc, car** argv)` sem usar os parâmetros é aceito, mas um `inicio` com outra lista de parâmetros é erro.

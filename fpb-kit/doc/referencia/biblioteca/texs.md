@@ -6,6 +6,8 @@ A classe `Texto` e as funções sobre `car*` (vetores de caracteres terminados e
 #incluir "~texs.fpb"
 ```
 
+`texs.fpb` não inclui nenhuma biblioteca, mas `Texto` usa `malocar` e `mliberar`: inclua também `~mem.fpb` (incluir `~impressao.fpb` não basta, ele não traz `mem.fpb`).
+
 ## Funções sobre `car*`
 
 | Função | O que faz |
@@ -18,16 +20,19 @@ A classe `Texto` e as funções sobre `car*` (vetores de caracteres terminados e
 | `nulo longotex(longo numero, car* buffer)` | escreve o número de 64 bits, em decimal, em `buffer` |
 | `int texint(car* txt)` | lê um inteiro do começo do texto |
 | `nulo dobrotex(dobro numero, int casas, car* buffer)` | escreve o decimal com `casas` casas |
+| `int ler_car()` | lê um byte da entrada padrão; `-1` se não houver |
+| `car* ambobter(car** amb, car* nome)` | procura `nome` nas variáveis de ambiente `amb` |
 
 ```
-int n = textam("ola");          // 3
-int p = caridc("ola", 'l');     // 1
-bool ok = texcomp("a", "a");    // verdade
+int n = textam("ola");         // 3
+int p = caridc("ola", 'l');    // 1
+bool ok = texcomp("a", "a");   // verdade
 car[24] saida;
-inttex(-305, saida);            // "-305"
-longotex(8100000000, saida);    // "8100000000"
-int v = texint("  -42abc");     // -42
-dobrotex(3.14159, 2, saida);    // "3.14"
+inttex(-305, saida);           // "-305"
+longotex(8100000000, saida);   // "8100000000"
+int v = texint("  -42abc");    // -42
+dobrotex(3.14159, 2, saida);   // "3.14"
+int c = ler_car();             // próximo byte digitado, ou -1
 ```
 
 ### Conversões
@@ -36,6 +41,21 @@ dobrotex(3.14159, 2, saida);    // "3.14"
 - `inttex` precisa de pelo menos 21 posições; use `car[24]`. Aceita qualquer `int`, inclusive o menor (`-2147483648`).
 - `longotex` faz o mesmo para `longo`, inclusive o menor valor, e precisa de pelo menos 23 posições; use `car[24]`.
 - `dobrotex` arredonda para `casas` casas (de 0 a 18). `buffer` precisa caber o sinal, a parte inteira (até 19 dígitos), o ponto, as casas e o 0 final; `car[48]` serve para qualquer caso válido. Não trata valores acima do alcance de `longo`.
+
+### `ler_car`
+
+Faz uma chamada `LER` no descritor `0`, pedindo 1 byte. Devolve o byte (0 a 255) ou `-1` quando não veio nada (fim da entrada ou erro). Lê byte a byte, sem buffer: para muitos dados, prefira `arquivos.md`.
+
+### `ambobter`
+
+Procura em um vetor de variáveis de ambiente (cada uma no formato `nome=valor`, e o vetor termina em `0`) a que tem o nome pedido. Devolve o endereço do valor, logo depois do `=`, dentro do próprio vetor (sem cópia), ou `0` se não existe. O vetor vem do terceiro parâmetro de `inicio` (veja `funcoes.md`).
+
+```
+nulo inicio(int argc, car** argv, car** env) {
+    car* casa = ambobter(env, "HOME");
+    se(casa != nulo) escreverl(casa);
+}
+```
 
 ## A classe `Texto`
 
@@ -70,10 +90,14 @@ se(nome.igual(sobrenome)) { escreverl("iguais"); }
 - O campo `tam` é a quantidade de caracteres, sem o 0 final.
 - `nome + sobrenome` usa `somar`: o resultado é um temporário que passa para quem recebe, sem cópia.
 
+Para montar um texto em partes, veja `acumulador.md`.
+
 ## Armadilhas
 
 - `caridc` e `caridcs` não enxergam o 0 final: `caridc(txt, 0)` dá `-1`. Para o tamanho, use `textam`.
 - `texcomp` só diz se são iguais; não ordena.
+- `ambobter` compara o nome inteiro, até o `=`: `"HOM"` não acha `HOME`.
 - `Texto c;` (sem valor) deixa `txt` e `tam` em zero: pode ser destruído com segurança, mas não pode ser lido.
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
 - `somar` e `igual` recebem `Texto*`; comparar um `Texto` com um `car*` exige criar antes um `Texto`.
+- `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.

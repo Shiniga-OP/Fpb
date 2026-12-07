@@ -18,6 +18,8 @@ A classe `Sistema`: escrita bruta, relógio, espera e identificadores do process
 | `int Sistema.pid()` | identificador do processo |
 | `int Sistema.tid()` | identificador da thread atual |
 | `nulo Sistema.ceder()` | oferece o processador a outra thread |
+| `longo Sistema.pastaAtual(car* buffer, longo tam)` | grava a pasta atual em `buffer`, com 0 no fim; devolve o tamanho gravado (com o 0), ou negativo em erro |
+| `longo Sistema.controlar(int ad, longo pedido, nulo* arg)` | chamada `ioctl`: `pedido` é o número do pedido do driver e `arg` o ponteiro dele |
 
 ```
 longo ini = Sistema.milis();
@@ -38,3 +40,5 @@ longo gasto = Sistema.milis() - ini; // cerca de 250
 - `dormir` não trata `ms` negativo, e não refaz a espera se o sistema a interromper antes do fim.
 - Para intervalos, nunca use `horaReal`: use `nano` ou `milis`.
 - `ceder` é só uma sugestão ao sistema: não garante que outra thread rode.
+- `pastaAtual` falha (negativo) se o caminho não cabe em `tam`. Reserve um buffer grande, como `car[4096]`.
+- `controlar` não confere `pedido` nem `arg`: um ponteiro errado para o driver derruba o programa. Devolve o retorno cru do sistema (negativo em erro).

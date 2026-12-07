@@ -19,7 +19,7 @@ Vários campos do mesmo tipo podem ser declarados juntos:
 }
 ```
 
-Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `nulo*` ou `Outro*` (ponteiro para outro espaço). Um espaço dentro de outro só é possível por ponteiro.
+Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `nulo*`, `Outro*` (ponteiro para outro espaço) ou `Outro` (outro espaço **por valor**, veja abaixo).
 
 Erros de declaração: nome de espaço repetido (inclusive vindo de uma biblioteca incluída) e nome de campo repetido no mesmo espaço.
 
@@ -36,6 +36,8 @@ Os campos ficam na ordem em que foram declarados. Cada campo é alinhado à pró
 
 Aqui `a` fica na posição 0, `b` na posição 4, e o tamanho total é 8. Use `bytes(Exemplo)` para obter o tamanho sem fazer a conta.
 
+Em uma classe cuja hierarquia tem **tabela de métodos** (veja `classes.md`), os primeiros 8 bytes do objeto guardam o endereço da tabela, e os campos começam depois, na posição 8. Um espaço (`#espaco`) nunca tem esse cabeçalho.
+
 ## Por valor e por ponteiro
 
 | Forma | O que é |
@@ -44,6 +46,31 @@ Aqui `a` fica na posição 0, `b` na posição 4, e o tamanho total é 8. Use `b
 | `Ponto* p;` | um ponteiro para um espaço que mora em outro lugar |
 
 O acesso aos campos é igual nos dois casos: `p.x`.
+
+## Espaço dentro de espaço
+
+Um campo `Nome campo;` guarda o corpo de outro espaço dentro do espaço que o declara. O acesso encadeia como sempre (`a.b.c`).
+
+```
+#espaco Cor {
+    int r, g, b;
+}
+
+#espaco Pixel {
+    int x, y;
+    Cor cor;
+}
+
+nulo inicio() {
+    Pixel p;
+    p.cor.r = 255;
+}
+```
+
+- O espaço interno entra no tamanho e no alinhamento do externo.
+- `Pixel p;` já zera (ou constrói) o interno. Se o interno é uma classe com construtor, ele é chamado sem argumentos; com destrutor, ele roda quando `p` sai do escopo ou é apagado com `apagar`. Isso vale também quando o externo é um `#espaco` simples.
+- Copiar o externo (`b = a`) copia também o interno, com as mesmas regras de cópia de uma classe (`copiar`, ou cópia rasa se não há destrutor).
+- Um espaço não pode conter a si mesmo por valor, direta ou indiretamente: é erro de compilação. Para uma estrutura que se repete (lista, árvore), use `Nome*`.
 
 ## Inicialização
 
@@ -119,3 +146,5 @@ p[1] = outro;
 - `apagar` em variável por valor é erro: o destrutor, se houver, já roda no fim do escopo.
 - Array declarado (`tipo[N]`) só aceita tipos de valor, não espaços. Para vários espaços seguidos use um ponteiro e `p[i]`.
 - Um espaço com destrutor e sem método `copiar` não pode ser copiado: a cópia rasa liberaria o mesmo buffer duas vezes.
+- Um espaço que se contém por valor (`#espaco No { No filho; }`) é erro: use `No* filho;`.
+- O tamanho de uma classe com tabela de métodos inclui os 8 bytes do cabeçalho: não some `bytes` de campos à mão.

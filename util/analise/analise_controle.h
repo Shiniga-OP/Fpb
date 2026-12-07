@@ -111,3 +111,28 @@ inline ComandoApagar Analisador::analisarApagar() {
     pularPontoVirgula();
     return ca;
 }
+
+// analisa: tentar BLOCO pegar(Nome* e) BLOCO
+inline ComandoTentar Analisador::analisarTentar() {
+    consumir(TipoToken::TENTAR, "esperado 'tentar'");
+    ComandoTentar t;
+    t.iniciar();
+    analisarBloco(*t.corpo);
+    consumir(TipoToken::PEGAR, "esperado 'pegar' depois do bloco do 'tentar'");
+    consumir(TipoToken::ABRE_PARENTESE, "esperado '(' após 'pegar'");
+    t.nomeEspaco = strdup(consumir(TipoToken::IDENTIFICADOR, "esperado o tipo da exceção em 'pegar'").valor);
+    consumir(TipoToken::VEZES, "esperado '*' no 'pegar': use 'pegar(Excecao* e)'");
+    t.nomeVar = strdup(consumir(TipoToken::IDENTIFICADOR, "esperado nome da variável da exceção").valor);
+    consumir(TipoToken::FECHA_PARENTESE, "esperado ')' após a variável do 'pegar'");
+    analisarBloco(*t.pegar);
+    return t;
+}
+
+// analisa: lancar expressao;
+inline ComandoLancar Analisador::analisarLancar() {
+    consumir(TipoToken::LANCAR, "esperado 'lancar'");
+    ComandoLancar l;
+    l.valor = analisarExpressaoAditiva();
+    pularPontoVirgula();
+    return l;
+}

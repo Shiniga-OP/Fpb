@@ -75,6 +75,17 @@ inline void emitirRestaurarContextoExcecao(std::ostringstream& saida) {
     saida << "eret\n\n";
 }
 
+// argc/argv/env do inicio: lidos da pilha do processo, antes do frame mexer no sp
+inline void emitirArgumentosInicio(std::ostringstream& saida, int total) {
+    if(total == 0) return;
+    saida << "ldr x0, [sp]\n";
+    if(total >= 2) saida << "add x1, sp, #8\n";
+    if(total >= 3) {
+        saida << "add x2, x1, x0, lsl #3\n";
+        saida << "add x2, x2, #8\n";
+    }
+}
+
 inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
     std::ostringstream saida;
 
@@ -134,6 +145,17 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             }
         }
     }
+    bool usaExcecao = false;
+    for(int i = 0; i < programa.funcoes.tam; i++) {
+        if(programa.funcoes[i].usaExcecao) usaExcecao = true;
+    }
+    if(usaExcecao) {
+        const char* nomesExcecao[] = {"_excecao_topo", "_excecao_atual"};
+        saida << "\n.section .bss\n";
+        for(const char* nomeExcecao : nomesExcecao) {
+            saida << ".weak " << nomeExcecao << "\n.hidden " << nomeExcecao << "\n.balign 8\n" << nomeExcecao << ": .zero 8\n";
+        }
+    }
     saida << "\n.section .text\n";
     for(int i = 0; i < programa.funcoes.tam; i++) {
         const FuncaoIR& funcao = programa.funcoes[i];
@@ -170,6 +192,7 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
             if(bytesSaida > 0 || funcao.bytesArrays > 0) throw std::runtime_error("Função '" + std::string(funcao.nome) + "' é @nua: não pode usar array nem passar argumentos pela pilha");
         } else {
             if(funcao.ehExcecao) emitirSalvarContextoExcecao(saida);
+            if(funcao.ehInicio) emitirArgumentosInicio(saida, funcao.totalParametros);
             emitirAddSubImediato(saida, "sub", "sp", "sp", tamFrame);
         }
         if(!funcao.ehInicio && !funcao.ehNua) {
@@ -203,6 +226,13 @@ inline std::string ARM64::gerarAssembly(const ProgramaIR& programa) {
                     std::string registrador = "x" + std::to_string(totalInteiros++);
                     emitirGravarSlot(saida, registrador.c_str(), p, largura);
                 }
+            }
+            saida << "\n";
+        }
+        if(funcao.ehInicio && !funcao.ehNua) {
+            for(int p = 0; p < funcao.totalParametros; p++) {
+                std::string registrador = "x" + std::to_string(p);
+                emitirGravarSlot(saida, registrador.c_str(), p, funcao.parametrosLargura[p]);
             }
             saida << "\n";
         }
@@ -263,6 +293,13 @@ inline long ARM64::numSistema(ChamadaSistemaId id) {
         case ChamadaSistemaId::CEDER: return 124;
         case ChamadaSistemaId::EXECUTAR: return 221;
         case ChamadaSistemaId::ESPERAR: return 260;
+        case ChamadaSistemaId::CANO: return 59;
+        case ChamadaSistemaId::DUPLICAR: return 24;
+        case ChamadaSistemaId::REMOVER: return 35; // unlinkat
+        case ChamadaSistemaId::LER_LINK: return 78; // readlinkat
+        case ChamadaSistemaId::PASTA_ATUAL: return 17; // getcwd
+        case ChamadaSistemaId::CRIAR_PASTA: return 34; // mkdirat
+        case ChamadaSistemaId::CONTROLAR: return 29; // ioctl
         default: throw std::runtime_error("Arquitetura ARM64: chamada de sistema sem mapeamento");
     }
 }
@@ -321,8 +358,12 @@ inline void ARM64::emitirBlocoComandos(std::ostringstream& saida, const Vetor<Co
             emitirRegistradorSistema(saida, comando.instrucaoRegistradorSistema);
         } else if(comando.tipo == ComandoIR::Tipo::INSTRUCAO_CRUA) {
             emitirInstrucaoCrua(saida, comando.instrucaoCrua);
+        } else if(comando.tipo >= ComandoIR::Tipo::TENTAR_ENTRAR) {
+            emitirExcecao(saida, comando);
         } else if(comando.tipo == ComandoIR::Tipo::PARE) {
             saida << "b " << rotulosFim.back() << "\n\n";
+        } else if(comando.tipo == ComandoIR::Tipo::CONTINUE) {
+            saida << "b " << rotulosContinue.back() << "\n\n";
         } else {
             emitirRetorne(saida, comando.instrucaoRetorne);
         }

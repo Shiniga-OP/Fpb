@@ -1,0 +1,493 @@
+// util/lexer.fpb
+#incluir "config.fpb"
+#incluir "diagnostico.fpb"
+
+bool ehDigito(car c) {
+    retorne c >= '0' && c <= '9';
+}
+
+bool ehHex(car c) {
+    retorne ehDigito(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+bool ehLetraAscii(car c) {
+    retorne (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+bool ehInicioIdentificador(car c) {
+    int u = (int)c & 255;
+    retorne ehLetraAscii(c) || c == '_' || u >= 128;
+}
+
+bool ehCorpoIdentificador(car c) {
+    retorne ehInicioIdentificador(c) || ehDigito(c);
+}
+
+bool casa(car* t, car* nome, int tipo, int* saida) {
+    se(texcomp(t, nome)) {
+        saida[0] = tipo;
+        retorne verdade;
+    }
+    retorne falso;
+}
+
+bool diretiva(car* t, int* saida) {
+    se(casa(t, "#incluir", TipoToken.INCLUIR, saida)) retorne verdade;
+    se(casa(t, "#macro", TipoToken.MACRO, saida)) retorne verdade;
+    se(casa(t, "#macrofim", TipoToken.MACROFIM, saida)) retorne verdade;
+    se(casa(t, "#se", TipoToken.PRE_SE, saida)) retorne verdade;
+    se(casa(t, "#senaose", TipoToken.PRE_SENAOSE, saida)) retorne verdade;
+    se(casa(t, "#senao", TipoToken.PRE_SENAO, saida)) retorne verdade;
+    se(casa(t, "#sefim", TipoToken.PRE_FIM, saida)) retorne verdade;
+    se(casa(t, "#espaco", TipoToken.ESPACO, saida)) retorne verdade;
+    se(casa(t, "#classe", TipoToken.CLASSE, saida)) retorne verdade;
+    se(casa(t, "#interface", TipoToken.INTERFACE, saida)) retorne verdade;
+    se(casa(t, "#chamada_sistema", TipoToken.CHAMADA_SISTEMA, saida)) retorne verdade;
+    se(casa(t, "#ligar", TipoToken.LIGAR, saida)) retorne verdade;
+    se(casa(t, "#alvo", TipoToken.ALVO, saida)) retorne verdade;
+    se(casa(t, "#ler_reg", TipoToken.LER_REG, saida)) retorne verdade;
+    se(casa(t, "#escrever_reg", TipoToken.ESCREVER_REG, saida)) retorne verdade;
+    se(casa(t, "#instrucao", TipoToken.INSTRUCAO, saida)) retorne verdade;
+    retorne falso;
+}
+
+// "verdade"/"falso" não estão aqui: viram NUMERO(1/0) direto em lerIdentificadorOuPalavraChave.
+bool palavra_chave(car* t, int* saida) {
+    se(casa(t, "nulo", TipoToken.NULO, saida)) retorne verdade;
+    se(casa(t, "int", TipoToken.INT, saida)) retorne verdade;
+    se(casa(t, "longo", TipoToken.LONGO, saida)) retorne verdade;
+    se(casa(t, "car", TipoToken.CAR, saida)) retorne verdade;
+    se(casa(t, "bool", TipoToken.BOOL, saida)) retorne verdade;
+    se(casa(t, "byte", TipoToken.BYTE, saida)) retorne verdade;
+    se(casa(t, "curto", TipoToken.CURTO, saida)) retorne verdade;
+    se(casa(t, "flu", TipoToken.FLUTUANTE, saida)) retorne verdade;
+    se(casa(t, "dobro", TipoToken.DOBRO, saida)) retorne verdade;
+    se(casa(t, "se", TipoToken.SE, saida)) retorne verdade;
+    se(casa(t, "senao", TipoToken.SENAO, saida)) retorne verdade;
+    se(casa(t, "senão", TipoToken.SENAO, saida)) retorne verdade;
+    se(casa(t, "enq", TipoToken.ENQUANTO, saida)) retorne verdade;
+    se(casa(t, "enquanto", TipoToken.ENQUANTO, saida)) retorne verdade;
+    se(casa(t, "por", TipoToken.POR, saida)) retorne verdade;
+    se(casa(t, "pare", TipoToken.PARE, saida)) retorne verdade;
+    se(casa(t, "retorne", TipoToken.RETORNE, saida)) retorne verdade;
+    se(casa(t, "sem_sinal", TipoToken.SEM_SINAL, saida)) retorne verdade;
+    se(casa(t, "apagar", TipoToken.APAGAR, saida)) retorne verdade;
+    se(casa(t, "herda", TipoToken.HERDA, saida)) retorne verdade;
+    se(casa(t, "novo", TipoToken.NOVO, saida)) retorne verdade;
+    se(casa(t, "estatico", TipoToken.ESTATICO, saida)) retorne verdade;
+    se(casa(t, "final", TipoToken.FINAL, saida)) retorne verdade;
+    se(casa(t, "enum", TipoToken.ENUM, saida)) retorne verdade;
+    se(casa(t, "representante", TipoToken.REPRESENTANTE, saida)) retorne verdade;
+    se(casa(t, "tentar", TipoToken.TENTAR, saida)) retorne verdade;
+    se(casa(t, "pegar", TipoToken.PEGAR, saida)) retorne verdade;
+    se(casa(t, "lancar", TipoToken.LANCAR, saida)) retorne verdade;
+    se(casa(t, "lançar", TipoToken.LANCAR, saida)) retorne verdade;
+    retorne falso;
+}
+
+// erro léxico: o Lexer registra o diagnóstico, marca "falhou" e vai pro fim do fonte. Não há exceção aqui.
+#classe Lexer {
+    representante car* fonte;
+    longo tamFonte;
+    longo pos;
+    int linha;
+    longo inicioLinha;
+    int colunaToken;
+    int arquivo;
+    bool falhou;
+    Acumulador* buf;
+
+    nulo iniciar(car* fonte, int arquivo) {
+        este.fonte = fonte;
+        este.tamFonte = textam(fonte);
+        este.pos = 0;
+        este.linha = 1;
+        este.inicioLinha = 0;
+        este.colunaToken = 1;
+        este.arquivo = arquivo;
+        este.falhou = falso;
+        este.buf = novo_acumulador();
+    }
+    nulo liberar() {
+        este.buf.liberar();
+        mliberar(este.buf);
+    }
+
+    int colunaAtual() {
+        retorne (int)(este.pos - este.inicioLinha) + 1;
+    }
+
+    nulo erro(car* mensagem, int linhaErro, int colunaErro, int tamTrecho) {
+        registrar_diagnostico(ERRO_LEXICO, mensagem, este.arquivo, linhaErro, colunaErro, tamTrecho, "", 'E');
+        este.falhou = verdade;
+        este.pos = este.tamFonte;
+    }
+    nulo erro3(car* a, car* b, car* c, int linhaErro, int colunaErro, int tamTrecho) {
+        Acumulador* m = novo_acumulador();
+        m.add_tex(a);
+        m.add_tex(b);
+        m.add_tex(c);
+        este.erro(m.texto(), linhaErro, colunaErro, tamTrecho);
+        m.liberar();
+        mliberar(m);
+    }
+
+    bool fimDoArquivo() {
+        retorne este.pos >= este.tamFonte;
+    }
+    car atual() {
+        retorne este.fonte[este.pos];
+    }
+    car avancar() {
+        car c = este.fonte[este.pos];
+        este.pos++;
+        se(c == '\n') {
+            este.linha++;
+            este.inicioLinha = este.pos;
+        }
+        retorne c;
+    }
+
+    // devolve falso se houve erro léxico(já registrado)
+    bool tokenizar(Vetor<Token>* tokens) {
+        enq(!este.fimDoArquivo()) {
+            este.pularEspacosEComentarios();
+            se(este.falhou) retorne falso;
+            se(este.fimDoArquivo()) pare;
+
+            car c = este.atual();
+            int linhaAtual = este.linha;
+            este.colunaToken = este.colunaAtual();
+            longo posInicio = este.pos;
+            Token t;
+            t.tipo = 0;
+            t.valor = 0;
+            t.linha = linhaAtual;
+            se(c == '#') {
+                este.lerDiretiva(t, linhaAtual);
+            } senao se(ehInicioIdentificador(c)) {
+                este.lerIdentificadorOuPalavraChave(t, linhaAtual);
+            } senao se(ehDigito(c)) {
+                este.lerNumero(t, linhaAtual);
+            } senao se(c == '"') {
+                este.lerTexto(t, linhaAtual);
+            } senao se(c == '\'') {
+                este.lerCaractere(t, linhaAtual);
+            } senao {
+                este.lerSimbolo(t, linhaAtual);
+            }
+            se(este.falhou) {
+                token_liberar(t);
+                retorne falso;
+            }
+            t.coluna = este.colunaToken;
+            t.tam = (int)(este.pos - posInicio);
+            t.arquivo = este.arquivo;
+            tokens.add(t);
+        }
+        Token fim;
+        fim.tipo = TipoToken.FIM_ARQUIVO;
+        fim.valor = texdup("");
+        fim.arquivo = este.arquivo;
+        fim.tam = 1;
+        se(tokens.tam > 0) {
+            // aponta pro fim do último token real, onde o que faltava deveria estar
+            fim.linha = tokens.dados[tokens.tam - 1].linha;
+            fim.coluna = tokens.dados[tokens.tam - 1].coluna + tokens.dados[tokens.tam - 1].tam;
+        } senao {
+            fim.linha = este.linha;
+            fim.coluna = 1;
+        }
+        tokens.add(fim);
+        retorne verdade;
+    }
+
+    nulo pularEspacosEComentarios() {
+        enq(!este.fimDoArquivo()) {
+            car c = este.atual();
+            se(c == ' ' || c == '\t' || c == 13 || c == '\n') {
+                este.avancar();
+            } senao se(c == '/' && este.pos + 1 < este.tamFonte && este.fonte[este.pos + 1] == '/') {
+                enq(!este.fimDoArquivo() && este.atual() != '\n') este.avancar();
+            } senao se(c == '/' && este.pos + 1 < este.tamFonte && este.fonte[este.pos + 1] == '*') {
+                int linhaAbertura = este.linha;
+                int colunaAbertura = este.colunaAtual();
+                este.avancar();
+                este.avancar();
+                bool fechou = falso;
+                enq(!este.fimDoArquivo()) {
+                    se(este.atual() == '*' && este.pos + 1 < este.tamFonte && este.fonte[este.pos + 1] == '/') {
+                        este.avancar();
+                        este.avancar();
+                        fechou = verdade;
+                        pare;
+                    }
+                    // avancar() mantém "linha" certa mesmo atravessando '\n' dentro do comentário
+                    este.avancar();
+                }
+                se(!fechou) {
+                    este.erro("comentário de bloco não fechado", linhaAbertura, colunaAbertura, 2);
+                    retorne;
+                }
+            } senao {
+                pare;
+            }
+        }
+    }
+
+    nulo lerDiretiva(Token* t, int linhaAtual) {
+        este.buf.limpar();
+        este.buf.add_car(este.avancar());
+        enq(!este.fimDoArquivo() && (ehLetraAscii(este.atual()) || ehDigito(este.atual()) || este.atual() == '_')) {
+            este.buf.add_car(este.avancar());
+        }
+        car* nome = este.buf.texto();
+        int[1] r;
+        se(diretiva(nome, r)) {
+            t.tipo = r[0];
+            t.linha = linhaAtual;
+            se(t.tipo == TipoToken.INSTRUCAO) {
+                t.valor = este.lerCorpoInstrucao(linhaAtual);
+            } senao {
+                t.valor = texdup(nome);
+            }
+            retorne;
+        }
+        este.erro3("diretiva desconhecida '", nome, "'", linhaAtual, este.colunaToken, textam(nome));
+    }
+
+    // "#instrucao<NOME>": o nome vira o valor do próprio token da diretiva(sem passar pelos símbolos).
+    // devolve 0 se houve erro.
+    car* lerCorpoInstrucao(int linhaAtual) {
+        enq(!este.fimDoArquivo() && (este.atual() == ' ' || este.atual() == '\t')) este.avancar();
+        se(este.fimDoArquivo() || este.atual() != '<') {
+            este.erro("esperado '<' depois de #instrucao", linhaAtual, este.colunaToken, 10);
+            retorne 0;
+        }
+        este.avancar();
+        este.buf.limpar();
+        enq(!este.fimDoArquivo() && este.atual() != '>' && este.atual() != '\n') este.buf.add_car(este.avancar());
+        se(este.fimDoArquivo() || este.atual() != '>') {
+            este.erro("#instrucao não fechada: faltou '>'", linhaAtual, este.colunaToken, 10);
+            retorne 0;
+        }
+        este.avancar();
+        retorne texdup(este.buf.texto());
+    }
+
+    nulo lerIdentificadorOuPalavraChave(Token* t, int linhaAtual) {
+        este.buf.limpar();
+        enq(!este.fimDoArquivo() && ehCorpoIdentificador(este.atual())) {
+            este.buf.add_car(este.avancar());
+        }
+        car* txt = este.buf.texto();
+        t.linha = linhaAtual;
+        // literais booleanos viram número na hora: verdade = 1, falso = 0
+        se(texcomp(txt, "verdade") || texcomp(txt, "falso")) {
+            t.tipo = TipoToken.NUMERO;
+            se(texcomp(txt, "verdade")) t.valor = texdup("1");
+            senao t.valor = texdup("0");
+            retorne;
+        }
+        int[1] r;
+        se(palavra_chave(txt, r)) t.tipo = r[0];
+        senao t.tipo = TipoToken.IDENTIFICADOR;
+        t.valor = texdup(txt);
+    }
+
+    nulo lerNumero(Token* t, int linhaAtual) {
+        t.linha = linhaAtual;
+        se(este.atual() == '0' && este.pos + 1 < este.tamFonte && (este.fonte[este.pos + 1] == 'x' || este.fonte[este.pos + 1] == 'X')) {
+            // hexadecimal(ex: 0x1F00): vira o número decimal equivalente, pro resto do compilador só enxergar NUMERO decimal
+            este.avancar();
+            este.avancar();
+            longo valor = 0;
+            int qtd = 0;
+            enq(!este.fimDoArquivo() && ehHex(este.atual())) {
+                car h = este.avancar();
+                int dig;
+                se(h >= '0' && h <= '9') dig = h - '0';
+                senao se(h >= 'a' && h <= 'f') dig = h - 'a' + 10;
+                senao dig = h - 'A' + 10;
+                valor = valor * 16 + dig;
+                qtd++;
+            }
+            se(qtd == 0) {
+                este.erro("número hexadecimal sem dígitos", linhaAtual, este.colunaToken, 2);
+                retorne;
+            }
+            bool sufixoLongo = falso;
+            se(!este.fimDoArquivo() && este.atual() == 'L') {
+                este.avancar();
+                sufixoLongo = verdade;
+            }
+            car[32] num;
+            longotex(valor, num);
+            se(sufixoLongo) {
+                int n = textam(num);
+                num[n] = 'L';
+                num[n + 1] = 0;
+            }
+            t.tipo = TipoToken.NUMERO;
+            t.valor = texdup(num);
+            retorne;
+        }
+        este.buf.limpar();
+        enq(!este.fimDoArquivo() && ehDigito(este.atual())) {
+            este.buf.add_car(este.avancar());
+        }
+        bool decimal = falso;
+        se(!este.fimDoArquivo() && este.atual() == '.' && este.pos + 1 < este.tamFonte && ehDigito(este.fonte[este.pos + 1])) {
+            decimal = verdade;
+            este.buf.add_car(este.avancar());
+            enq(!este.fimDoArquivo() && ehDigito(este.atual())) este.buf.add_car(este.avancar());
+        }
+        se(!este.fimDoArquivo() && este.atual() == 'f') {
+            decimal = verdade;
+            este.buf.add_car(este.avancar());
+        }
+        se(!este.fimDoArquivo() && este.atual() == 'L') {
+            se(decimal) {
+                este.erro("o sufixo 'L' só vale para números inteiros", linhaAtual, este.colunaToken, (int)este.buf.tam + 1);
+                retorne;
+            }
+            este.buf.add_car(este.avancar());
+        }
+        se(decimal) t.tipo = TipoToken.DECIMAL;
+        senao t.tipo = TipoToken.NUMERO;
+        t.valor = texdup(este.buf.texto());
+    }
+
+    nulo lerTexto(Token* t, int linhaAtual) {
+        este.avancar();
+        este.buf.limpar();
+        enq(!este.fimDoArquivo() && este.atual() != '"') {
+            car c = este.avancar();
+            se(c == '\\' && !este.fimDoArquivo()) {
+                car escapado = este.avancar();
+                se(escapado == 'n') este.buf.add_car('\n');
+                senao se(escapado == 't') este.buf.add_car('\t');
+                senao este.buf.add_car(escapado);
+            } senao {
+                este.buf.add_car(c);
+            }
+        }
+        se(este.fimDoArquivo()) {
+            este.erro("texto não fechado: faltou '\"' para fechar", linhaAtual, este.colunaToken, 1);
+            retorne;
+        }
+        este.avancar();
+        t.tipo = TipoToken.TEXTO;
+        t.valor = texdup(este.buf.texto());
+        t.linha = linhaAtual;
+    }
+
+    // literal de caractere: 'x' ou '\n', '\t', '\0', '\\', '\''. Vira NUMERO com o valor do byte('A' -> "65").
+    nulo lerCaractere(Token* t, int linhaAtual) {
+        este.avancar();
+        se(este.fimDoArquivo()) {
+            este.erro("literal de caractere não fechado", linhaAtual, este.colunaToken, 1);
+            retorne;
+        }
+        int valor;
+        car c = este.avancar();
+        se(c == '\\' && !este.fimDoArquivo()) {
+            car escapado = este.avancar();
+            se(escapado == 'n') valor = 10;
+            senao se(escapado == 't') valor = 9;
+            senao se(escapado == '0') valor = 0;
+            senao valor = (int)escapado & 255;
+        } senao {
+            valor = (int)c & 255;
+        }
+        se(este.fimDoArquivo() || este.atual() != '\'') {
+            este.erro("esperado apenas um caractere entre aspas simples", linhaAtual, este.colunaToken, 1);
+            retorne;
+        }
+        este.avancar();
+        car[16] num;
+        inttex(valor, num);
+        t.tipo = TipoToken.NUMERO;
+        t.valor = texdup(num);
+        t.linha = linhaAtual;
+    }
+
+    // casa "s" no fonte, na posição atual; se casar, consome e preenche o token
+    bool tenta(car* s, int tipo, Token* t) {
+        int n = textam(s);
+        se(este.pos + n > este.tamFonte) retorne falso;
+        por(int i = 0; i < n; i++) {
+            se(este.fonte[este.pos + i] != s[i]) retorne falso;
+        }
+        por(int k = 0; k < n; k++) este.avancar();
+        t.tipo = tipo;
+        t.valor = texdup(s);
+        retorne verdade;
+    }
+
+    // do símbolo mais longo pro mais curto: o primeiro que casar vence
+    nulo lerSimbolo(Token* t, int linhaAtual) {
+        t.linha = linhaAtual;
+        se(este.tenta("<<=", TipoToken.MENOR_MENOR_IGUAL, t)) retorne;
+        se(este.tenta(">>=", TipoToken.MAIOR_MAIOR_IGUAL, t)) retorne;
+        se(este.tenta("...", TipoToken.RETICENCIAS, t)) retorne;
+        se(este.tenta("==", TipoToken.IGUAL_IGUAL, t)) retorne;
+        se(este.tenta("!=", TipoToken.DIFERENTE, t)) retorne;
+        se(este.tenta("++", TipoToken.MAIS_MAIS, t)) retorne;
+        se(este.tenta("--", TipoToken.MENOS_MENOS, t)) retorne;
+        se(este.tenta("+=", TipoToken.MAIS_IGUAL, t)) retorne;
+        se(este.tenta("-=", TipoToken.MENOS_IGUAL, t)) retorne;
+        se(este.tenta("*=", TipoToken.VEZES_IGUAL, t)) retorne;
+        se(este.tenta("/=", TipoToken.DIVIDIR_IGUAL, t)) retorne;
+        se(este.tenta("%=", TipoToken.PORCENTAGEM_IGUAL, t)) retorne;
+        se(este.tenta("&=", TipoToken.TAMBEM_IGUAL, t)) retorne;
+        se(este.tenta("|=", TipoToken.OU_IGUAL, t)) retorne;
+        se(este.tenta("^=", TipoToken.CIRCUNFLEXO_IGUAL, t)) retorne;
+        se(este.tenta("&&", TipoToken.TAMBEM_TAMBEM, t)) retorne;
+        se(este.tenta("||", TipoToken.OU_OU, t)) retorne;
+        se(este.tenta(">=", TipoToken.MAIOR_IGUAL, t)) retorne;
+        se(este.tenta("<=", TipoToken.MENOR_IGUAL, t)) retorne;
+        se(este.tenta(">>", TipoToken.MAIOR_MAIOR, t)) retorne;
+        se(este.tenta("<<", TipoToken.MENOR_MENOR, t)) retorne;
+        se(este.tenta("(", TipoToken.ABRE_PARENTESE, t)) retorne;
+        se(este.tenta(")", TipoToken.FECHA_PARENTESE, t)) retorne;
+        se(este.tenta("{", TipoToken.ABRE_CHAVE, t)) retorne;
+        se(este.tenta("}", TipoToken.FECHA_CHAVE, t)) retorne;
+        se(este.tenta("[", TipoToken.ABRE_COLCHETE, t)) retorne;
+        se(este.tenta("]", TipoToken.FECHA_COLCHETE, t)) retorne;
+        se(este.tenta(",", TipoToken.VIRGULA, t)) retorne;
+        se(este.tenta(";", TipoToken.PONTO_VIRGULA, t)) retorne;
+        se(este.tenta("=", TipoToken.IGUAL, t)) retorne;
+        se(este.tenta("+", TipoToken.MAIS, t)) retorne;
+        se(este.tenta("-", TipoToken.MENOS, t)) retorne;
+        se(este.tenta("*", TipoToken.VEZES, t)) retorne;
+        se(este.tenta("/", TipoToken.DIVIDIR, t)) retorne;
+        se(este.tenta("%", TipoToken.PORCENTAGEM, t)) retorne;
+        se(este.tenta("!", TipoToken.EXCLAMACAO, t)) retorne;
+        se(este.tenta("&", TipoToken.TAMBEM, t)) retorne;
+        se(este.tenta("|", TipoToken.OU, t)) retorne;
+        se(este.tenta(">", TipoToken.MAIOR, t)) retorne;
+        se(este.tenta("<", TipoToken.MENOR, t)) retorne;
+        se(este.tenta("^", TipoToken.CIRCUNFLEXO, t)) retorne;
+        se(este.tenta(".", TipoToken.PONTO, t)) retorne;
+        se(este.tenta("~", TipoToken.TIL, t)) retorne;
+        se(este.tenta("@", TipoToken.ARROBA, t)) retorne;
+        se(este.tenta("?", TipoToken.INTERROGACAO, t)) retorne;
+        se(este.tenta(":", TipoToken.DOIS_PONTOS, t)) retorne;
+        car c = este.avancar();
+        car[2] um;
+        um[0] = c;
+        um[1] = 0;
+        este.erro3("caractere inesperado '", um, "'", linhaAtual, este.colunaToken, 1);
+    }
+}
+
+// ponto de entrada: tokeniza "fonte" pra dentro de "tokens". Devolve falso se houve erro léxico(já registrado).
+bool lexer_tokenizar(car* fonte, int arquivo, Vetor<Token>* tokens) {
+    Lexer* lx = malocar(bytes(Lexer));
+    lx.iniciar(fonte, arquivo);
+    bool ok = lx.tokenizar(tokens);
+    lx.liberar();
+    mliberar(lx);
+    retorne ok;
+}

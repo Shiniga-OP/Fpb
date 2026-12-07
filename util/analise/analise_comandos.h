@@ -68,6 +68,22 @@ inline Comando Analisador::analisarComandoSemPosicao() {
         pularPontoVirgula();
         return comando;
     }
+    if(verificar(TipoToken::CONTINUE)) {
+        comando.tipo = Comando::Tipo::CONTINUE;
+        pos++;
+        pularPontoVirgula();
+        return comando;
+    }
+    if(verificar(TipoToken::TENTAR)) {
+        comando.tipo = Comando::Tipo::TENTAR;
+        comando.comandoTentar = analisarTentar();
+        return comando;
+    }
+    if(verificar(TipoToken::LANCAR)) {
+        comando.tipo = Comando::Tipo::LANCAR;
+        comando.comandoLancar = analisarLancar();
+        return comando;
+    }
     if(verificar(TipoToken::RETORNE)) {
         comando.tipo = Comando::Tipo::RETORNE;
         comando.comandoRetorne = analisarRetorne();

@@ -39,6 +39,7 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
                     if(!corposFuncoesUsuario.buscar(item.esquerda->valor, &declarada)) throw std::runtime_error("Variável global '" + nomeStr + "': a função '" + item.esquerda->valor + "' não foi declarada");
                     continue;
                 }
+                if(decl.tipo == TipoVariavel::CAR_PONTEIRO2 && item.tipo == Expressao::Tipo::TEXTO_LITERAL) continue; // array de textos: o endereço é gravado em _iniciar_globais
                 if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) {
                     throw std::runtime_error("Variável global '" + nomeStr + "': os valores da lista de um array global precisam ser números constantes ou '@funcao'");
                 }
@@ -99,7 +100,7 @@ inline void GeradorIR::registrarArrayGlobal(const DeclaracaoVariavel& g, const s
     global.valorInicial = 0;
     global.ehArray = true;
     global.quantidade = g.tamArray;
-    global.totalValores = g.listaInicial.tam;
+    global.totalValores = g.tipo == TipoVariavel::CAR_PONTEIRO2 ? 0 : g.listaInicial.tam; // array de textos começa zerado(.bss): os endereços entram em _iniciar_globais
     global.alinhamento = g.alinhamento;
     if(global.totalValores > 0) {
         global.valores = (long*)malloc(sizeof(long) * global.totalValores);
@@ -184,6 +185,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(Vetor<DadoEstaticoIR>& dados) {
     bytesArraysAtual = 0;
     f.nome = strdup(decl.nome);
     ContextoFuncao ctx(decl, dados);
+    contextoAtual = &ctx;
     ctx.variaveisLocais.iniciar(0);
     for(int i = 0; i < globaisDeclarados.tam; i++) {
         const DeclaracaoVariavel& g = *globaisDeclarados[i];
@@ -203,6 +205,20 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(Vetor<DadoEstaticoIR>& dados) {
             ArgumentoIR objeto = resolverExpressao(g.valorInicial, f.instrucoes, ctx);
             gravarEmGlobalEscalar(g.nome, objeto, f.instrucoes, ctx);
             emitirLiberacaoTemporarios(marcaTemp, true, f.instrucoes, ctx);
+            continue;
+        }
+        if(g.ehArray && g.tipo == TipoVariavel::CAR_PONTEIRO2) {
+            // "estatico car*[] nomes = { "a", "b" };": o endereço de cada texto não é constante no .data(PIE), então é gravado aqui. Item que não é texto fica zero
+            std::string simbolo = simboloGlobal(g.nome);
+            registrarArrayGlobal(g, simbolo);
+            CampoEstatico campoArray = campoDoPonteiroGlobal();
+            campoArray.tipo = g.tipo;
+            ArgumentoIR enderecoArray = enderecoDeGlobal(simbolo, campoArray, f.instrucoes, ctx);
+            for(int k = 0; k < g.listaInicial.tam; k++) {
+                if(g.listaInicial[k].tipo != Expressao::Tipo::TEXTO_LITERAL) continue;
+                ArgumentoIR texto = resolverExpressao(g.listaInicial[k], f.instrucoes, ctx);
+                emitirEscritaCampo(enderecoArray, k * 8, TipoVariavel::CAR_PONTEIRO, texto, f.instrucoes);
+            }
             continue;
         }
         if(g.tipo != TipoVariavel::ESPACO) continue;
@@ -238,6 +254,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(Vetor<DadoEstaticoIR>& dados) {
     f.totalSlots = ctx.variaveisLocais.proximoSlot;
     f.bytesArrays = bytesArraysAtual;
     ctx.variaveisLocais.liberar();
+    contextoAtual = nullptr;
     ctx.liberar();
     decl.liberar();
     alocarRegistradores(f);

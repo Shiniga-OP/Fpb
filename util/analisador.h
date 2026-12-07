@@ -65,6 +65,7 @@ public:
     // === analise_declaracoes.h ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
     void analisarListaInicial(DeclaracaoVariavel& decl);
+    void analisarEnum();
 
     // === analise_controle.h ===
     ComandoRetorne analisarRetorne();
@@ -73,6 +74,8 @@ public:
     void analisarPartePor(Vetor<Comando>& destino, bool ehInicio);
     ComandoPor analisarPor();
     ComandoApagar analisarApagar();
+    ComandoTentar analisarTentar();
+    ComandoLancar analisarLancar();
 
     // === analise_chamadas.h ===
     ChamadaSistemaCrua analisarNucleoChamadaSistema();

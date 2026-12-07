@@ -10,30 +10,39 @@ As bibliotecas que vêm com o `fpbc`. Todas ficam na pasta apontada por `FPB_RAI
 | Página | Biblioteca | Assunto |
 |---|---|---|
 | `impressao.md` | `impressao.fpb` | escrever na tela, `escreverf`, sair do programa |
-| `mem.md` | `mem.fpb` | `malocar`, `mliberar`, `mrealocar` |
-| `texs.md` | `texs.fpb` | a classe `Texto` e as funções de texto e conversão |
+| `mem.md` | `mem.fpb` | `malocar`, `mliberar`, `mrealocar`, depuração com `__MEMDEBUG` |
+| `texs.md` | `texs.fpb` | a classe `Texto`, as funções de texto e conversão, `ler_car` |
+| `acumulador.md` | `acumulador.fpb` | a classe `Acumulador`: buffer de texto que cresce sozinho |
 | `vetores.md` | `vetores.fpb` | o modelo `Vetor<T>` |
-| `mat.md` | `mat.fpb` | a classe `Mat`: aleatórios, exponencial, raiz, ativações |
-| `arquivos.md` | `arquivos.fpb` | a classe `Arquivo`: abrir e ler |
+| `mat.md` | `mat.fpb` | a classe `Mat`: aleatórios, exponencial, raiz, seno, ativações |
+| `arquivos.md` | `arquivos.fpb` | a classe `Arquivo`: abrir, ler e operações de pasta |
 | `threads.md` | `threads.fpb` | linhas de execução e armazenamento local |
 | `sischamada.md` | `sischamada.fpb` | os nomes das chamadas de sistema |
-| `sistema.md` | `sistema.fpb` | relógio, `dormir`, `pid`, `tid`, escrita bruta |
+| `sistema.md` | `sistema.fpb` | relógio, `dormir`, `pid`, `tid`, pasta atual, `ioctl`, escrita bruta |
 | `graficos/opengl/egl.md` | `graficos/opengl/egl.fpb` | contexto e superfície de desenho |
 | `graficos/opengl/gles.md` | `graficos/opengl/gles.fpb` | funções de desenho (OpenGL ES 2) |
 
 ## Quem inclui quem
 
 ```
-sischamada ← mem ← impressao ← texs
+impressao → texs
+impressao → sischamada
+mem       → sischamada
+acumulador → mem
+acumulador → texs
+mem       → impressao   (só com __MEMDEBUG ligado)
 ```
 
-`sistema.fpb` só inclui `sischamada.fpb`; nenhuma outra biblioteca o inclui.
+- `texs.fpb` não inclui nada, mas `Texto` usa `malocar` e `mliberar`, de `mem.fpb`.
+- `impressao.fpb` traz `texs.fpb` e `sischamada.fpb`, mas **não** traz `mem.fpb`. Quem usa `Texto` precisa incluir `~mem.fpb` também.
+- Com `__MEMDEBUG` ligado, `mem.fpb` e `impressao.fpb` passam a se incluir. Como o mesmo arquivo vale uma vez só (veja `diretivas.md`), isso não causa problema.
+- `sistema.fpb` só inclui `sischamada.fpb`; nenhuma outra biblioteca o inclui.
 
-Na prática, `mem.fpb`, `impressao.fpb` e `texs.fpb` se incluem entre si. Como o mesmo arquivo vale uma vez só (veja `diretivas.md`), incluir qualquer um deles traz os três, e as funções de todos ficam visíveis. Mesmo assim, inclua explicitamente o que você usa: o código fica mais claro.
+Inclua sempre explicitamente o que você usa: o código fica mais claro e não depende de quem inclui quem.
 
 ## Convenções
 
 - Nomes em português, sem acento nas funções (`escreverl`, `malocar`).
 - Funções soltas usam prefixos curtos: `escrever...`, `m...` (memória), `tex...` (texto), `th...` (threads).
 - Classes só com métodos `estatico` (`Mat`, `EGL`, `GL20`, `Sistema`) servem como espaço de nomes: não se cria objeto delas.
-- Nenhuma biblioteca confere limites de vetor nem trata falta de memória. Quem chama é responsável.
+- Só `malocar` avisa falta de memória (devolve `0`). Nenhuma outra biblioteca confere isso, nem os limites de vetor. Quem chama é responsável.

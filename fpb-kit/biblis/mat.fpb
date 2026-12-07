@@ -2,50 +2,108 @@
 #incluir "sischamada.fpb"
 
 #classe Mat {
+    // ---------- aleatório ----------
+
+    // xorshift64: a semente nunca pode ser 0 (ficaria 0 para sempre)
+    estatico longo proximo(longo x) {
+        se(x == 0) x = 88172645463325252;
+        x ^= x << 13;
+        x ^= x >> 7;   // atenção: se longo for com sinal e >> estender o sinal, use o deslocamento lógico
+        x ^= x << 17;
+        retorne x;
+    }
+
     estatico longo aleatorio() {
         longo semente = 0;
         #chamada_sistema ALEATORIO, @semente, 8, 0;
         semente = Mat.proximo(semente);
         retorne semente;
     }
-    
+
+    // [0, 1) com 24 bits (a precisão exata de flu): nunca chega a 1.0
     estatico flu aleatorioFlu() {
         longo r = 0;
         #chamada_sistema ALEATORIO, @r, 8, 0;
         r = Mat.proximo(r);
-        // 24 bits (a precisão exata de flu), então o resultado nunca chega a 1.0
         longo bits = (r >> 40) & 0xFFFFFF;
         retorne (flu)bits / (flu)0x1000000;
     }
 
-    // Aleatório em [a, b)
+    // aleatório em [a, b)
     estatico flu aleatorioEntre(flu a, flu b) {
         retorne a + Mat.aleatorioFlu() * (b - a);
     }
 
-    // produto escalar(para camadas maiores)
+    // ---------- básicas ----------
+
+    // produto escalar (camadas da rede)
     estatico flu ponto(flu* a, flu* b, int n) {
-        flu s = 0;
+        flu s = (flu)0.0;
         por(int i = 0; i < n; i++) s += a[i] * b[i];
         retorne s;
     }
 
-    estatico int piso(flu x) {
+    estatico int piso(dobro x) {
         int xi = (int)x;
-        retorne x < xi ? xi - 1 : xi;
+        retorne x < (dobro)xi ? xi - 1 : xi;
     }
-    
-    // seno por redução de ângulo + Taylor (até x^11)
-    estatico flu seno(flu x) {
-        flu pi = 3.14159265358979323846;
-        flu doisPi = 6.28318530717958647692;
-        flu meioPi = 1.57079632679489661923;
+
+    estatico int abs(int x) {
+        retorne x < 0 ? -x : x;
+    }
+
+    // 2^k para k inteiro (positivo ou negativo); em flu vale até |k| ~ 126
+    estatico flu pot2(int k) {
+        flu base = (k >= 0) ? (flu)2.0 : (flu)0.5;
+        int n = (k >= 0) ? k : -k;
+        flu r = (flu)1.0;
+
+        enq(n > 0) {
+            se(n & 1) r *= base;
+            base *= base;
+            n >>= 1;
+        }
+        retorne r;
+    }
+
+    // 10^n por multiplicação: exato em dobro até n = 22
+    estatico dobro pot10(int n) {
+        dobro r = 1.0;
+        por(int i = 0; i < n; i++) {
+            r *= 10.0;
+        }
+        retorne r;
+    }
+
+    // raiz quadrada: normaliza x para [1, 4) e aplica Newton
+    // (converge rápido para qualquer x, pequeno ou grande)
+    estatico flu raiz(flu x) {
+        se(x <= (flu)0.0) retorne (flu)0.0;
+        flu m = x;
+        int e = 0;
+        enq(m >= (flu)4.0) { m *= (flu)0.25; e++; }
+        enq(m < (flu)1.0)  { m *= (flu)4.0;  e--; }
+        // agora x = m * 4^e, então raiz(x) = raiz(m) * 2^e
+        flu r = (flu)0.5 * (m + (flu)1.0);
+        por(int i = 0; i < 6; i++) {
+            r = (flu)0.5 * (r + m / r);
+        }
+        retorne r * Mat.pot2(e);
+    }
+
+    // ---------- trigonometria (dobro) ----------
+
+    // seno por redução de ângulo + Taylor (até x^11), forma de Horner
+    estatico dobro seno(dobro x) {
+        dobro pi = 3.14159265358979323846;
+        dobro doisPi = 6.28318530717958647692;
+        dobro meioPi = 1.57079632679489661923;
 
         // 1) reduzir para [-pi, pi]
         int k = Mat.piso(x / doisPi + 0.5);
-        flu r = x - (flu)k * doisPi;
+        dobro r = x - (dobro)k * doisPi;
 
-        // 2) reduzir para [-pi/2, pi/2] usando sin(pi - r) = sin(r)
+        // 2) reduzir para [-pi/2, pi/2] usando sen(pi - r) = sen(r)
         se(r > meioPi) {
             r = pi - r;
         } senao {
@@ -53,9 +111,10 @@
                 r = -pi - r;
             }
         }
-        // 3) Taylor: r - r^3/3! + r^5/5! - r^7/7! + r^9/9! - r^11/11!
-        flu r2 = r * r;
-        flu s = -1.0 / 39916800.0;
+
+        // 3) r * (1 - r2/3! + r2^2/5! - r2^3/7! + r2^4/9! - r2^5/11!)
+        dobro r2 = r * r;
+        dobro s = -1.0 / 39916800.0;
         s = s * r2 + 1.0 / 362880.0;
         s = s * r2 - 1.0 / 5040.0;
         s = s * r2 + 1.0 / 120.0;
@@ -64,77 +123,49 @@
         retorne r * s;
     }
 
-    estatico flu cosseno(flu x) {
+    estatico dobro cosseno(dobro x) {
         retorne Mat.seno(x + 1.57079632679489661923);
     }
 
-    estatico int abs(int x) {
-        retorne x < 0 ? -x : x;
-    }
+    // ---------- rede neural (flu) ----------
 
-    estatico longo proximo(longo x) {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        retorne x;
-    }
-    
+    // e^x: x = k*ln2 + r, Taylor em r, depois multiplica por 2^k
     estatico flu exp(flu x) {
-        // 1) reduzir: x = k*ln2 + r
-        flu ln2 = 0.6931471805599453;
-        int k = Mat.piso(x / ln2 + 0.5); // arredonda
-        flu r = x - (flu)k * ln2; // r em [-ln2/2, ln2/2]
-        
-        // 2) e^r por Taylor(r pequeno -> 10 termos bastam)
-        flu soma  = 1.0;
-        flu termo = 1.0;
+        // limites do float: acima de ~88.7 estoura, abaixo de ~-87 vira denormal
+        se(x > (flu)88.0) x = (flu)88.0;
+        se(x < (flu)-87.0) x = (flu)-87.0;
+
+        flu ln2 = (flu)0.6931471805599453;
+        int k = Mat.piso((dobro)(x / ln2) + 0.5);
+        flu r = x - (flu)k * ln2;   // r em [-ln2/2, ln2/2]
+
+        flu soma = (flu)1.0;
+        flu termo = (flu)1.0;
         por(int n = 1; n < 12; n++) {
             termo = termo * r / (flu)n;
             soma += termo;
         }
-        // 3) multiplicar por 2^k
         retorne soma * Mat.pot2(k);
     }
-    
-    // 2^k para k inteiro(positivo ou negativo)
-    estatico flu pot2(int k) {
-        flu base = (k >= 0) ? 2.0 : 0.5;
-        int n = (k >= 0) ? k : -k;
-        flu r = 1.0;
-        
-        enquanto(n > 0) {
-            se (n & 1) r *= base;
-            base *= base;
-            n >>= 1;
-        }
-        retorne r;
-    }
-    
-    estatico flu raiz(flu x) {
-        se(x <= 0.0) retorne 0.0;
-        flu r = x;
-        por(int i = 0; i < 20; i++) {
-            r = 0.5 * (r + x / r);
-        }
-        retorne r;
-    }
-    
-    // ativações:
+
     estatico flu sigmoide(flu x) {
-        se(x >= 0.0) {
+        se(x >= (flu)0.0) {
             flu e = Mat.exp(-x);
-            retorne 1.0 / (1.0 + e);
+            retorne (flu)1.0 / ((flu)1.0 + e);
         } senao {
             flu e = Mat.exp(x);
-            retorne e / (1.0 + e);
+            retorne e / ((flu)1.0 + e);
         }
     }
-    
+
     estatico flu reLU(flu x) {
-        retorne x > 0 ? x : 0;
+        retorne x > (flu)0.0 ? x : (flu)0.0;
     }
-    
+
+    // tanh(x) = 2*sigmoide(2x) - 1; perto de 0 isso cancela, então tanh(x) ~ x
     estatico flu tanh(flu x) {
-        retorne 2.0 * Mat.sigmoide(2.0 * x) - 1.0;
+        flu ax = x < (flu)0.0 ? -x : x;
+        se(ax < (flu)0.0001) retorne x;
+        retorne (flu)2.0 * Mat.sigmoide((flu)2.0 * x) - (flu)1.0;
     }
 }

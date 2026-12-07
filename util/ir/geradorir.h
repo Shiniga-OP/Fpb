@@ -33,7 +33,15 @@ struct ContextoFuncao {
     Vetor<int> tempSlot; // temporários do comando atual(resultado de operador, texto literal convertido)
     Vetor<int> tempId;
     Vetor<bool> tempHeap; // true se a casca também mora no heap(resultado de operador)
+    Vetor<int> posTentar; // posContexto de cada "tentar" cujo corpo está sendo gerado
+    Vetor<int> marcasLacoTentar; // paralelo a marcasLaco: posTentar.tam na entrada de cada laço
     Vetor<int> marcasLaco; // liberarSlot.tam no início do corpo de cada laço aberto: o "pare" libera até a marca do laço mais interno
+
+    void marcarLaco(int marcaLib) {
+        while(marcasLacoTentar.tam <= marcasLaco.tam) marcasLacoTentar.empurrar(0);
+        marcasLacoTentar[marcasLaco.tam] = posTentar.tam;
+        marcasLaco.empurrar(marcaLib);
+    }
 
     ContextoFuncao(const DeclaracaoFuncao& funcao, Vetor<DadoEstaticoIR>& dados) : funcao(funcao), dados(dados) {
         liberarSlot.iniciar();
@@ -42,6 +50,8 @@ struct ContextoFuncao {
         tempId.iniciar();
         tempHeap.iniciar();
         marcasLaco.iniciar();
+        posTentar.iniciar();
+        marcasLacoTentar.iniciar();
     }
     void liberar() {
         liberarSlot.liberar();
@@ -50,11 +60,13 @@ struct ContextoFuncao {
         tempId.liberar();
         tempHeap.liberar();
         marcasLaco.liberar();
+        posTentar.liberar();
+        marcasLacoTentar.liberar();
     }
 };
 
 // como termina a execução de um comando na avaliação de função "final"
-enum class FluxoFinal { NORMAL, PARAR, RETORNAR };
+enum class FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR };
 
 class GeradorIR {
 public:
@@ -71,7 +83,12 @@ public:
     CampoEstatico campoGlobalAtual; // campo estatico não-final("Classe.campo" global escalar) devolvido por buscarEstatico/localizarEstatico: quem chama usa o ponteiro na hora
     int passosFinal = 0; // passos já gastos na avaliação de função "final" em andamento
     int profundidadeFinal = 0; // chamadas "final" aninhadas na avaliação em andamento
+    bool usaTentarAtual = false; // a função sendo gerada tem 'tentar'
+    bool usaExcecaoAtual = false; // a função sendo gerada tem 'tentar' ou 'lancar'
     bool vinculandoFinais = false; // true enquanto vincularFinaisGlobais avalia as globais final
+    int profundidadeLayout = 0; // recursão de tamanho/alinhamento de espaço por valor dentro de espaço: passou de 32, o espaço contém a si mesmo
+    bool iniciarInternosZerados = false; // true em criarCopiaEspaco: os espaços internos começam zerados(sem construtor), porque a cópia vai sobrescrevê-los
+    ContextoFuncao* contextoAtual = nullptr; // contexto da função sendo gerada: emitirLiberar e zerarEspaco não recebem ctx, mas precisam de slot pro endereço dos espaços internos
 
     // diretorioBase: diretório a partir do qual os "#incluir" são resolvidos.
     explicit GeradorIR(const std::string& diretorioBase, Preprocessador* pre = nullptr) : diretorioBase(diretorioBase) {
@@ -127,6 +144,10 @@ public:
     int obterIdEspaco(const char* nome);
     void posicaoDoCampo(int idEspaco, const char* campo, int* posSaida, TipoVariavel* tipoSaida);
     int tamDoEspaco(int idEspaco);
+    int tamDoCampo(const CampoEspaco& campo);
+    int alinhamentoDoCampo(const CampoEspaco& campo);
+    int alinhamentoDoEspaco(int idEspaco);
+    ArgumentoIR enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverAcessoCampo(const Expressao& expressao, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, Vetor<ComandoIR>& saida);
     void gerarAtribuicaoCampo(const AtribuicaoCampo& atr, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -199,6 +220,10 @@ public:
     void conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>& saida);
     void gerarApagar(const ComandoApagar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarPare(Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarContinue(Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarTentar(const ComandoTentar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarLancar(const ComandoLancar& comando, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
+    void emitirDesempilharTentar(int indice, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     
     // === gerador_chamadas.h ===
     void gerarChamadaFuncao(const ChamadaFuncao& chamada, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -228,6 +253,9 @@ public:
     ArgumentoIR argumentoEspaco(int slot, int idEspaco);
     void emitirCriar(const ArgumentoIR& destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>& saida);
     void emitirLiberar(const ArgumentoIR& alvo, int idEspaco, Vetor<ComandoIR>& saida);
+    void liberarCamposInternos(const ArgumentoIR& alvo, int idEspaco, int idClasse, Vetor<ComandoIR>& saida);
+    bool espacoTemDestrutor(int idEspaco);
+    void iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirMliberar(const ArgumentoIR& alvo, Vetor<ComandoIR>& saida);
     void copiarObjeto(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     void moverEspaco(const ArgumentoIR& temp, const ArgumentoIR& destino, int idEspaco, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);

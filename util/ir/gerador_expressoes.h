@@ -132,6 +132,8 @@ inline bool compararImediatos(OperadorComparacaoIR op, const ArgumentoIR& esq, c
     return true;
 }
 
+inline const char* nomeMetodoOperador(OperadorAritmetico op);
+
 // resolve qualquer Expressao (literal, identificador, chamada de função, conversão, indexação, bytes ou binária) pra um
 // ArgumentoIR com seu valor final. "saida" recebe as instruções auxiliares que a resolução precisar emitir ANTES do
 // valor ficar pronto. É a ÚNICA rota de resolução de expressão do gerador.
@@ -274,8 +276,62 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, Veto
     ArgumentoIR esquerda = resolverExpressao(*expressao.esquerda, saida, ctx);
     ArgumentoIR direita = resolverExpressao(*expressao.direita, saida, ctx);
     if(esquerda.tipo == ArgumentoIR::Tipo::REGISTRADOR && esquerda.idEspaco >= 0) {
+        OperadorAritmetico op = expressao.operadorAritmetico;
+        bool ehSomaOuSubtracao = op == OperadorAritmetico::SOMA || op == OperadorAritmetico::SUBTRACAO;
+        bool inteiroNaDireita = direita.tipo == ArgumentoIR::Tipo::IMEDIATO || (direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
+        std::string nomeOperador;
+        if(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante && !buscarMetodo(esquerda.idEspaco, nomeMetodoOperador(op), nomeOperador)) {
+            // "ptr + n" e "ptr - n" num ponteiro de espaço sem o método do operador: anda n corpos, ou seja n * tamanho do espaço bytes
+            long tamanho = tamDoEspaco(esquerda.idEspaco);
+            ArgumentoIR pos;
+            if(direita.tipo == ArgumentoIR::Tipo::IMEDIATO) {
+                pos = direita;
+                pos.imediato = inteiroDoImediato(direita) * tamanho;
+                pos.larguraBytes = 8;
+            } else {
+                if(direita.larguraBytes < 8) {
+                    // alarga antes de multiplicar: a arquitetura estende o sinal conforme a largura de origem
+                    int slotLargo = ctx.variaveisLocais.proximoSlot++;
+                    empurrarReatribuicao(saida, slotLargo, direita, 8);
+                    direita.registrador = slotLargo;
+                    direita.larguraBytes = 8;
+                }
+                pos = direita;
+                if(tamanho != 1) {
+                    ArgumentoIR passo;
+                    passo.tipo = ArgumentoIR::Tipo::IMEDIATO;
+                    passo.simbolo = nullptr;
+                    passo.imediato = tamanho;
+                    passo.larguraBytes = 8;
+                    int slotPos = ctx.variaveisLocais.proximoSlot++;
+                    ComandoIR multiplicacao;
+                    multiplicacao.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
+                    multiplicacao.instrucaoOperacaoAritmetica.slotDestino = slotPos;
+                    multiplicacao.instrucaoOperacaoAritmetica.esquerda = direita;
+                    multiplicacao.instrucaoOperacaoAritmetica.operador = traduzirOperadorAritmetico(OperadorAritmetico::MULTIPLICACAO);
+                    multiplicacao.instrucaoOperacaoAritmetica.direita = passo;
+                    saida.empurrar(multiplicacao);
+                    pos = argumentoSlotLargura(slotPos, 8);
+                }
+            }
+            int slotPonteiro = ctx.variaveisLocais.proximoSlot++;
+            ComandoIR operacao;
+            operacao.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
+            operacao.instrucaoOperacaoAritmetica.slotDestino = slotPonteiro;
+            operacao.instrucaoOperacaoAritmetica.esquerda = esquerda;
+            operacao.instrucaoOperacaoAritmetica.operador = traduzirOperadorAritmetico(op);
+            operacao.instrucaoOperacaoAritmetica.direita = pos;
+            saida.empurrar(operacao);
+            ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, 8);
+            resultado.ehPonteiro = esquerda.ehPonteiro;
+            resultado.larguraElemento = esquerda.larguraElemento;
+            resultado.elementoSinalizado = esquerda.elementoSinalizado;
+            resultado.elementoFlutuante = esquerda.elementoFlutuante;
+            resultado.idEspaco = esquerda.idEspaco;
+            return resultado;
+        }
         // operando esquerdo é um espaço(ou ponteiro pra um): "a + b" vira "Nome_somar(a, b)", e assim por diante.
-        return resolverOperadorEspaco(expressao.operadorAritmetico, esquerda, direita, saida, ctx);
+        return resolverOperadorEspaco(op, esquerda, direita, saida, ctx);
     }
     promoverFlutuantes(esquerda, direita, saida, ctx);
     bool ehFlutuante = esquerda.ehFlutuante;

@@ -23,6 +23,7 @@ public:
     int baseArrays = 0;
     int baseSlots = 0;
     std::vector<std::string> rotulosFim; // rótulo de fim de cada laço aberto na emissão: o "pare" salta pro do topo
+    std::vector<std::string> rotulosContinue; // rótulo do "continue" de cada laço aberto na emissão(antes do passo)
 
     // funcao IR sendo emitida no momento: setada no inicio de cada função 
     // em gerarAssembly() e consultada por emitirCarregarSlot/emitirGravarSlot
@@ -75,6 +76,10 @@ public:
     void emitirChamadaSistemaCrua(std::ostringstream& saida, const InstrucaoChamadaSistemaCrua& instrucao);
     void emitirChamadaFuncaoUsuario(std::ostringstream& saida, const InstrucaoChamadaFuncaoUsuario& instrucao);
     void emitirRegistradorSistema(std::ostringstream& saida, const InstrucaoRegistradorSistema& instrucao);
+
+    // === arm64_excecoes.h ===
+    void emitirExcecao(std::ostringstream& saida, const ComandoIR& comando);
+    void emitirDesempilharTentar(std::ostringstream& saida, int posContexto);
 };
 
 // definições dos métodos(cada arquivo inclui este de volta; #pragma once evita ciclo)
@@ -84,3 +89,4 @@ public:
 #include "arm64_memoria.h"
 #include "arm64_fluxo.h"
 #include "arm64_chamadas.h"
+#include "arm64_excecoes.h"

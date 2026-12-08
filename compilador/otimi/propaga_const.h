@@ -22,7 +22,11 @@ struct PropagaConstantes : Otimizacao {
         alterou = false;
         if(total <= 0) return false;
         proibido.assign(total, false);
-        marcarEnderecos(funcao.instrucoes);
+        paraCadaComando(funcao.instrucoes, [&](const ComandoIR& c) {
+            if(c.tipo != ComandoIR::Tipo::ENDERECO_SLOT) return;
+            int s = c.instrucaoEnderecoSlot.slotOrigem;
+            if(s >= 0 && s < total) proibido[s] = true;
+        });
 
         Estado estado;
         estado.conhecido.assign(total, false);
@@ -43,38 +47,12 @@ private:
     bool alterou = false;
     std::vector<bool> proibido; // slots com endereço tomado
 
-    void marcarEnderecos(const std::vector<ComandoIR>& bloco) {
-        for(size_t i = 0; i < bloco.size(); i++) {
-            const ComandoIR& c = bloco[i];
-            if(c.tipo == ComandoIR::Tipo::ENDERECO_SLOT) {
-                int s = c.instrucaoEnderecoSlot.slotOrigem;
-                if(s >= 0 && s < total) proibido[s] = true;
-            } else if(c.tipo == ComandoIR::Tipo::SE) {
-                marcarEnderecos(c.instrucaoSe.entao);
-                if(c.instrucaoSe.temSenao) marcarEnderecos(c.instrucaoSe.senaoCorpo);
-            } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
-                marcarEnderecos(c.instrucaoEnquanto.comandosCondicao);
-                marcarEnderecos(c.instrucaoEnquanto.corpo);
-                marcarEnderecos(c.instrucaoEnquanto.passo);
-            }
-        }
-    }
-
     // marca em "defs" todo slot gravado dentro do bloco(blocos aninhados incluídos)
     void coletarDefinicoes(const std::vector<ComandoIR>& bloco, std::vector<bool>& defs) {
-        for(size_t i = 0; i < bloco.size(); i++) {
-            const ComandoIR& c = bloco[i];
+        paraCadaComando(bloco, [&](const ComandoIR& c) {
             int s = slotDefinidoPor(c);
             if(s >= 0 && s < total) defs[s] = true;
-            if(c.tipo == ComandoIR::Tipo::SE) {
-                coletarDefinicoes(c.instrucaoSe.entao, defs);
-                if(c.instrucaoSe.temSenao) coletarDefinicoes(c.instrucaoSe.senaoCorpo, defs);
-            } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
-                coletarDefinicoes(c.instrucaoEnquanto.comandosCondicao, defs);
-                coletarDefinicoes(c.instrucaoEnquanto.corpo, defs);
-                coletarDefinicoes(c.instrucaoEnquanto.passo, defs);
-            }
-        }
+        });
     }
 
     void esquecer(Estado& estado, const std::vector<bool>& defs) {

@@ -61,11 +61,9 @@ static std::string lerArquivo(const std::string& caminho) {
         conteudo << std::cin.rdbuf();
         return conteudo.str();
     }
-    std::ifstream arquivo(caminho);
-    if(!arquivo) falhar("Não foi possível abrir o arquivo: ", caminho);
-    std::stringstream conteudo;
-    conteudo << arquivo.rdbuf();
-    return conteudo.str();
+    std::string conteudo;
+    if(!lerTextoArquivo(caminho, conteudo)) falhar("Não foi possível abrir o arquivo: ", caminho);
+    return conteudo;
 }
 
 static int relatar(bool modoDiag, int idPrincipal) {
@@ -193,7 +191,7 @@ int main(int argc, char** argv) {
 
         // o GeradorIR(e o CarregadorBiblis dentro dele) nasce antes do Analisador:
         // as bibliotecas são lidas e os modelos "Nome<...>" expandidos antes do parse do principal.
-        GeradorIR geradorIR(diretorioBase, &preprocessador);
+        GeradorIR geradorIR(&preprocessador);
         geradorIR.carregador.prepararPrincipal(tokens, diretorioBase);
 
         Analisador analisador(tokens);

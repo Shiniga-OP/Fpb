@@ -70,13 +70,9 @@ public:
         if(std::find(caminhosJaIncluidos.begin(), caminhosJaIncluidos.end(), absolutoStr) != caminhosJaIncluidos.end()) return false;
 
         caminhosJaIncluidos.push_back(absolutoStr);
-        std::ifstream arquivo(absoluto);
-        if(!arquivo) {
+        if(!lerTextoArquivo(absoluto, conteudo)) {
             falharAbrir("não foi possível abrir a biblioteca '" + absolutoStr + "'", inclusao);
         }
-        std::stringstream conteudoStream;
-        conteudoStream << arquivo.rdbuf();
-        conteudo = conteudoStream.str();
         return true;
     }
 
@@ -123,28 +119,5 @@ public:
             // Token é RAII agora: nada a fazer aqui
         }
         pendentes.clear();
-    }
-
-    void carregar(const std::string& caminhoRelativo, const std::string& diretorioAtual, const Inclusao* inclusao = nullptr) {
-        std::filesystem::path caminhoAbsoluto;
-        std::string conteudo;
-        if(!lerNovaBiblioteca(caminhoRelativo, diretorioAtual, inclusao, caminhoAbsoluto, conteudo)) return;
-
-        Lexer lexer(conteudo.c_str(), RegistroFontes::instancia().registrar(caminhoAbsoluto.string(), conteudo, true));
-        std::vector<Token> tokens = lexer.tokenizar();
-        if(preprocessador) tokens = preprocessador->processar(tokens, caminhoAbsoluto.parent_path().string());
-        Analisador analisador(tokens);
-
-        Programa* bibliotecaPrograma = new Programa();
-        *bibliotecaPrograma = analisador.analisar();
-
-        programas.push_back(bibliotecaPrograma);
-        origens.push_back(caminhoRelativo);
-
-        std::string diretorioDestaBiblioteca = caminhoAbsoluto.parent_path().string();
-        for(size_t i = 0; i < bibliotecaPrograma->inclusoes.size(); i++) {
-            carregar(bibliotecaPrograma->inclusoes[i].caminho, diretorioDestaBiblioteca, &bibliotecaPrograma->inclusoes[i]);
-        }
-        // Token é RAII agora: nada a fazer aqui
     }
 };

@@ -170,15 +170,11 @@ inline int GeradorIR::tamDoEspaco(int idEspaco) {
 // pronto pra ser base de "a.b.x", receber "este" numa chamada ou ser origem/destino de cópia.
 inline ArgumentoIR GeradorIR::enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comando;
-    comando.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
-    comando.instrucaoOperacaoAritmetica.slotDestino = slot;
-    comando.instrucaoOperacaoAritmetica.esquerda = copiarArgumento(base);
-    comando.instrucaoOperacaoAritmetica.esquerda.larguraBytes = 8;
-    comando.instrucaoOperacaoAritmetica.operador = OperadorAritmetico::SOMA;
-    comando.instrucaoOperacaoAritmetica.direita = imediatoInt(posCampo);
-    comando.instrucaoOperacaoAritmetica.direita.larguraBytes = 8;
-    saida.push_back(std::move(comando));
+    ArgumentoIR endereco = copiarArgumento(base);
+    endereco.larguraBytes = 8;
+    ArgumentoIR deslocamento = imediatoInt(posCampo);
+    deslocamento.larguraBytes = 8;
+    empurrarOperacao(saida, slot, endereco, OperadorAritmetico::SOMA, deslocamento);
     ArgumentoIR interno = argumentoEspaco(slot, idInterno);
     interno.espacoPorValor = true;
     return interno;
@@ -288,15 +284,9 @@ inline ArgumentoIR GeradorIR::gravarEmCampo(const char* nome, const char* campo,
         if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != idDestino) {
             falhar("'", nome, ".", campo, "' só pode receber um espaço do mesmo tipo");
         }
-        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == idDestino) {
-            if(valor.registrador == globalDaClasse.registrador) return valor; // x = x
-            emitirLiberar(globalDaClasse, idDestino, saida);
-            if(valor.ehTemporario) moverEspaco(valor, globalDaClasse, idDestino, saida, ctx);
-            else copiarObjeto(valor, globalDaClasse, idDestino, saida, ctx);
-            return valor;
-        }
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == idDestino && valor.registrador == globalDaClasse.registrador) return valor; // x = x
         emitirLiberar(globalDaClasse, idDestino, saida);
-        emitirCriar(globalDaClasse, valor, idDestino, saida);
+        atribuirEspaco(globalDaClasse, valor, idDestino, saida, ctx);
         return valor;
     }
     ArgumentoIR base;
@@ -323,12 +313,7 @@ inline ArgumentoIR GeradorIR::gravarEmCampoBase(const ArgumentoIR& base, const c
             falhar("O campo '", campo, "' só pode receber um espaço do mesmo tipo");
         }
         emitirLiberar(destino, idDestino, saida);
-        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == idDestino) {
-            if(valor.ehTemporario) moverEspaco(valor, destino, idDestino, saida, ctx);
-            else copiarObjeto(valor, destino, idDestino, saida, ctx);
-            return valor;
-        }
-        emitirCriar(destino, valor, idDestino, saida);
+        atribuirEspaco(destino, valor, idDestino, saida, ctx);
         return valor;
     }
     valor = valorRepresentante(valor, tipoCampo, saida, ctx);

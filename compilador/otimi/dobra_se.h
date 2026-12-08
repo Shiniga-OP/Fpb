@@ -1,13 +1,12 @@
 // compilador/otimi/dobra_se.h
 #pragma once
-#include <stdint.h>
 #include <vector>
 #include <utility>
 #include "otimizacao.h"
 
 // dobra de desvios: "se(3 > 2) A senao B" com os dois lados imediatos vira só o bloco escolhido(A), no lugar do SE.
 // Se a condição é falsa e não há "senao", o SE some.
-// Só inteiros de 4 ou 8 bytes, com a mesma largura nos dois lados(igual ao DobraConstantes).
+// Só inteiros de 4 ou 8 bytes, com a mesma largura nos dois lados(igual ao DobraConstantes). A comparação é a mesma do GeradorIR(compararImediatos).
 // O PropagaConstantes é quem deixa os dois lados imediatos: o lado esquerdo só é trocado quando o direito já é imediato.
 struct DobraSe : Otimizacao {
     const char* nome() const override { return "dobra-se"; }
@@ -17,30 +16,12 @@ struct DobraSe : Otimizacao {
     }
 
 private:
-    static bool ehImediatoInteiro(const ArgumentoIR& a) {
-        return a.tipo == ArgumentoIR::Tipo::IMEDIATO && !a.ehFlutuante && !a.ehPonteiro && !a.ehTemporario;
-    }
-
     // 1 = verdadeira, 0 = falsa, -1 = não dobra
     static int avaliar(const InstrucaoSe& se) {
-        if(!ehImediatoInteiro(se.esquerda) || !ehImediatoInteiro(se.direita)) return -1;
-        int largura = se.esquerda.larguraBytes;
-        if(largura != se.direita.larguraBytes || (largura != 4 && largura != 8)) return -1;
-        long a = se.esquerda.imediato;
-        long b = se.direita.imediato;
-        if(largura == 4) {
-            a = (long)(int32_t)a;
-            b = (long)(int32_t)b;
-        }
-        OperadorComparacao op = se.operador;
-        bool r;
-        if(op == OperadorComparacao::IGUAL) r = a == b;
-        else if(op == OperadorComparacao::DIFERENTE) r = a != b;
-        else if(op == OperadorComparacao::MAIOR) r = a > b;
-        else if(op == OperadorComparacao::MENOR) r = a < b;
-        else if(op == OperadorComparacao::MAIOR_IGUAL) r = a >= b;
-        else r = a <= b;
-        return r ? 1 : 0;
+        if(!ehParImediatoInteiro(se.esquerda, se.direita)) return -1;
+        bool verdade;
+        if(!compararImediatos(se.operador, se.esquerda, se.direita, verdade)) return -1;
+        return verdade ? 1 : 0;
     }
 
     static bool temDobravel(const std::vector<ComandoIR>& bloco) {
@@ -54,13 +35,9 @@ private:
     // desce nos blocos aninhados de um comando que fica
     static bool dobrarFilhos(ComandoIR& c) {
         bool alterou = false;
-        if(c.tipo == ComandoIR::Tipo::SE) {
-            if(dobrarBloco(c.instrucaoSe.entao)) alterou = true;
-            if(c.instrucaoSe.temSenao && dobrarBloco(c.instrucaoSe.senaoCorpo)) alterou = true;
-        } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
-            if(dobrarBloco(c.instrucaoEnquanto.comandosCondicao)) alterou = true;
-            if(dobrarBloco(c.instrucaoEnquanto.corpo)) alterou = true;
-        }
+        paraCadaFilho(c, [&](std::vector<ComandoIR>& filho) {
+            if(dobrarBloco(filho)) alterou = true;
+        });
         return alterou;
     }
 

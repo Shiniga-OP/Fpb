@@ -54,11 +54,13 @@ public:
     void emitirArgumentoChamada(std::ostringstream& saida, const ArgumentoIR& arg, int& totalInteiros, int& totalFlutuantes, int& totalPilha);
 
     // === arm64_aritmetica.h ===
+    void emitirCarregarFlutuantes(std::ostringstream& saida, const ArgumentoIR& esq, const ArgumentoIR& dir);
     void emitirOperacaoAritmetica(std::ostringstream& saida, const InstrucaoOperacaoAritmetica& instrucao);
     void emitirChecagemDivisorZero(std::ostringstream& saida);
     void emitirConversaoNumerica(std::ostringstream& saida, const InstrucaoConversaoNumerica& instrucao);
 
     // === arm64_memoria.h ===
+    int emitirEnderecoIndexado(std::ostringstream& saida, const ArgumentoIR& ponteiro, const ArgumentoIR& indice);
     void emitirLeituraIndexada(std::ostringstream& saida, const InstrucaoLeituraIndexada& instrucao);
     void emitirEscritaIndexada(std::ostringstream& saida, const InstrucaoEscritaIndexada& instrucao);
     void emitirEnderecoFrame(std::ostringstream& saida, const InstrucaoEnderecoFrame& instrucao);

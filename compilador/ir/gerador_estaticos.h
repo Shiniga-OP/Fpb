@@ -1,10 +1,10 @@
 // compilador/ir/gerador_estaticos.h
 #pragma once
-#include "geradorir.h"
-#include "emissao_ir.h"
-#include "../entrada/diagnostico.h"
 #include <vector>
 #include <string>
+#include "../entrada/diagnostico.h"
+#include "geradorir.h"
+#include "emissao_ir.h"
 
 // campo estatico "campo" da classe ou de uma base. "simbolo" recebe o nome da variável global(da classe que declarou o campo).
 // Campo estatico não-final é a global escalar "Classe.campo"(registrada em globaisDeclarados): vem em campoGlobalAtual.
@@ -45,7 +45,7 @@ inline bool GeradorIR::localizarEstatico(const char* nomeBase, const char* campo
 inline bool GeradorIR::localizarGlobalDeClasse(const char* nomeBase, const char* campo, ContextoFuncao& ctx, ArgumentoIR* resultado) {
     int id = idClasseDoEstatico(nomeBase, campo, ctx);
     for(int i = id; i >= 0; i = baseDoEspaco(i)) {
-        std::string completo = juntar(espacos.declaracoes[i]->nome, ".", campo);
+        std::string completo = juntar(nomeDoEspaco(i), ".", campo);
         if(ctx.variaveisLocais.buscar(completo, resultado)) return true;
     }
     return false;
@@ -90,6 +90,15 @@ inline ArgumentoIR GeradorIR::resolverAcessoEstatico(const std::string& simbolo,
     return argumentoSlot(slot, estatico.tipo);
 }
 
+// descreve uma global de endereço(longo*, sem nome, não final): o que enderecoDeGlobal precisa pra tabelas e IIDs.
+inline CampoEstatico GeradorIR::campoDoPonteiroGlobal() {
+    CampoEstatico campo;
+    campo.tipo = TipoVariavel::LONGO_PONTEIRO;
+    campo.valorInicial = 0;
+    campo.ehFinal = false;
+    return campo;
+}
+
 // "Interface.iid": endereço de um array de 2 longos no .data com o IID da interface(emitido uma vez por interface)
 inline ArgumentoIR GeradorIR::enderecoDoIid(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     const DeclaracaoEspaco& espaco = *espacos.declaracoes[idEspaco];
@@ -104,10 +113,5 @@ inline ArgumentoIR GeradorIR::enderecoDoIid(int idEspaco, std::vector<ComandoIR>
         global.valores = {espaco.iid0, espaco.iid1};
         globais.push_back(std::move(global));
     }
-    CampoEstatico campo;
-    campo.tipo = TipoVariavel::LONGO_PONTEIRO;
-    // campo.nome fica vazio (era nullptr na versão antiga)
-    campo.valorInicial = 0;
-    campo.ehFinal = false;
-    return enderecoDeGlobal(simbolo, campo, saida, ctx);
+    return enderecoDeGlobal(simbolo, campoDoPonteiroGlobal(), saida, ctx);
 }

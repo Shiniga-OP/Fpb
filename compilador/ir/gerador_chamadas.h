@@ -76,13 +76,9 @@ inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, std::vec
 
 inline ArgumentoIR GeradorIR::lerPosTabela(const ArgumentoIR& base, int pos, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comando;
-    comando.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
-    comando.instrucaoLeituraIndexada.slotDestino = slot;
-    comando.instrucaoLeituraIndexada.ponteiro = copiarArgumento(base);
-    comando.instrucaoLeituraIndexada.ponteiro.larguraElemento = 8;
-    comando.instrucaoLeituraIndexada.indice = imediatoInt(pos);
-    saida.push_back(std::move(comando));
+    ArgumentoIR ponteiro = copiarArgumento(base);
+    ponteiro.larguraElemento = 8;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(pos));
     ArgumentoIR lido = argumentoSlotLargura(slot, 8);
     lido.ehPonteiro = true;
     lido.larguraElemento = 8;
@@ -127,13 +123,9 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const std::vector<Ex
             ArgumentoIR buffer = argumentoSlotLargura(slotBuffer, 8);
             buffer.larguraElemento = 8;
             buffer.elementoSinalizado = true;
-            ComandoIR zerar;
-            zerar.tipo = ComandoIR::Tipo::ESCRITA_INDEXADA;
-            zerar.instrucaoEscritaIndexada.ponteiro = copiarArgumento(buffer);
-            zerar.instrucaoEscritaIndexada.indice = imediatoInt(0);
-            zerar.instrucaoEscritaIndexada.valor = imediatoInt(0);
-            zerar.instrucaoEscritaIndexada.valor.larguraBytes = 8;
-            saida.push_back(std::move(zerar));
+            ArgumentoIR zero = imediatoInt(0);
+            zero.larguraBytes = 8;
+            empurrarEscritaIndexada(saida, copiarArgumento(buffer), imediatoInt(0), zero);
             ComandoIR chamada;
             chamada.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
             chamada.chamadaFuncaoUsuario.indireta = true;

@@ -333,11 +333,8 @@ private:
         if(buscarTexto(arquivosVistos, absolutoStr) >= 0) return;
         arquivosVistos.push_back(absolutoStr);
 
-        std::ifstream arquivo(caminhoAbsoluto);
-        if(!arquivo) return;
-        std::stringstream conteudoStream;
-        conteudoStream << arquivo.rdbuf();
-        std::string conteudo = conteudoStream.str();
+        std::string conteudo;
+        if(!lerTextoArquivo(caminhoAbsoluto, conteudo)) return;
 
         int idArquivo = RegistroFontes::instancia().registrar(absolutoStr, conteudo, true);
         Lexer lexer(conteudo.c_str(), idArquivo);

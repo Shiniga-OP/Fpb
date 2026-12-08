@@ -89,19 +89,12 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
             return;
         }
         if(!decl.temLista && decl.listaInicial.size() == 1) {
-            ArgumentoIR valor = resolverExpressao(decl.listaInicial[0], saida, ctx);
-            if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id) {
-                if(valor.ehTemporario) moverEspaco(valor, referenciaSlot, id, saida, ctx);
-                else copiarObjeto(valor, referenciaSlot, id, saida, ctx);
-                return;
-            }
-            emitirCriar(referenciaSlot, valor, id, saida);
+            atribuirEspaco(referenciaSlot, resolverExpressao(decl.listaInicial[0], saida, ctx), id, saida, ctx);
             return;
         }
         if(!decl.temLista) {
             int totalParametrosCriar = 0;
-            std::string nomeCriar = espacos.declaracoes[id]->nome + "_.criar";
-            if(funcoesUsuario.buscar(nomeCriar, &totalParametrosCriar) && totalParametrosCriar == 1) {
+            if(funcoesUsuario.buscar(nomeCriar(id), &totalParametrosCriar) && totalParametrosCriar == 1) {
                 emitirConstrutor(decl, id, saida, ctx);
                 return;
             }
@@ -145,18 +138,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
     }
     if(decl.ehChamadaSistema) {
         ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
-
-        if(decl.chamadaSistemaInicial.identificadores.empty()) {
-            falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
-        }
-        ComandoIR comandoIR;
-        comandoIR.tipo = ComandoIR::Tipo::CHAMADA_SISTEMA_CRUA;
-        for(size_t i = 0; i < decl.chamadaSistemaInicial.identificadores.size(); i++) {
-            comandoIR.chamadaSistemaCrua.argumentos.push_back(resolverExpressao(decl.chamadaSistemaInicial.identificadores[i], saida, ctx));
-        }
-        comandoIR.chamadaSistemaCrua.capturaResultado = true;
-        comandoIR.chamadaSistemaCrua.slotDestino = slot;
-        saida.push_back(std::move(comandoIR));
+        empurrarChamadaSistema(saida, resolverArgumentosSistema(decl.chamadaSistemaInicial, saida, ctx), slot);
         return;
     }
     ArgumentoIR valor = resolverExpressao(decl.valorInicial, saida, ctx);
@@ -213,20 +195,13 @@ inline ArgumentoIR GeradorIR::gravarEmVariavel(const char* nome, ArgumentoIR val
         falhar("Variável '", nome, "' é final e não pode ser alterada");
     }
     if(existente.espacoPorValor) {
-        std::string nomeStr = nome;
         int id = existente.idEspaco;
         if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != id) {
-            falhar("Variável '", nomeStr, "' só pode receber um espaço do mesmo tipo");
+            falhar("Variável '", nome, "' só pode receber um espaço do mesmo tipo");
         }
-        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id) {
-            if(valor.registrador == slot) return valor;
-            emitirLiberar(existente, id, saida);
-            if(valor.ehTemporario) moverEspaco(valor, existente, id, saida, ctx);
-            else copiarObjeto(valor, existente, id, saida, ctx);
-            return valor;
-        }
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id && valor.registrador == slot) return valor;
         emitirLiberar(existente, id, saida);
-        emitirCriar(existente, valor, id, saida);
+        atribuirEspaco(existente, valor, id, saida, ctx);
         return valor;
     }
     valor = valorRepresentante(valor, existente, saida, ctx);
@@ -246,12 +221,11 @@ inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, con
     if(ponteiro.idEspaco >= 0) {
         int id = ponteiro.idEspaco;
         if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0 || !ehSubespaco(valor.idEspaco, id)) {
-            falhar("O elemento de um vetor de '", espacos.declaracoes[id]->nome, "' só pode receber um espaço do mesmo tipo");
+            falhar("O elemento de um vetor de '", nomeDoEspaco(id), "' só pode receber um espaço do mesmo tipo");
         }
         ArgumentoIR destino = enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
         emitirGravarTabela(destino, id, saida, ctx);
-        if(valor.ehTemporario) moverEspaco(valor, destino, id, saida, ctx);
-        else copiarObjeto(valor, destino, id, saida, ctx);
+        moverOuCopiarEspaco(valor, destino, id, saida, ctx);
         return valor;
     }
     valor = converterParaTipo(valor, ponteiro.elementoFlutuante, ponteiro.larguraElemento, saida, ctx);
@@ -279,39 +253,49 @@ inline void GeradorIR::gerarAtribuicaoIndexada(const AtribuicaoIndexada& atr, st
 }
 
 inline void GeradorIR::gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(chamada.identificadores.empty()) {
-        falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
+    std::vector<ArgumentoIR> argumentos = resolverArgumentosSistema(chamada, saida, ctx);
+    if(!chamada.temDestino) {
+        empurrarChamadaSistema(saida, argumentos, -1);
+        return;
     }
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::CHAMADA_SISTEMA_CRUA;
-
-    for(size_t i = 0; i < chamada.identificadores.size(); i++) {
-        comandoIR.chamadaSistemaCrua.argumentos.push_back(resolverExpressao(chamada.identificadores[i], saida, ctx));
-    }
-    if(chamada.temDestino) {
-        ArgumentoIR existente;
-        int slot;
-        if(!ctx.variaveisLocais.buscar(chamada.nomeDestino, &existente, &slot)) {
-            CampoEstatico global;
-            std::string simbolo;
-            if(buscarGlobalEscalar(chamada.nomeDestino.c_str(), global, simbolo)) {
-                int slotTemp = ctx.variaveisLocais.proximoSlot++;
-                comandoIR.chamadaSistemaCrua.capturaResultado = true;
-                comandoIR.chamadaSistemaCrua.slotDestino = slotTemp;
-                saida.push_back(std::move(comandoIR));
-                ArgumentoIR resultado = argumentoSlotLargura(slotTemp, 8);
-                gravarEmGlobalEscalar(chamada.nomeDestino.c_str(), resultado, saida, ctx);
-                return;
-            }
+    ArgumentoIR existente;
+    int slot;
+    if(!ctx.variaveisLocais.buscar(chamada.nomeDestino, &existente, &slot)) {
+        CampoEstatico global;
+        std::string simbolo;
+        if(!buscarGlobalEscalar(chamada.nomeDestino.c_str(), global, simbolo)) {
             falhar("Variável '", chamada.nomeDestino, "' não foi declarada");
         }
-        if(existente.tipo == ArgumentoIR::Tipo::IMEDIATO) {
-            falhar("Variável '", chamada.nomeDestino, "' é final e não pode ser alterada");
-        }
-        comandoIR.chamadaSistemaCrua.capturaResultado = true;
-        comandoIR.chamadaSistemaCrua.slotDestino = slot;
+        int slotTemp = ctx.variaveisLocais.proximoSlot++;
+        empurrarChamadaSistema(saida, argumentos, slotTemp);
+        ArgumentoIR resultado = argumentoSlotLargura(slotTemp, 8);
+        gravarEmGlobalEscalar(chamada.nomeDestino.c_str(), resultado, saida, ctx);
+        return;
     }
-    saida.push_back(std::move(comandoIR));
+    if(existente.tipo == ArgumentoIR::Tipo::IMEDIATO) {
+        falhar("Variável '", chamada.nomeDestino, "' é final e não pode ser alterada");
+    }
+    empurrarChamadaSistema(saida, argumentos, slot);
+}
+
+// corpo de "se"/"senao"/"enquanto"/"tentar": abre o escopo, libera as variáveis dele no fim e fecha o escopo, mesmo se der erro. ehLaco marca o corpo como laço(pare/continue).
+inline void GeradorIR::gerarBlocoComEscopo(const std::vector<Comando>& corpo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, bool ehLaco) {
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    int marcaLib = (int)ctx.liberarSlot.size();
+    size_t tamLacos = ctx.marcasLaco.size();
+    try {
+        if(ehLaco) ctx.marcarLaco(marcaLib);
+        gerarBlocoComandos(corpo, saida, ctx);
+        ctx.marcasLaco.resize(tamLacos);
+        emitirLiberacoesDeEscopo(marcaLib, true, saida, ctx);
+    } catch(...) {
+        ctx.marcasLaco.resize(tamLacos);
+        ctx.variaveisLocais.fecharEscopo(marca);
+        ctx.liberarSlot.resize(marcaLib);
+        ctx.liberarId.resize(marcaLib);
+        throw;
+    }
+    ctx.variaveisLocais.fecharEscopo(marca);
 }
 
 inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -319,31 +303,10 @@ inline void GeradorIR::gerarComandoSe(const ComandoSe& comandoSe, std::vector<Co
     comandoIR.tipo = ComandoIR::Tipo::SE;
     resolverCondicao(comandoSe.condicao, saida, ctx, comandoIR.instrucaoSe.esquerda, comandoIR.instrucaoSe.operador, comandoIR.instrucaoSe.direita);
 
-    int marcaEntao = ctx.variaveisLocais.abrirEscopo();
-    int marcaLibEntao = (int)ctx.liberarSlot.size();
-    try {
-        gerarBlocoComandos(comandoSe.entao, comandoIR.instrucaoSe.entao, ctx);
-        emitirLiberacoesDeEscopo(marcaLibEntao, true, comandoIR.instrucaoSe.entao, ctx);
-    } catch(...) {
-        ctx.variaveisLocais.fecharEscopo(marcaEntao);
-        ctx.liberarSlot.resize(marcaLibEntao);
-        throw;
-    }
-    ctx.variaveisLocais.fecharEscopo(marcaEntao);
-
+    gerarBlocoComEscopo(comandoSe.entao, comandoIR.instrucaoSe.entao, ctx);
     if(comandoSe.temSenao) {
         comandoIR.instrucaoSe.temSenao = true;
-        int marcaSenao = ctx.variaveisLocais.abrirEscopo();
-        int marcaLibSenao = (int)ctx.liberarSlot.size();
-        try {
-            gerarBlocoComandos(comandoSe.senaoCorpo, comandoIR.instrucaoSe.senaoCorpo, ctx);
-            emitirLiberacoesDeEscopo(marcaLibSenao, true, comandoIR.instrucaoSe.senaoCorpo, ctx);
-        } catch(...) {
-            ctx.variaveisLocais.fecharEscopo(marcaSenao);
-            ctx.liberarSlot.resize(marcaLibSenao);
-            throw;
-        }
-        ctx.variaveisLocais.fecharEscopo(marcaSenao);
+        gerarBlocoComEscopo(comandoSe.senaoCorpo, comandoIR.instrucaoSe.senaoCorpo, ctx);
     }
     saida.push_back(std::move(comandoIR));
 }
@@ -353,21 +316,7 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
     comandoIR.tipo = ComandoIR::Tipo::ENQUANTO;
     resolverCondicao(comandoEnquanto.condicao, comandoIR.instrucaoEnquanto.comandosCondicao, ctx, comandoIR.instrucaoEnquanto.esquerda, comandoIR.instrucaoEnquanto.operador, comandoIR.instrucaoEnquanto.direita);
 
-    int marca = ctx.variaveisLocais.abrirEscopo();
-    int marcaLib = (int)ctx.liberarSlot.size();
-    size_t tamLacos = ctx.marcasLaco.size();
-    try {
-        ctx.marcarLaco(marcaLib);
-        gerarBlocoComandos(comandoEnquanto.corpo, comandoIR.instrucaoEnquanto.corpo, ctx);
-        ctx.marcasLaco.resize(tamLacos);
-        emitirLiberacoesDeEscopo(marcaLib, true, comandoIR.instrucaoEnquanto.corpo, ctx);
-    } catch(...) {
-        ctx.marcasLaco.resize(tamLacos);
-        ctx.variaveisLocais.fecharEscopo(marca);
-        ctx.liberarSlot.resize(marcaLib);
-        throw;
-    }
-    ctx.variaveisLocais.fecharEscopo(marca);
+    gerarBlocoComEscopo(comandoEnquanto.corpo, comandoIR.instrucaoEnquanto.corpo, ctx, true);
     saida.push_back(std::move(comandoIR));
 }
 
@@ -540,18 +489,12 @@ inline void GeradorIR::gerarTentar(const ComandoTentar& comando, std::vector<Com
     int marcaTentar = (int)ctx.posTentar.size();
     saida.push_back(montarTentar(ComandoIR::Tipo::TENTAR_ENTRAR, id, pos, -1));
     ctx.posTentar.push_back(pos);
-    int marca = ctx.variaveisLocais.abrirEscopo();
-    int marcaLib = (int)ctx.liberarSlot.size();
     try {
-        gerarBlocoComandos(comando.corpo, saida, ctx);
-        emitirLiberacoesDeEscopo(marcaLib, true, saida, ctx);
+        gerarBlocoComEscopo(comando.corpo, saida, ctx);
     } catch(...) {
-        ctx.variaveisLocais.fecharEscopo(marca);
-        ctx.liberarSlot.resize(marcaLib);
         ctx.posTentar.resize(marcaTentar);
         throw;
     }
-    ctx.variaveisLocais.fecharEscopo(marca);
     ctx.posTentar.resize(marcaTentar);
     saida.push_back(montarTentar(ComandoIR::Tipo::TENTAR_SAIR, id, pos, -1));
 

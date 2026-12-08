@@ -124,8 +124,27 @@ inline Inclusao Analisador::analisarInclusao(TipoToken diretiva) {
     return inc;
 }
 
-inline bool Analisador::ehTokenTipoValor(TipoToken tipo) {
-    return tipo == TipoToken::INT || tipo == TipoToken::LONGO || tipo == TipoToken::CAR || tipo == TipoToken::BOOL || tipo == TipoToken::BYTE || tipo == TipoToken::CURTO || tipo == TipoToken::FLUTUANTE || tipo == TipoToken::DOBRO;
+struct ParTipoValor {
+    TipoToken token;
+    TipoVariavel tipo;
+};
+
+// TipoVariavel de uma palavra de tipo de valor, sem o "*" opcional.
+inline TipoVariavel tipoDoTokenValor(TipoToken token) {
+    static const ParTipoValor tabela[] = {
+        {TipoToken::INT, TipoVariavel::INT},
+        {TipoToken::LONGO, TipoVariavel::LONGO},
+        {TipoToken::CAR, TipoVariavel::CAR},
+        {TipoToken::FLUTUANTE, TipoVariavel::FLUTUANTE},
+        {TipoToken::DOBRO, TipoVariavel::DOBRO},
+        {TipoToken::BOOL, TipoVariavel::BOOL},
+        {TipoToken::BYTE, TipoVariavel::BYTE},
+        {TipoToken::CURTO, TipoVariavel::CURTO},
+    };
+    for(const ParTipoValor& par : tabela) {
+        if(par.token == token) return par.tipo;
+    }
+    return TipoVariavel::CURTO;
 }
 
 // consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de "*" opcional, e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
@@ -133,15 +152,7 @@ inline TipoVariavel Analisador::analisarTipoValor(const char* mensagemErro) {
     TipoToken base = atual().tipo;
     if(!ehTokenTipoValor(base)) erro(mensagemErro);
     pos++;
-    TipoVariavel tipo;
-    if(base == TipoToken::INT) tipo = TipoVariavel::INT;
-    else if(base == TipoToken::LONGO) tipo = TipoVariavel::LONGO;
-    else if(base == TipoToken::CAR) tipo = TipoVariavel::CAR;
-    else if(base == TipoToken::FLUTUANTE) tipo = TipoVariavel::FLUTUANTE;
-    else if(base == TipoToken::DOBRO) tipo = TipoVariavel::DOBRO;
-    else if(base == TipoToken::BOOL) tipo = TipoVariavel::BOOL;
-    else if(base == TipoToken::BYTE) tipo = TipoVariavel::BYTE;
-    else tipo = TipoVariavel::CURTO;
+    TipoVariavel tipo = tipoDoTokenValor(base);
     if(verificar(TipoToken::VEZES)) {
         pos++;
         tipo = ponteiroDoTipo(tipo);

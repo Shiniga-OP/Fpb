@@ -91,3 +91,8 @@ inline int buscarTexto(const std::vector<std::string>& v, const std::string& s) 
     }
     return -1;
 }
+
+// true pra int, longo, car, bool, byte, curto, flu e dobro(o "*" opcional vem depois, em quem chama)
+inline bool ehTokenTipoValor(TipoToken tipo) {
+    return tipo == TipoToken::INT || tipo == TipoToken::LONGO || tipo == TipoToken::CAR || tipo == TipoToken::BOOL || tipo == TipoToken::BYTE || tipo == TipoToken::CURTO || tipo == TipoToken::FLUTUANTE || tipo == TipoToken::DOBRO;
+}

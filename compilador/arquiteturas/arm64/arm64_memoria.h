@@ -2,6 +2,18 @@
 #pragma once
 #include "arm64.h"
 
+// deixa em x9 o endereço de "ponteiro[indice]": carrega o ponteiro em x9 e o índice em x10, multiplica o índice pela largura do elemento apontado
+// (ponteiro.larguraElemento, via "mul": serve pra qualquer largura, não só potência de 2) e soma. x11 é rascunho. Devolve a largura do elemento.
+inline int ARM64::emitirEnderecoIndexado(std::ostringstream& saida, const ArgumentoIR& ponteiro, const ArgumentoIR& indice) {
+    emitirCarregarValorEmComLargura(saida, "x9", ponteiro, 8);
+    emitirCarregarValorEmComLargura(saida, "x10", indice, 8);
+    int largura = ponteiro.larguraElemento;
+    saida << "mov x11, " << largura << "\n";
+    saida << "mul x10, x10, x11\n"; // x10 = indice * largura do elemento
+    saida << "add x9, x9, x10\n"; // x9 = endereco final(ponteiro + indice*largura)
+    return largura;
+}
+
 // emite "slot = ponteiro[indice]": carrega o ponteiro base em x9 e o
 // índice em x10(mesmos registradores de rascunho de emitirOperacaoAritmetica). Multiplica o indice pela largura de cada elemento
 // apontado(ponteiro.larguraElemento: 1 pra car*, 4 pra int*, 8 pra
@@ -11,12 +23,7 @@
 // (ldrb se largura==1, ldr w se largura==4, ldr x se largura==8),
 // gravando o resultado no slot destino.
 inline void ARM64::emitirLeituraIndexada(std::ostringstream& saida, const InstrucaoLeituraIndexada& instrucao) {
-    emitirCarregarValorEmComLargura(saida, "x9", instrucao.ponteiro, 8);
-    emitirCarregarValorEmComLargura(saida, "x10", instrucao.indice, 8);
-    int largura = instrucao.ponteiro.larguraElemento;
-    saida << "mov x11, " << largura << "\n";
-    saida << "mul x10, x10, x11\n"; // x10 = indice * largura do elemento
-    saida << "add x9, x9, x10\n"; // x9 = endereco final(ponteiro + indice*largura)
+    int largura = emitirEnderecoIndexado(saida, instrucao.ponteiro, instrucao.indice);
     if(largura == 1) {
         saida << "ldrb w9, [x9]\n";
         emitirGravarSlot(saida, "x9", instrucao.slotDestino, 1);
@@ -42,12 +49,7 @@ inline void ARM64::emitirLeituraIndexada(std::ostringstream& saida, const Instru
 // (int*) usa str num registrador w(32 bits), largura==8(longo*) usa str
 // num registrador x(64 bits).
 inline void ARM64::emitirEscritaIndexada(std::ostringstream& saida, const InstrucaoEscritaIndexada& instrucao) {
-    emitirCarregarValorEmComLargura(saida, "x9", instrucao.ponteiro, 8);
-    emitirCarregarValorEmComLargura(saida, "x10", instrucao.indice, 8);
-    int largura = instrucao.ponteiro.larguraElemento;
-    saida << "mov x11, " << largura << "\n";
-    saida << "mul x10, x10, x11\n"; // x10 = indice * largura do elemento
-    saida << "add x9, x9, x10\n"; // x9 = endereco final(ponteiro + indice*largura)
+    int largura = emitirEnderecoIndexado(saida, instrucao.ponteiro, instrucao.indice);
     saida << "mov x10, x9\n"; // move o endereco pra x10, libera x9 pro valor
     if(instrucao.valor.tipo == ArgumentoIR::Tipo::SIMBOLO_TEXTO) {
         emitirEnderecoSimbolo(saida, "x9", instrucao.valor.simbolo.c_str(), instrucao.valor.ehFuncao);

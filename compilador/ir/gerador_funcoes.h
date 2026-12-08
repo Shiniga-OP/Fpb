@@ -30,11 +30,8 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
     registrarEspacos(programa);
     registrarLigacoes(programa);
     registrarGlobaisDeclaradas(programa);
-    // 2. o carregador resolve cada "#incluir"(dedupe por caminho absoluto) e
-    //    devolve a AST de cada biblioteca; aqui registramos assinatura + corpo de cada função delas.
-    for(size_t i = 0; i < programa.inclusoes.size(); i++) {
-        carregador.carregar(programa.inclusoes[i].caminho, diretorioBase, &programa.inclusoes[i]);
-    }
+    // 2. o carregador já leu cada "#incluir"(dedupe por caminho absoluto) em prepararPrincipal;
+    //    aqui registramos assinatura + corpo de cada função das bibliotecas.
     for(size_t i = 0; i < carregador.programas.size(); i++) {
         registrarFuncoes(*carregador.programas[i], carregador.origem((int)i));
         registrarEspacos(*carregador.programas[i], carregador.origem((int)i));

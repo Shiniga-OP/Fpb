@@ -112,12 +112,8 @@ inline void ARM64::emitirRetorne(std::ostringstream& saida, const InstrucaoRetor
 // compara esquerda com direita: "cmp" de 64 bits pra inteiros, "fcmp" pra flutuantes(os dois lados ja foram promovidos pro mesmo tipo no gerador).
 inline void ARM64::emitirComparacao(std::ostringstream& saida, const ArgumentoIR& esq, const ArgumentoIR& dir) {
     if(esq.ehFlutuante) {
-        bool dobro = esq.larguraBytes == 8;
-        const char* prefixo = dobro ? "d" : "s";
-        emitirCarregarValorEm(saida, "x9", esq);
-        emitirCarregarValorEm(saida, "x10", dir);
-        saida << "fmov " << prefixo << "16, " << (dobro ? "x9" : "w9") << "\n";
-        saida << "fmov " << prefixo << "17, " << (dobro ? "x10" : "w10") << "\n";
+        const char* prefixo = esq.larguraBytes == 8 ? "d" : "s";
+        emitirCarregarFlutuantes(saida, esq, dir);
         saida << "fcmp " << prefixo << "16, " << prefixo << "17\n";
         return;
     }

@@ -5,37 +5,43 @@
 // analisa um dos seis operadores de comparacao aceitos na condicao de
 // "se"/"enquanto": ==, !=, >, <, >=, <=. Extraida numa funcao unica pra
 // nao duplicar a mesma lista em analisarSe e analisarEnquanto.
+struct ParComparacao {
+    TipoToken token;
+    OperadorComparacao operador;
+};
+
+// operador de comparação do token, se o token for um dos seis.
+inline bool operadorDoToken(TipoToken token, OperadorComparacao& operador) {
+    static const ParComparacao tabela[] = {
+        {TipoToken::IGUAL_IGUAL, OperadorComparacao::IGUAL},
+        {TipoToken::DIFERENTE, OperadorComparacao::DIFERENTE},
+        {TipoToken::MAIOR_IGUAL, OperadorComparacao::MAIOR_IGUAL},
+        {TipoToken::MENOR_IGUAL, OperadorComparacao::MENOR_IGUAL},
+        {TipoToken::MAIOR, OperadorComparacao::MAIOR},
+        {TipoToken::MENOR, OperadorComparacao::MENOR},
+    };
+    for(const ParComparacao& par : tabela) {
+        if(par.token == token) {
+            operador = par.operador;
+            return true;
+        }
+    }
+    return false;
+}
+
 inline OperadorComparacao Analisador::analisarOperadorComparacao(const char* nomeConstrucao) {
-    if(verificar(TipoToken::IGUAL_IGUAL)) {
+    OperadorComparacao operador = OperadorComparacao::IGUAL;
+    if(operadorDoToken(atual().tipo, operador)) {
         pos++;
-        return OperadorComparacao::IGUAL;
-    }
-    if(verificar(TipoToken::DIFERENTE)) {
-        pos++;
-        return OperadorComparacao::DIFERENTE;
-    }
-    if(verificar(TipoToken::MAIOR_IGUAL)) {
-        pos++;
-        return OperadorComparacao::MAIOR_IGUAL;
-    }
-    if(verificar(TipoToken::MENOR_IGUAL)) {
-        pos++;
-        return OperadorComparacao::MENOR_IGUAL;
-    }
-    if(verificar(TipoToken::MAIOR)) {
-        pos++;
-        return OperadorComparacao::MAIOR;
-    }
-    if(verificar(TipoToken::MENOR)) {
-        pos++;
-        return OperadorComparacao::MENOR;
+        return operador;
     }
     std::string msg = std::string("esperado '==', '!=', '>', '<', '>=' ou '<=' na condição do '") + nomeConstrucao + "'";
     erro(msg.c_str());
 }
 
 inline bool Analisador::ehTokenComparacao(TipoToken tipo) {
-    return tipo == TipoToken::IGUAL_IGUAL || tipo == TipoToken::DIFERENTE || tipo == TipoToken::MAIOR || tipo == TipoToken::MENOR || tipo == TipoToken::MAIOR_IGUAL || tipo == TipoToken::MENOR_IGUAL;
+    OperadorComparacao ignorado;
+    return operadorDoToken(tipo, ignorado);
 }
 
 // "(" no início de uma condição: agrupamento de condição, "(a == 1 || b == 2)", ou início de uma expressão, "(c % d) == 0" / "(int)x == 0"?

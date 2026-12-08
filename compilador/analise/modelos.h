@@ -93,8 +93,7 @@ struct Expansor {
     bool lerTipo(std::vector<Token>& t, size_t& j, std::vector<Token>& tipo, std::string& parte) {
         if(j >= t.size()) return false;
         TipoToken tp = t[j].tipo;
-        bool ehPalavra = tp == TipoToken::INT || tp == TipoToken::LONGO || tp == TipoToken::CAR || tp == TipoToken::BOOL || tp == TipoToken::BYTE || tp == TipoToken::CURTO || tp == TipoToken::FLUTUANTE || tp == TipoToken::DOBRO;
-        if(ehPalavra) {
+        if(ehTokenTipoValor(tp)) {
             tipo.push_back(copiarToken(t[j]));
             parte = t[j].valor;
             j++;

@@ -29,7 +29,6 @@ public:
     bool consumirAnotacao(const char* nome);
     [[noreturn]] void erro(const char* mensagem);
     Inclusao analisarInclusao(TipoToken diretiva = TipoToken::INCLUIR);
-    bool ehTokenTipoValor(TipoToken tipo);
     TipoVariavel analisarTipoValor(const char* mensagemErro);
     void sincronizar(size_t inicio, bool topo);
     void analisarComandoSeguro(std::vector<Comando>& corpo);

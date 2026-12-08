@@ -115,28 +115,12 @@ inline ArgumentoIR GeradorIR::enderecoDoElementoEspaco(const ArgumentoIR& pontei
         ArgumentoIR passo = imediatoInt(tamanho);
         passo.larguraBytes = 8; // promove o produto pra 64 bits
         int slotProduto = ctx.variaveisLocais.proximoSlot++;
-        ComandoIR comandoProduto;
-        comandoProduto.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
-        comandoProduto.instrucaoOperacaoAritmetica.slotDestino = slotProduto;
-        comandoProduto.instrucaoOperacaoAritmetica.esquerda = indice;
-        comandoProduto.instrucaoOperacaoAritmetica.operador = traduzirOperadorAritmetico(OperadorAritmetico::MULTIPLICACAO);
-        comandoProduto.instrucaoOperacaoAritmetica.direita = passo;
-        saida.push_back(std::move(comandoProduto));
+        empurrarOperacao(saida, slotProduto, indice, OperadorAritmetico::MULTIPLICACAO, passo);
         deslocamento = argumentoSlotLargura(slotProduto, 8);
     }
     deslocamento.larguraBytes = 8;
-    ArgumentoIR base = copiarArgumento(ponteiro);
-    base.larguraBytes = 8;
-    base.espacoPorValor = false;
-    base.ehPonteiro = true;
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comandoSoma;
-    comandoSoma.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
-    comandoSoma.instrucaoOperacaoAritmetica.slotDestino = slot;
-    comandoSoma.instrucaoOperacaoAritmetica.esquerda = base;
-    comandoSoma.instrucaoOperacaoAritmetica.operador = OperadorAritmetico::SOMA;
-    comandoSoma.instrucaoOperacaoAritmetica.direita = deslocamento;
-    saida.push_back(std::move(comandoSoma));
+    empurrarOperacao(saida, slot, comoEndereco(ponteiro), OperadorAritmetico::SOMA, deslocamento);
 
     ArgumentoIR elemento = argumentoSlotLargura(slot, 8);
     elemento.ehPonteiro = true;
@@ -157,12 +141,7 @@ inline ArgumentoIR GeradorIR::resolverIndexacao(const Expressao& expressao, std:
     if(ponteiro.idEspaco >= 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx); // ponteiro pra espaço: o elemento é o corpo inteiro, não um valor de 8 bytes
 
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
-    comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
-    comandoIR.instrucaoLeituraIndexada.ponteiro = copiarArgumento(ponteiro);
-    comandoIR.instrucaoLeituraIndexada.indice = indice;
-    saida.push_back(std::move(comandoIR));
+    empurrarLeituraIndexada(saida, slot, ponteiro, indice);
 
     ArgumentoIR referenciaSlot = argumentoSlotLargura(slot, ponteiro.larguraElemento, ponteiro.elementoFlutuante); // largura do valor lido segue a largura do elemento apontado pelo ponteiro
     referenciaSlot.sinalizado = ponteiro.elementoSinalizado;
@@ -180,12 +159,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.larguraBytes < 8) {
             // alargar pra 64 bits: copia pra um slot novo, estendendo pelo sinal/largura de origem(mesmo caminho de resolverConversao)
             int slot = ctx.variaveisLocais.proximoSlot++;
-            ComandoIR comandoCopia;
-            comandoCopia.tipo = ComandoIR::Tipo::REATRIBUICAO;
-            comandoCopia.instrucaoReatribuicao.slotDestino = slot;
-            comandoCopia.instrucaoReatribuicao.valor = valor;
-            comandoCopia.instrucaoReatribuicao.larguraDestino = 8;
-            saida.push_back(std::move(comandoCopia));
+            empurrarReatribuicao(saida, slot, valor, 8);
             valor.registrador = slot;
         }
         valor.larguraBytes = 8;
@@ -222,18 +196,8 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         int posCampo;
         TipoVariavel tipoCampo;
         posicaoDoCampo(base.idEspaco, acesso.valor.c_str(), &posCampo, &tipoCampo);
-        ArgumentoIR enderecoBase = copiarArgumento(base);
-        enderecoBase.larguraBytes = 8;
-        enderecoBase.espacoPorValor = false;
-        enderecoBase.ehPonteiro = true;
         int slotCampo = ctx.variaveisLocais.proximoSlot++;
-        ComandoIR comandoSoma;
-        comandoSoma.tipo = ComandoIR::Tipo::OPERACAO_ARITMETICA;
-        comandoSoma.instrucaoOperacaoAritmetica.slotDestino = slotCampo;
-        comandoSoma.instrucaoOperacaoAritmetica.esquerda = enderecoBase;
-        comandoSoma.instrucaoOperacaoAritmetica.operador = OperadorAritmetico::SOMA;
-        comandoSoma.instrucaoOperacaoAritmetica.direita = imediatoInt(posCampo);
-        saida.push_back(std::move(comandoSoma));
+        empurrarOperacao(saida, slotCampo, comoEndereco(base), OperadorAritmetico::SOMA, imediatoInt(posCampo));
 
         ArgumentoIR referenciaCampo = argumentoSlotLargura(slotCampo, 8);
         referenciaCampo.ehPonteiro = true;
@@ -270,11 +234,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         throw std::runtime_error("'" + nomeStr + "' não é uma variável nem uma função");
     }
     if(variavel.ehPonteiro || variavel.idEspaco >= 0) {
-        ArgumentoIR endereco = copiarArgumento(variavel);
-        endereco.larguraBytes = 8;
-        endereco.espacoPorValor = false;
-        endereco.ehPonteiro = true;
-        return endereco;
+        return comoEndereco(variavel);
     }
     if(variavel.tipo == ArgumentoIR::Tipo::IMEDIATO) {
         std::string nomeStr = expressao.esquerda->valor;

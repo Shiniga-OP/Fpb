@@ -6,6 +6,7 @@
 #include <vector>
 #include <iostream>
 #include <filesystem>
+#include <fstream>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -29,6 +30,16 @@ inline std::string juntar(const Partes&... partes) {
 template<typename... Partes>
 [[noreturn]] inline void falhar(const Partes&... partes) {
     throw std::runtime_error(juntar(partes...));
+}
+
+// lê o arquivo inteiro em "conteudo". Devolve false se não conseguir abrir: cada chamador decide o que fazer(erro, erro com posição ou ignorar).
+inline bool lerTextoArquivo(const std::filesystem::path& caminho, std::string& conteudo) {
+    std::ifstream arquivo(caminho);
+    if(!arquivo) return false;
+    std::stringstream fluxo;
+    fluxo << arquivo.rdbuf();
+    conteudo = fluxo.str();
+    return true;
 }
 
 inline constexpr const char* COR_RESET = "\033[0m";

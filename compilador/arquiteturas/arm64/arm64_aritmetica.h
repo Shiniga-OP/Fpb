@@ -2,6 +2,16 @@
 #pragma once
 #include "arm64.h"
 
+// carrega os dois lados flutuantes(já do mesmo tipo) em x9/x10 e passa pra v16/v17(d ou s, pela largura de "esq"): rascunho de operação e de comparação.
+inline void ARM64::emitirCarregarFlutuantes(std::ostringstream& saida, const ArgumentoIR& esq, const ArgumentoIR& dir) {
+    bool dobro = esq.larguraBytes == 8;
+    const char* prefixo = dobro ? "d" : "s";
+    emitirCarregarValorEm(saida, "x9", esq);
+    emitirCarregarValorEm(saida, "x10", dir);
+    saida << "fmov " << prefixo << "16, " << (dobro ? "x9" : "w9") << "\n";
+    saida << "fmov " << prefixo << "17, " << (dobro ? "x10" : "w10") << "\n";
+}
+
 // mnemônico das operações da forma "op rd, rn, rm"; nullptr pras que têm tratamento próprio(MODULO, DESL_DIR).
 inline const char* mnemonicoAritmetico(OperadorAritmetico operador, bool flutuante) {
     switch(operador) {
@@ -25,10 +35,7 @@ inline void ARM64::emitirOperacaoAritmetica(std::ostringstream& saida, const Ins
         // os dois lados já foram promovidos pro mesmo tipo no gerador. v16/v17 são caller-saved e fora do que esta arquitetura usa.
         bool dobro = instrucao.esquerda.larguraBytes == 8;
         const char* prefixo = dobro ? "d" : "s";
-        emitirCarregarValorEm(saida, "x9", instrucao.esquerda);
-        emitirCarregarValorEm(saida, "x10", instrucao.direita);
-        saida << "fmov " << prefixo << "16, " << (dobro ? "x9" : "w9") << "\n";
-        saida << "fmov " << prefixo << "17, " << (dobro ? "x10" : "w10") << "\n";
+        emitirCarregarFlutuantes(saida, instrucao.esquerda, instrucao.direita);
         const char* mnemonico = mnemonicoAritmetico(operador, true);
         if(!mnemonico) mnemonico = "fadd";
         saida << mnemonico << " " << prefixo << "16, " << prefixo << "16, " << prefixo << "17\n";

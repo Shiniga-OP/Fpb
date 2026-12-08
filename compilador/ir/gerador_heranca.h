@@ -24,7 +24,7 @@ inline bool GeradorIR::ehSubespaco(int idEspaco, int idBase) {
 // acha a função "Classe_metodo" subindo da classe pela cadeia de bases. Sem despacho virtual: vale a classe do tipo declarado da variável.
 inline bool GeradorIR::buscarMetodo(int idEspaco, const char* metodo, std::string& nomeFuncao) {
     for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
-        std::string candidato = juntar(espacos.declaracoes[id]->nome, "_", metodo);
+        std::string candidato = juntar(nomeDoEspaco(id), "_", metodo);
         int totalParametros;
         if(funcoesUsuario.buscar(candidato, &totalParametros)) {
             nomeFuncao = candidato;
@@ -249,10 +249,5 @@ inline ArgumentoIR GeradorIR::enderecoDaTabela(int idEspaco, std::vector<Comando
         }
         globais.push_back(std::move(global));
     }
-    CampoEstatico campo;
-    campo.tipo = TipoVariavel::LONGO_PONTEIRO;
-    // campo.nome fica vazio (era nullptr na versão antiga)
-    campo.valorInicial = 0;
-    campo.ehFinal = false;
-    return enderecoDeGlobal(simbolo, campo, saida, ctx);
+    return enderecoDeGlobal(simbolo, campoDoPonteiroGlobal(), saida, ctx);
 }

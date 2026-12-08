@@ -230,8 +230,9 @@ struct ComandoIR {
 
 // ===== percorrer a IR =====
 // chama fn(bloco) pra cada bloco aninhado, na ordem de emissão(SE: então, senão; ENQUANTO: comandosCondicao, corpo, passo).
-template<typename F>
-inline void paraCadaFilho(const ComandoIR& c, F&& fn) {
+// serve a ComandoIR const e não const: fn recebe os blocos com a mesma constância de "c".
+template<typename C, typename F>
+inline void paraCadaFilho(C& c, F&& fn) {
     if(c.tipo == ComandoIR::Tipo::SE) {
         fn(c.instrucaoSe.entao);
         if(c.instrucaoSe.temSenao) fn(c.instrucaoSe.senaoCorpo);

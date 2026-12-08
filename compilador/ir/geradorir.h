@@ -13,6 +13,7 @@
 #include "../analise/preprocessador.h"
 #include "ir.h"
 #include "emissao_ir.h"
+#include "imediatos.h"
 #include "tabelasir.h"
 #include "alocadorreg.h"
 #include "carregadorbiblis.h"
@@ -56,7 +57,6 @@ enum class FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR };
 
 class GeradorIR {
 public:
-    std::string diretorioBase;
     TabelaFuncoesUsuario funcoesUsuario;
     TabelaCorposFuncoesUsuario corposFuncoesUsuario;
     TabelaEspacos espacos;
@@ -76,7 +76,7 @@ public:
     bool iniciarInternosZerados = false;
     ContextoFuncao* contextoAtual = nullptr;
 
-    explicit GeradorIR(const std::string& diretorioBase, Preprocessador* pre = nullptr) : diretorioBase(diretorioBase) {
+    explicit GeradorIR(Preprocessador* pre = nullptr) {
         carregador.preprocessador = pre;
     }
 
@@ -98,6 +98,11 @@ public:
     ArgumentoIR constanteDoTipo(long valor, TipoVariavel tipo);
     ArgumentoIR argumentoSlot(int slot, TipoVariavel tipo);
     ArgumentoIR argumentoSlotLargura(int slot, int largura, bool flutuante = false);
+
+    // === gerador_nomes.h ===
+    const std::string& nomeDoEspaco(int idEspaco);
+    std::string nomeCriar(int idEspaco);
+    std::string nomeLiberar(int idEspaco);
 
     // === gerador_funcoes.h ===
     ProgramaIR gerar(const Programa& programa);
@@ -147,6 +152,7 @@ public:
     ArgumentoIR resolverAcessoEstatico(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void validarHeranca();
     bool buscarBaseDeCampo(const char* nome, ArgumentoIR& base, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    CampoEstatico campoDoPonteiroGlobal();
     ArgumentoIR enderecoDoIid(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR valorRepresentante(ArgumentoIR valor, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -155,6 +161,7 @@ public:
     ArgumentoIR resolverExpressao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverBytes(const Expressao& expressao, TabelaVariaveisLocais& variaveisLocais);
     ArgumentoIR resolverConversao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    std::vector<ArgumentoIR> resolverArgumentosSistema(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverChamadaSistemaComoValor(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverRegistradorSistema(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR converterParaTipo(ArgumentoIR valor, bool destinoFlutuante, int larguraDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -186,6 +193,7 @@ public:
     void gerarComandoSe(const ComandoSe& comandoSe, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarComandoEnquanto(const ComandoEnquanto& comandoEnquanto, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarComandoPor(const ComandoPor& comandoPor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarBlocoComEscopo(const std::vector<Comando>& corpo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, bool ehLaco = false);
     void gerarBlocoComandos(const std::vector<Comando>& corpo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void conferirChamadasDeclaradas(int marcaSaida, std::vector<ComandoIR>& saida);
@@ -229,6 +237,8 @@ public:
     void iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirMliberar(const ArgumentoIR& alvo, std::vector<ComandoIR>& saida);
     void copiarObjeto(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void moverOuCopiarEspaco(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void atribuirEspaco(const ArgumentoIR& destino, ArgumentoIR valor, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void moverEspaco(const ArgumentoIR& temp, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void zerarEspaco(const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida);
     ArgumentoIR criarTemporarioDeValor(int idEspaco, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -280,6 +290,7 @@ public:
     const char* motivoCondicaoFinal(const Condicao& cond);
 };
 
+#include "gerador_nomes.h"
 #include "gerador_tipos.h"
 #include "gerador_funcoes.h"
 #include "gerador_expressoes.h"

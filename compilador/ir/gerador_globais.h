@@ -171,12 +171,7 @@ inline void GeradorIR::vincularGlobais(ContextoFuncao& ctx, std::vector<ComandoI
         int id = obterIdEspaco(g.nomeEspaco.c_str());
         CampoEstatico campo = campoDoPonteiroGlobal();
         ArgumentoIR endereco = enderecoDeGlobal(simboloGlobal(g.nome.c_str()), campo, saida, ctx);
-        ComandoIR leitura;
-        leitura.tipo = ComandoIR::Tipo::LEITURA_INDEXADA;
-        leitura.instrucaoLeituraIndexada.slotDestino = slot;
-        leitura.instrucaoLeituraIndexada.ponteiro = endereco;
-        leitura.instrucaoLeituraIndexada.indice = imediatoInt(0);
-        saida.push_back(std::move(leitura));
+        empurrarLeituraIndexada(saida, slot, endereco, imediatoInt(0));
         ctx.variaveisLocais.definirComSlot(g.nome, argumentoEspaco(slot, id), slot);
     }
 }
@@ -247,13 +242,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dado
             ref = argumentoEspaco(slot, id);
             emitirAlocar(slot, id, f.instrucoes, ctx);
             if(g.listaInicial.size() == 1) {
-                ArgumentoIR valor = resolverExpressao(g.listaInicial[0], f.instrucoes, ctx);
-                if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id) {
-                    if(valor.ehTemporario) moverEspaco(valor, ref, id, f.instrucoes, ctx);
-                    else copiarObjeto(valor, ref, id, f.instrucoes, ctx);
-                } else {
-                    emitirCriar(ref, valor, id, f.instrucoes);
-                }
+                atribuirEspaco(ref, resolverExpressao(g.listaInicial[0], f.instrucoes, ctx), id, f.instrucoes, ctx);
             } else {
                 zerarEspaco(ref, id, f.instrucoes);
             }

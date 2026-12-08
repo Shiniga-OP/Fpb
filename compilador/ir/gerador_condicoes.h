@@ -3,12 +3,7 @@
 #include "geradorir.h"
 
 inline void GeradorIR::atribuirMarcacao(int slot, long valor, std::vector<ComandoIR>& saida) {
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::REATRIBUICAO;
-    comandoIR.instrucaoReatribuicao.slotDestino = slot;
-    comandoIR.instrucaoReatribuicao.valor = imediatoInt(valor);
-    comandoIR.instrucaoReatribuicao.larguraDestino = 4;
-    saida.push_back(std::move(comandoIR));
+    empurrarReatribuicao(saida, slot, imediatoInt(valor), 4);
 }
 
 // invariante: a marcação "slot" vale 0 na entrada. Na saída vale 1 se "cond" é verdadeira, 0 senão.

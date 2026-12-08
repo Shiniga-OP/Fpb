@@ -11,7 +11,7 @@ tar -C "$CASA/pacotes" --exclude='fpb/.git' -cf - fpb | tar -xf -
 cd fpb
 
 if [ "$TRAZER" != "1" ]; then
-  clang++ fpbc.cpp -o fpbc "${OTIMI_ARR[@]}"
+  clang++ compilador/fpbc.cpp -o fpbc "${OTIMI_ARR[@]}"
 fi
 
 cp $HOME/fpbc.sh $CASA/pacotes/fpb

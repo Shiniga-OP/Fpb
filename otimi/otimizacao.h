@@ -14,7 +14,7 @@ struct Otimizacao {
     virtual bool executar(FuncaoIR& funcao) = 0;
 };
 
-// chama fn(comando) pra cada comando do bloco e dos blocos aninhados(SE: então/senão; ENQUANTO: comandosCondicao/corpo), na ordem de emissão.
+// chama fn(comando) pra cada comando do bloco e dos blocos aninhados(SE: então/senão; ENQUANTO: comandosCondicao/corpo/passo), na ordem de emissão.
 // fn recebe o comando por referência não-const: pode alterá-lo no lugar.
 template<typename F>
 inline void paraCadaComando(Vetor<ComandoIR>& bloco, F&& fn) {
@@ -27,6 +27,7 @@ inline void paraCadaComando(Vetor<ComandoIR>& bloco, F&& fn) {
         } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
             paraCadaComando(*c.instrucaoEnquanto.comandosCondicao, fn);
             paraCadaComando(*c.instrucaoEnquanto.corpo, fn);
+            paraCadaComando(*c.instrucaoEnquanto.passo, fn);
         }
     }
 }

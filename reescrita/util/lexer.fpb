@@ -23,65 +23,92 @@ bool ehCorpoIdentificador(car c) {
     retorne ehInicioIdentificador(c) || ehDigito(c);
 }
 
-bool casa(car* t, car* nome, int tipo, int* saida) {
-    se(texcomp(t, nome)) {
-        saida[0] = tipo;
-        retorne verdade;
-    }
-    retorne falso;
+// texto -> tipo de token. Cada tabela termina com {0, 0}: a busca para quando "texto" é nulo.
+#espaco PalavraReservada {
+    car* texto;
+    int tipo;
 }
 
-bool diretiva(car* t, int* saida) {
-    se(casa(t, "#incluir", TipoToken.INCLUIR, saida)) retorne verdade;
-    se(casa(t, "#macro", TipoToken.MACRO, saida)) retorne verdade;
-    se(casa(t, "#macrofim", TipoToken.MACROFIM, saida)) retorne verdade;
-    se(casa(t, "#se", TipoToken.PRE_SE, saida)) retorne verdade;
-    se(casa(t, "#senaose", TipoToken.PRE_SENAOSE, saida)) retorne verdade;
-    se(casa(t, "#senao", TipoToken.PRE_SENAO, saida)) retorne verdade;
-    se(casa(t, "#sefim", TipoToken.PRE_FIM, saida)) retorne verdade;
-    se(casa(t, "#espaco", TipoToken.ESPACO, saida)) retorne verdade;
-    se(casa(t, "#classe", TipoToken.CLASSE, saida)) retorne verdade;
-    se(casa(t, "#interface", TipoToken.INTERFACE, saida)) retorne verdade;
-    se(casa(t, "#chamada_sistema", TipoToken.CHAMADA_SISTEMA, saida)) retorne verdade;
-    se(casa(t, "#ligar", TipoToken.LIGAR, saida)) retorne verdade;
-    se(casa(t, "#alvo", TipoToken.ALVO, saida)) retorne verdade;
-    se(casa(t, "#ler_reg", TipoToken.LER_REG, saida)) retorne verdade;
-    se(casa(t, "#escrever_reg", TipoToken.ESCREVER_REG, saida)) retorne verdade;
-    se(casa(t, "#instrucao", TipoToken.INSTRUCAO, saida)) retorne verdade;
-    retorne falso;
-}
+estatico PalavraReservada[] DIRETIVAS = {
+    {"#incluir", TipoToken.INCLUIR},
+    {"#macro", TipoToken.MACRO},
+    {"#macrofim", TipoToken.MACROFIM},
+    {"#se", TipoToken.PRE_SE},
+    {"#senaose", TipoToken.PRE_SENAOSE},
+    {"#senao", TipoToken.PRE_SENAO},
+    {"#sefim", TipoToken.PRE_FIM},
+    {"#espaco", TipoToken.ESPACO},
+    {"#classe", TipoToken.CLASSE},
+    {"#interface", TipoToken.INTERFACE},
+    {"#chamada_sistema", TipoToken.CHAMADA_SISTEMA},
+    {"#ligar", TipoToken.LIGAR},
+    {"#alvo", TipoToken.ALVO},
+    {"#ler_reg", TipoToken.LER_REG},
+    {"#escrever_reg", TipoToken.ESCREVER_REG},
+    {"#instrucao", TipoToken.INSTRUCAO},
+    {0, 0}
+};
 
 // "verdade"/"falso" não estão aqui: viram NUMERO(1/0) direto em lerIdentificadorOuPalavraChave.
-bool palavra_chave(car* t, int* saida) {
-    se(casa(t, "nulo", TipoToken.NULO, saida)) retorne verdade;
-    se(casa(t, "int", TipoToken.INT, saida)) retorne verdade;
-    se(casa(t, "longo", TipoToken.LONGO, saida)) retorne verdade;
-    se(casa(t, "car", TipoToken.CAR, saida)) retorne verdade;
-    se(casa(t, "bool", TipoToken.BOOL, saida)) retorne verdade;
-    se(casa(t, "byte", TipoToken.BYTE, saida)) retorne verdade;
-    se(casa(t, "curto", TipoToken.CURTO, saida)) retorne verdade;
-    se(casa(t, "flu", TipoToken.FLUTUANTE, saida)) retorne verdade;
-    se(casa(t, "dobro", TipoToken.DOBRO, saida)) retorne verdade;
-    se(casa(t, "se", TipoToken.SE, saida)) retorne verdade;
-    se(casa(t, "senao", TipoToken.SENAO, saida)) retorne verdade;
-    se(casa(t, "senão", TipoToken.SENAO, saida)) retorne verdade;
-    se(casa(t, "enq", TipoToken.ENQUANTO, saida)) retorne verdade;
-    se(casa(t, "enquanto", TipoToken.ENQUANTO, saida)) retorne verdade;
-    se(casa(t, "por", TipoToken.POR, saida)) retorne verdade;
-    se(casa(t, "pare", TipoToken.PARE, saida)) retorne verdade;
-    se(casa(t, "retorne", TipoToken.RETORNE, saida)) retorne verdade;
-    se(casa(t, "sem_sinal", TipoToken.SEM_SINAL, saida)) retorne verdade;
-    se(casa(t, "apagar", TipoToken.APAGAR, saida)) retorne verdade;
-    se(casa(t, "herda", TipoToken.HERDA, saida)) retorne verdade;
-    se(casa(t, "novo", TipoToken.NOVO, saida)) retorne verdade;
-    se(casa(t, "estatico", TipoToken.ESTATICO, saida)) retorne verdade;
-    se(casa(t, "final", TipoToken.FINAL, saida)) retorne verdade;
-    se(casa(t, "enum", TipoToken.ENUM, saida)) retorne verdade;
-    se(casa(t, "representante", TipoToken.REPRESENTANTE, saida)) retorne verdade;
-    se(casa(t, "tentar", TipoToken.TENTAR, saida)) retorne verdade;
-    se(casa(t, "pegar", TipoToken.PEGAR, saida)) retorne verdade;
-    se(casa(t, "lancar", TipoToken.LANCAR, saida)) retorne verdade;
-    se(casa(t, "lançar", TipoToken.LANCAR, saida)) retorne verdade;
+estatico PalavraReservada[] PALAVRAS_CHAVE = {
+    {"nulo", TipoToken.NULO},
+    {"int", TipoToken.INT},
+    {"longo", TipoToken.LONGO},
+    {"car", TipoToken.CAR},
+    {"bool", TipoToken.BOOL},
+    {"byte", TipoToken.BYTE},
+    {"curto", TipoToken.CURTO},
+    {"flu", TipoToken.FLUTUANTE},
+    {"dobro", TipoToken.DOBRO},
+    {"se", TipoToken.SE},
+    {"senao", TipoToken.SENAO},
+    {"senão", TipoToken.SENAO},
+    {"enq", TipoToken.ENQUANTO},
+    {"enquanto", TipoToken.ENQUANTO},
+    {"por", TipoToken.POR},
+    {"pare", TipoToken.PARE},
+    {"retorne", TipoToken.RETORNE},
+    {"sem_sinal", TipoToken.SEM_SINAL},
+    {"apagar", TipoToken.APAGAR},
+    {"herda", TipoToken.HERDA},
+    {"novo", TipoToken.NOVO},
+    {"estatico", TipoToken.ESTATICO},
+    {"final", TipoToken.FINAL},
+    {"enum", TipoToken.ENUM},
+    {"representante", TipoToken.REPRESENTANTE},
+    {"tentar", TipoToken.TENTAR},
+    {"pegar", TipoToken.PEGAR},
+    {"lancar", TipoToken.LANCAR},
+    {"lançar", TipoToken.LANCAR},
+    {"continue", TipoToken.CONTINUE},
+    {0, 0}
+};
+
+// do símbolo mais longo pro mais curto: o primeiro que casar com o fonte vence
+estatico PalavraReservada[] SIMBOLOS = {
+    {"<<=", TipoToken.MENOR_MENOR_IGUAL}, {">>=", TipoToken.MAIOR_MAIOR_IGUAL}, {"...", TipoToken.RETICENCIAS}, {"==", TipoToken.IGUAL_IGUAL},
+    {"!=", TipoToken.DIFERENTE}, {"++", TipoToken.MAIS_MAIS}, {"--", TipoToken.MENOS_MENOS}, {"+=", TipoToken.MAIS_IGUAL},
+    {"-=", TipoToken.MENOS_IGUAL}, {"*=", TipoToken.VEZES_IGUAL}, {"/=", TipoToken.DIVIDIR_IGUAL}, {"%=", TipoToken.PORCENTAGEM_IGUAL},
+    {"&=", TipoToken.TAMBEM_IGUAL}, {"|=", TipoToken.OU_IGUAL}, {"^=", TipoToken.CIRCUNFLEXO_IGUAL}, {"&&", TipoToken.TAMBEM_TAMBEM},
+    {"||", TipoToken.OU_OU}, {">=", TipoToken.MAIOR_IGUAL}, {"<=", TipoToken.MENOR_IGUAL}, {">>", TipoToken.MAIOR_MAIOR},
+    {"<<", TipoToken.MENOR_MENOR}, {"(", TipoToken.ABRE_PARENTESE}, {")", TipoToken.FECHA_PARENTESE}, {"{", TipoToken.ABRE_CHAVE},
+    {"}", TipoToken.FECHA_CHAVE}, {"[", TipoToken.ABRE_COLCHETE}, {"]", TipoToken.FECHA_COLCHETE}, {",", TipoToken.VIRGULA},
+    {";", TipoToken.PONTO_VIRGULA}, {"=", TipoToken.IGUAL}, {"+", TipoToken.MAIS}, {"-", TipoToken.MENOS},
+    {"*", TipoToken.VEZES}, {"/", TipoToken.DIVIDIR}, {"%", TipoToken.PORCENTAGEM}, {"!", TipoToken.EXCLAMACAO},
+    {"&", TipoToken.TAMBEM}, {"|", TipoToken.OU}, {">", TipoToken.MAIOR}, {"<", TipoToken.MENOR},
+    {"^", TipoToken.CIRCUNFLEXO}, {".", TipoToken.PONTO}, {"~", TipoToken.TIL}, {"@", TipoToken.ARROBA},
+    {"?", TipoToken.INTERROGACAO}, {":", TipoToken.DOIS_PONTOS},
+    {0, 0}
+};
+
+// procura "t" em "tabela". Devolve verdade e preenche saida[0] se achar.
+bool buscar_palavra(PalavraReservada* tabela, car* t, int* saida) {
+    por(int i = 0; tabela[i].texto != 0; i++) {
+        se(texcomp(t, tabela[i].texto)) {
+            saida[0] = tabela[i].tipo;
+            retorne verdade;
+        }
+    }
     retorne falso;
 }
 
@@ -95,7 +122,7 @@ bool palavra_chave(car* t, int* saida) {
     int colunaToken;
     int arquivo;
     bool falhou;
-    Acumulador* buf;
+    Acumulador buf;
 
     nulo iniciar(car* fonte, int arquivo) {
         este.fonte = fonte;
@@ -106,11 +133,6 @@ bool palavra_chave(car* t, int* saida) {
         este.colunaToken = 1;
         este.arquivo = arquivo;
         este.falhou = falso;
-        este.buf = novo_acumulador();
-    }
-    nulo liberar() {
-        este.buf.liberar();
-        mliberar(este.buf);
     }
 
     int colunaAtual() {
@@ -123,13 +145,11 @@ bool palavra_chave(car* t, int* saida) {
         este.pos = este.tamFonte;
     }
     nulo erro3(car* a, car* b, car* c, int linhaErro, int colunaErro, int tamTrecho) {
-        Acumulador* m = novo_acumulador();
+        Acumulador m;
         m.add_tex(a);
         m.add_tex(b);
         m.add_tex(c);
         este.erro(m.texto(), linhaErro, colunaErro, tamTrecho);
-        m.liberar();
-        mliberar(m);
     }
 
     bool fimDoArquivo() {
@@ -243,7 +263,7 @@ bool palavra_chave(car* t, int* saida) {
         }
         car* nome = este.buf.texto();
         int[1] r;
-        se(diretiva(nome, r)) {
+        se(buscar_palavra(DIRETIVAS, nome, r)) {
             t.tipo = r[0];
             t.linha = linhaAtual;
             se(t.tipo == TipoToken.INSTRUCAO) {
@@ -290,7 +310,7 @@ bool palavra_chave(car* t, int* saida) {
             retorne;
         }
         int[1] r;
-        se(palavra_chave(txt, r)) t.tipo = r[0];
+        se(buscar_palavra(PALAVRAS_CHAVE, txt, r)) t.tipo = r[0];
         senao t.tipo = TipoToken.IDENTIFICADOR;
         t.valor = texdup(txt);
     }
@@ -425,55 +445,11 @@ bool palavra_chave(car* t, int* saida) {
         retorne verdade;
     }
 
-    // do símbolo mais longo pro mais curto: o primeiro que casar vence
     nulo lerSimbolo(Token* t, int linhaAtual) {
         t.linha = linhaAtual;
-        se(este.tenta("<<=", TipoToken.MENOR_MENOR_IGUAL, t)) retorne;
-        se(este.tenta(">>=", TipoToken.MAIOR_MAIOR_IGUAL, t)) retorne;
-        se(este.tenta("...", TipoToken.RETICENCIAS, t)) retorne;
-        se(este.tenta("==", TipoToken.IGUAL_IGUAL, t)) retorne;
-        se(este.tenta("!=", TipoToken.DIFERENTE, t)) retorne;
-        se(este.tenta("++", TipoToken.MAIS_MAIS, t)) retorne;
-        se(este.tenta("--", TipoToken.MENOS_MENOS, t)) retorne;
-        se(este.tenta("+=", TipoToken.MAIS_IGUAL, t)) retorne;
-        se(este.tenta("-=", TipoToken.MENOS_IGUAL, t)) retorne;
-        se(este.tenta("*=", TipoToken.VEZES_IGUAL, t)) retorne;
-        se(este.tenta("/=", TipoToken.DIVIDIR_IGUAL, t)) retorne;
-        se(este.tenta("%=", TipoToken.PORCENTAGEM_IGUAL, t)) retorne;
-        se(este.tenta("&=", TipoToken.TAMBEM_IGUAL, t)) retorne;
-        se(este.tenta("|=", TipoToken.OU_IGUAL, t)) retorne;
-        se(este.tenta("^=", TipoToken.CIRCUNFLEXO_IGUAL, t)) retorne;
-        se(este.tenta("&&", TipoToken.TAMBEM_TAMBEM, t)) retorne;
-        se(este.tenta("||", TipoToken.OU_OU, t)) retorne;
-        se(este.tenta(">=", TipoToken.MAIOR_IGUAL, t)) retorne;
-        se(este.tenta("<=", TipoToken.MENOR_IGUAL, t)) retorne;
-        se(este.tenta(">>", TipoToken.MAIOR_MAIOR, t)) retorne;
-        se(este.tenta("<<", TipoToken.MENOR_MENOR, t)) retorne;
-        se(este.tenta("(", TipoToken.ABRE_PARENTESE, t)) retorne;
-        se(este.tenta(")", TipoToken.FECHA_PARENTESE, t)) retorne;
-        se(este.tenta("{", TipoToken.ABRE_CHAVE, t)) retorne;
-        se(este.tenta("}", TipoToken.FECHA_CHAVE, t)) retorne;
-        se(este.tenta("[", TipoToken.ABRE_COLCHETE, t)) retorne;
-        se(este.tenta("]", TipoToken.FECHA_COLCHETE, t)) retorne;
-        se(este.tenta(",", TipoToken.VIRGULA, t)) retorne;
-        se(este.tenta(";", TipoToken.PONTO_VIRGULA, t)) retorne;
-        se(este.tenta("=", TipoToken.IGUAL, t)) retorne;
-        se(este.tenta("+", TipoToken.MAIS, t)) retorne;
-        se(este.tenta("-", TipoToken.MENOS, t)) retorne;
-        se(este.tenta("*", TipoToken.VEZES, t)) retorne;
-        se(este.tenta("/", TipoToken.DIVIDIR, t)) retorne;
-        se(este.tenta("%", TipoToken.PORCENTAGEM, t)) retorne;
-        se(este.tenta("!", TipoToken.EXCLAMACAO, t)) retorne;
-        se(este.tenta("&", TipoToken.TAMBEM, t)) retorne;
-        se(este.tenta("|", TipoToken.OU, t)) retorne;
-        se(este.tenta(">", TipoToken.MAIOR, t)) retorne;
-        se(este.tenta("<", TipoToken.MENOR, t)) retorne;
-        se(este.tenta("^", TipoToken.CIRCUNFLEXO, t)) retorne;
-        se(este.tenta(".", TipoToken.PONTO, t)) retorne;
-        se(este.tenta("~", TipoToken.TIL, t)) retorne;
-        se(este.tenta("@", TipoToken.ARROBA, t)) retorne;
-        se(este.tenta("?", TipoToken.INTERROGACAO, t)) retorne;
-        se(este.tenta(":", TipoToken.DOIS_PONTOS, t)) retorne;
+        por(int i = 0; SIMBOLOS[i].texto != 0; i++) {
+            se(este.tenta(SIMBOLOS[i].texto, SIMBOLOS[i].tipo, t)) retorne;
+        }
         car c = este.avancar();
         car[2] um;
         um[0] = c;
@@ -484,10 +460,7 @@ bool palavra_chave(car* t, int* saida) {
 
 // ponto de entrada: tokeniza "fonte" pra dentro de "tokens". Devolve falso se houve erro léxico(já registrado).
 bool lexer_tokenizar(car* fonte, int arquivo, Vetor<Token>* tokens) {
-    Lexer* lx = malocar(bytes(Lexer));
+    Lexer lx;
     lx.iniciar(fonte, arquivo);
-    bool ok = lx.tokenizar(tokens);
-    lx.liberar();
-    mliberar(lx);
-    retorne ok;
+    retorne lx.tokenizar(tokens);
 }

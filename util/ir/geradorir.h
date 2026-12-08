@@ -289,6 +289,8 @@ public:
     bool gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valor, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     long valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo);
     void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
+    void registrarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, ContextoFuncao& ctx);
+    void iniciarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
     int idEspacoDaGlobal(const char* nome);
     bool baseGlobalDeEspaco(const char* nome, ArgumentoIR& base, Vetor<ComandoIR>& saida, ContextoFuncao& ctx);
 
@@ -321,3 +323,4 @@ public:
 #include "gerador_vida.h"
 #include "gerador_globais.h"
 #include "gerador_final.h"
+#include "gerador_globais_espaco.h"

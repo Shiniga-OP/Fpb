@@ -132,7 +132,7 @@ p[1] = outro;
 
 ## Variáveis globais
 
-- `estatico Ponto p;` e `estatico Ponto p = expressao;` declaram um espaço global por valor. O corpo é alocado na memória RAM quando o programa inicia. Lista de inicialização `{ ... }` ainda não é suportada em globais.
+- `estatico Ponto p;` e `estatico Ponto p = expressao;` declaram um espaço global por valor. O corpo é alocado na memória RAM quando o programa inicia. Lista de inicialização `{ ... }` ainda não é suportada em um espaço global único; em um array global de espaços ela vale (veja `tipos.md`).
 - `estatico Ponto* p;` e `estatico Ponto* p = nulo;` declaram um ponteiro global, que começa nulo. Depois ele recebe o objeto com `=`, em qualquer função: `p = novo Ponto;`.
 - `estatico Ponto* p = novo Ponto;` também vale: o objeto é alocado e construído quando o programa inicia, e `p` já começa apontando para ele. Com construtor, os argumentos podem usar outras globais declaradas antes: `estatico No* n = novo No(contador);`. Exige a biblioteca de memória, como qualquer `novo`.
 - O ponteiro global é lido da memória a cada uso, então uma função enxerga a troca feita por outra. Funcionam `p.x`, `p.x = e`, `p.metodo()`, `p[i]` e `apagar p`.
@@ -144,7 +144,7 @@ p[1] = outro;
 - Uma variável de espaço por valor só pode receber um espaço do mesmo tipo. Um `Derivada*` serve onde se espera `Base*`, mas o contrário não.
 - Atribuição de espaço por valor só vale como comando: não pode ser usada como valor dentro de uma expressão (`a = (b = c)` com espaços é erro).
 - `apagar` em variável por valor é erro: o destrutor, se houver, já roda no fim do escopo.
-- Array declarado (`tipo[N]`) só aceita tipos de valor, não espaços. Para vários espaços seguidos use um ponteiro e `p[i]`.
+- Array dentro de função (`tipo[N]`) só aceita tipos de valor, não espaços. Para vários espaços seguidos use um ponteiro e `p[i]`. Só o array global aceita espaços (veja `tipos.md`).
 - Um espaço com destrutor e sem método `copiar` não pode ser copiado: a cópia rasa liberaria o mesmo buffer duas vezes.
 - Um espaço que se contém por valor (`#espaco No { No filho; }`) é erro: use `No* filho;`.
 - O tamanho de uma classe com tabela de métodos inclui os 8 bytes do cabeçalho: não some `bytes` de campos à mão.

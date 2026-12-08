@@ -17,6 +17,7 @@
         se(este.dados != (car*)0) mliberar(este.dados);
         este.iniciar();
     }
+    ~Acumulador() { este.liberar(); }
     nulo limpar() {
         este.tam = 0;
     }

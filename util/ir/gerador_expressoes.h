@@ -585,6 +585,11 @@ inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, Veto
         // "(Nome*)expr": o resultado passa a ser um Nome*
         valor.idEspaco = obterIdEspaco(expressao.valor);
         valor.espacoPorValor = false;
+    } else if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR) {
+        // qualquer outra conversão deixa de ser um espaço: senão "(longo)p + n" andaria n corpos em vez de n bytes
+        valor.idEspaco = -1;
+        valor.espacoPorValor = false;
+        if(!tipoEhPonteiro(expressao.tipoConversao)) valor.ehPonteiro = false;
     }
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) {
         // trunca em tempo de compilação, estendendo o sinal quando o tipo é com sinal(ex: (byte)200 vale -56).
@@ -664,6 +669,7 @@ inline ArgumentoIR GeradorIR::resolverTernaria(const Expressao& expressao, Vetor
     referenciaSlot.ehPonteiro = modelo.ehPonteiro;
     referenciaSlot.larguraElemento = modelo.larguraElemento;
     referenciaSlot.elementoSinalizado = modelo.elementoSinalizado;
+    referenciaSlot.elementoFlutuante = modelo.elementoFlutuante;
     referenciaSlot.idEspaco = modelo.idEspaco;
     return referenciaSlot;
 }

@@ -66,14 +66,6 @@ nulo add_int_largura(Acumulador* a, int n, int largura) {
 
 nulo emitir(int fd, Acumulador* a) {
     #chamada_sistema ESCREVER, fd, a.dados, a.tam;
-    a.liberar();
-    mliberar(a);
-}
-
-Acumulador* novo_acumulador() {
-    Acumulador* a = malocar(bytes(Acumulador));
-    a.iniciar();
-    retorne a;
 }
 
 Vetor<ArquivoFonte>* fontes() {
@@ -144,7 +136,7 @@ nulo registrar_erro_semantico(car* mensagem, int arquivo, int linha, int coluna,
 // o resultado é dono de quem chamou: mliberar() quando acabar.
 car* nota_encontrado(Token* t) {
     se(t.tipo == TipoToken.FIM_ARQUIVO) retorne texdup("fim do arquivo");
-    Acumulador* a = novo_acumulador();
+    Acumulador a;
     car* valor = t.valor;
     se(valor == 0) valor = "";
     int n = textam(valor);
@@ -165,10 +157,7 @@ car* nota_encontrado(Token* t) {
     se(cortou) a.add_tex("...");
     se(t.tipo == TipoToken.TEXTO) a.add_car('"');
     senao a.add_car('\'');
-    car* r = texdup(a.texto());
-    a.liberar();
-    mliberar(a);
-    retorne r;
+    retorne texdup(a.texto());
 }
 
 // começo da linha "numero"(base 1) do fonte; o tamanho vai em saidaTam, sem o '\r'. Não copia nada.
@@ -230,7 +219,7 @@ nulo imprimir_linha(Acumulador* a, int largura, int numero, car* texto, int n) {
 }
 
 nulo imprimir_diagnostico(Diagnostico* d) {
-    Acumulador* a = novo_acumulador();
+    Acumulador a;
     add_cor(a, COR_VERMELHO);
     a.add_tex(d.tipo);
     add_cor(a, COR_RESET);
@@ -317,7 +306,7 @@ nulo imprimir_diagnostico(Diagnostico* d) {
 
 // erros sem posição.
 nulo imprimir_erro_simples(car* mensagem) {
-    Acumulador* a = novo_acumulador();
+    Acumulador a;
     add_cor(a, COR_VERMELHO);
     a.add_tex("erro");
     add_cor(a, COR_RESET);
@@ -329,12 +318,22 @@ nulo imprimir_erro_simples(car* mensagem) {
     emitir(2, a);
 }
 
+nulo limpar_diagnosticos() {
+    Vetor<Diagnostico>* v = diagnosticos();
+    por(int i = 0; i < v.tam; i++) {
+        mliberar(v.dados[i].mensagem);
+        mliberar(v.dados[i].nota);
+    }
+    v.tam = 0;
+}
+
 // saída normal: todos os diagnósticos, no formato bonito.
 nulo imprimir_diagnosticos() {
     Vetor<Diagnostico>* v = diagnosticos();
     por(int i = 0; i < v.tam; i++) {
         imprimir_diagnostico(v.dados + i);
     }
+    limpar_diagnosticos();
 }
 
 // saída do -diag: "linha:colIni:colFim:E:mensagem", base 0, só do arquivo principal.
@@ -354,7 +353,7 @@ nulo imprimir_diagnosticos_editor(int arquivoPrincipal) {
                 colFim = colIni + 1;
                 se(d.tam > 0) colFim = colIni + d.tam;
             }
-            Acumulador* a = novo_acumulador();
+            Acumulador a;
             a.add_int(linha);
             a.add_car(':');
             a.add_int(colIni);
@@ -363,7 +362,7 @@ nulo imprimir_diagnosticos_editor(int arquivoPrincipal) {
             a.add_car(':');
             a.add_car((car)d.severidade);
             a.add_car(':');
-            Acumulador* m = novo_acumulador();
+            Acumulador m;
             m.add_tex(d.mensagem);
             se(textam(d.nota) > 0) {
                 m.add_tex(" (");
@@ -375,8 +374,6 @@ nulo imprimir_diagnosticos_editor(int arquivoPrincipal) {
             }
             a.add_tex(m.texto());
             a.add_car('\n');
-            m.liberar();
-            mliberar(m);
             emitir(1, a);
         }
     }

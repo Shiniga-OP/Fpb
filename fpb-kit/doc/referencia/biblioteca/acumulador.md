@@ -45,6 +45,7 @@ nulo inicio() {
 
 - `Acumulador a;` já começa válido: sem construtor, os campos ficam em zero, e isso é um acumulador vazio.
 - Depois de `liberar`, o acumulador pode ser usado de novo.
+- Tem destrutor: um `Acumulador` por valor (variável local ou campo de uma classe) libera a memória sozinho no fim do escopo. Chamar `liberar` antes também vale: ele volta ao estado inicial, e o destrutor não tem mais o que liberar.
 
 ## Crescimento
 
@@ -54,9 +55,10 @@ nulo inicio() {
 
 ## Armadilhas
 
-- Não há destrutor: esquecer `liberar` vaza memória.
+- O destrutor não roda quando um `lancar` desfaz a pilha (veja `comandos.md`): libere o acumulador antes de lançar. Se a mensagem do erro vem de `texto()`, registre o erro primeiro, chame `liberar` e só então lance.
+- Um `Acumulador*` criado com `novo` não é liberado sozinho: use `apagar`.
 - O endereço devolvido por `texto()` (e `dados`) vale só até a próxima alteração: um `add` pode realocar.
 - `add` não confere `n` nem `txt`: um `n` maior que o texto lê memória além dele.
 - Não confere falta de memória: se `mrealocar` devolver `0`, a escrita seguinte usa um endereço inválido.
-- Copiar um `Acumulador` (`b = a`) é cópia rasa: os dois passam a apontar para os mesmos `dados`. Para passar a uma função, use `Acumulador*`.
+- Como tem destrutor e não tem `copiar`, copiar um `Acumulador` (`b = a`, ou passar por valor a uma função) é erro de compilação: a cópia rasa liberaria os mesmos `dados` duas vezes. Para passar a uma função, use `Acumulador*`.
 - Os campos `tam` e `cap` são `longo`, e não `int` como no `Vetor`.

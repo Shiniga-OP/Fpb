@@ -8,6 +8,7 @@
     }
 
     nulo copiar(Texto* origem) {
+        se(este.txt != 0) mliberar(este.txt);
         este.preencher(origem.txt);
     }
 
@@ -280,7 +281,7 @@ nulo longotex(longo numero, car* buffer) {
             } senao se(c >= '0' && c <= '9') {
                 se(sig < 18) {
                     se(mant != 0 || c != '0') sig++;
-                    mant *= 10 + (c - '0');
+                    mant = mant * 10 + (c - '0');
                     se(fracao) exp10--;
                 } senao {
                     se(c != '0') truncou = verdade;
@@ -302,7 +303,7 @@ nulo longotex(longo numero, car* buffer) {
             }
             int e = 0;
             enq(txt[i] >= '0' && txt[i] <= '9') {
-                se(e < 10000) e *= 10 + (txt[i] - '0');
+                se(e < 10000) e = e * 10 + (txt[i] - '0');
                 i++;
             }
             exp10 += e * esinal;
@@ -344,7 +345,7 @@ nulo longotex(longo numero, car* buffer) {
         }
         int resultado = 0;
         enq(txt[i] >= '0' && txt[i] <= '9') {
-            resultado *= 10 + (txt[i] - '0');
+            resultado = resultado * 10 + (txt[i] - '0');
             i++;
         }
         retorne resultado * sinal;

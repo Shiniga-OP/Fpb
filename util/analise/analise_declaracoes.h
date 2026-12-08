@@ -57,6 +57,11 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
         decl.tamArray = tamArray;
         // "car*[N]" é um array de textos(car**); os demais ponteiros não têm array
         TipoVariavel tipoArray = decl.tipo == TipoVariavel::CAR_PONTEIRO ? TipoVariavel::CAR_PONTEIRO2 : ponteiroDoTipo(decl.tipo);
+        if(decl.tipo == TipoVariavel::ESPACO) {
+            // "estatico Nome[] x = { {...}, ... };": array de espaço por valor, só global. Fica como ponteiro pro primeiro elemento
+            if(!global) erro("array de espaço só vale como 'estatico' global");
+            tipoArray = TipoVariavel::ESPACO_PONTEIRO;
+        }
         if(tipoArray == decl.tipo) erro("array só aceita int, longo, car, car*, bool, byte, curto, flu ou dobro");
         decl.tipo = tipoArray;
         decl.ehArray = true;

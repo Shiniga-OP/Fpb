@@ -19,7 +19,7 @@
 
 // ponteiro pro token "i" do vetor
 Token* token_em(Vetor<Token>* v, int i) {
-    retorne (Token*)((longo)v.dados + i * bytes(Token));
+    retorne v.dados + i;
 }
 
 Vetor<Token>* novo_vetor_token() {
@@ -65,13 +65,12 @@ nulo erro_pre(car* mensagem, Token* t) {
 }
 
 nulo erro_pre3(car* a, car* b, car* c, Token* t) {
-    Acumulador* m = novo_acumulador();
+    Acumulador m;
     m.add_tex(a);
     m.add_tex(b);
     m.add_tex(c);
     registrar_pre(m.texto(), t, "");
     m.liberar();
-    mliberar(m);
     lancar_pre();
 }
 
@@ -91,7 +90,7 @@ nulo falhar_condicao(Vetor<Token>* e, int i, Token* diretiva, car* mensagem) {
 // "~caminho" e "~/caminho" são relativos a "raizBiblis"; qualquer outro é relativo a "diretorioAtual".
 // o resultado é dono de quem chamou: mliberar() quando acabar.
 car* resolver_caminho_inclusao(car* relativo, car* diretorioAtual, car* raizBiblis) {
-    Acumulador* a = novo_acumulador();
+    Acumulador a;
     se(relativo[0] == '~') {
         car* resto = relativo + 1;
         enq(resto[0] == '/') resto++;
@@ -105,17 +104,14 @@ car* resolver_caminho_inclusao(car* relativo, car* diretorioAtual, car* raizBibl
         se(a.dados[a.tam - 1] != '/') a.add_car('/');
         a.add_tex(relativo);
     }
-    car* r = texdup(a.texto());
-    a.liberar();
-    mliberar(a);
-    retorne r;
+    retorne texdup(a.texto());
 }
 
 // caminho absoluto, sem "." nem ".." nem "//". Devolve 0 se o arquivo não existe. Não resolve links simbólicos.
 // o resultado é dono de quem chamou.
 car* caminho_canonico(car* caminho) {
     se(!Arquivo.existe(caminho)) retorne (car*)0;
-    Acumulador* bruto = novo_acumulador();
+    Acumulador bruto;
     se(caminho[0] != '/') {
         car[4096] pasta;
         longo r = Sistema.pastaAtual(pasta, 4096);
@@ -125,7 +121,7 @@ car* caminho_canonico(car* caminho) {
         }
     }
     bruto.add_tex(caminho);
-    Acumulador* res = novo_acumulador();
+    Acumulador res;
     car* b = bruto.texto();
     int i = 0;
     enq(b[i] != 0) {
@@ -147,12 +143,7 @@ car* caminho_canonico(car* caminho) {
         }
     }
     se(res.tam == 0) res.add_car('/');
-    car* r = texdup(res.texto());
-    bruto.liberar();
-    mliberar(bruto);
-    res.liberar();
-    mliberar(res);
-    retorne r;
+    retorne texdup(res.texto());
 }
 
 // pasta que contém o arquivo "caminho"(absoluto). O resultado é dono de quem chamou.
@@ -230,7 +221,7 @@ car* raiz_biblis_padrao(car** env) {
 
     // ponteiro pro corpo da macro de índice "i"
     Vetor<Token>* corpoEm(int i) {
-        retorne (Vetor<Token>*)((longo)este.corpos.dados + i * bytes(Vetor<Token>));
+        retorne este.corpos.dados + i;
     }
 
     // consome "entrada"(os tokens são movidos ou liberados aqui, e o array também; a struct é de quem chamou) e devolve o vetor já expandido, dono de quem chamou.
@@ -382,18 +373,14 @@ car* raiz_biblis_padrao(car** env) {
         longo proximo = 0;
         enq(i < e.tam && e.dados[i].tipo == TipoToken.IDENTIFICADOR) {
             int iNome = i;
-            Acumulador* chave = novo_acumulador();
+            Acumulador chave;
             chave.add_tex(nomeEnum);
             chave.add_car('.');
             chave.add_tex(e.dados[iNome].valor);
             i++;
             se(i < e.tam && e.dados[i].tipo == TipoToken.IGUAL) {
                 i++;
-                se(i >= e.tam || e.dados[i].tipo != TipoToken.NUMERO) {
-                    chave.liberar();
-                    mliberar(chave);
-                    retorne;
-                }
+                se(i >= e.tam || e.dados[i].tipo != TipoToken.NUMERO) retorne;
                 proximo = texlongo(e.dados[i].valor);
                 i++;
             }
@@ -402,11 +389,17 @@ car* raiz_biblis_padrao(car** env) {
                 este.constantesEnum.add_tex(chave.texto());
                 este.valoresEnum.add(proximo);
             } senao se(este.valoresEnum.dados[indice] != proximo) {
-                erro_pre3("constante '", chave.texto(), "' do enum redefinida com valor diferente", token_em(e, iNome));
+                // "lancar" não chama destrutores: monta a mensagem aqui e libera tudo antes de lançar
+                Acumulador m;
+                m.add_tex("constante '");
+                m.add_tex(chave.texto());
+                m.add_tex("' do enum redefinida com valor diferente");
+                registrar_pre(m.texto(), token_em(e, iNome), "");
+                m.liberar();
+                chave.liberar();
+                lancar_pre();
             }
             proximo++;
-            chave.liberar();
-            mliberar(chave);
             se(i < e.tam && e.dados[i].tipo == TipoToken.VIRGULA) i++;
         }
     }
@@ -415,13 +408,11 @@ car* raiz_biblis_padrao(car** env) {
     bool buscarConstanteEnum(Vetor<Token>* e, int pos, longo* valor) {
         se(este.constantesEnum.tam == 0 || pos + 2 >= e.tam) retorne falso;
         se(e.dados[pos + 1].tipo != TipoToken.PONTO || e.dados[pos + 2].tipo != TipoToken.IDENTIFICADOR) retorne falso;
-        Acumulador* chave = novo_acumulador();
+        Acumulador chave;
         chave.add_tex(e.dados[pos].valor);
         chave.add_car('.');
         chave.add_tex(e.dados[pos + 2].valor);
         int indice = este.constantesEnum.buscar_tex(chave.texto());
-        chave.liberar();
-        mliberar(chave);
         se(indice < 0) retorne falso;
         valor[0] = este.valoresEnum.dados[indice];
         retorne verdade;

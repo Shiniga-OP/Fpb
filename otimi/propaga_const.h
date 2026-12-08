@@ -10,7 +10,7 @@
 // Conservadora de propósito:
 // - só inteiros de 4 ou 8 bytes, e só quando a largura de quem lê é igual à de quem gravou;
 // - slot cujo endereço é tomado(ENDERECO_SLOT) nunca é propagado: pode ser alterado por ponteiro;
-// - ENQUANTO: tudo que o laço define(condição + corpo, aninhados incluídos) é esquecido ANTES de entrar, pois a segunda volta enxerga o valor novo;
+// - ENQUANTO: tudo que o laço define(condição + corpo + passo, aninhados incluídos) é esquecido ANTES de entrar, pois a segunda volta enxerga o valor novo;
 // - SE: depois do comando, tudo que qualquer ramo define é esquecido;
 // - só troca operandos de lugares onde imediato já aparece na IR: REATRIBUICAO, OPERACAO_ARITMETICA, lado direito de SE/ENQUANTO,
 //   argumentos de chamada de usuário e RETORNE. Ponteiro/índice de acesso indexado, endereço de chamada indireta e chamada de sistema ficam de fora.
@@ -55,6 +55,7 @@ private:
             } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
                 marcarEnderecos(*c.instrucaoEnquanto.comandosCondicao);
                 marcarEnderecos(*c.instrucaoEnquanto.corpo);
+                marcarEnderecos(*c.instrucaoEnquanto.passo);
             }
         }
     }
@@ -71,6 +72,7 @@ private:
             } else if(c.tipo == ComandoIR::Tipo::ENQUANTO) {
                 coletarDefinicoes(*c.instrucaoEnquanto.comandosCondicao, defs);
                 coletarDefinicoes(*c.instrucaoEnquanto.corpo, defs);
+                coletarDefinicoes(*c.instrucaoEnquanto.passo, defs);
             }
         }
     }
@@ -143,11 +145,15 @@ private:
                 std::vector<bool> defs(total, false);
                 coletarDefinicoes(*e.comandosCondicao, defs);
                 coletarDefinicoes(*e.corpo, defs);
+                coletarDefinicoes(*e.passo, defs);
                 esquecer(estado, defs);
                 Estado dentro = estado;
                 processarBloco(*e.comandosCondicao, dentro);
                 substituir(e.direita, dentro);
                 processarBloco(*e.corpo, dentro);
+                // o passo roda depois do corpo ou direto do "continue": só vale o que já era certo na entrada da volta
+                Estado noPasso = estado;
+                processarBloco(*e.passo, noPasso);
                 // depois do laço vale "estado": entrada menos o que o laço define
             } else if(c.tipo == ComandoIR::Tipo::SE) {
                 InstrucaoSe& se = c.instrucaoSe;

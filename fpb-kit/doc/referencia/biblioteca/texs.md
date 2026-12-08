@@ -1,6 +1,6 @@
 # texs.fpb
 
-A classe `Texto` e as funções sobre `car*` (vetores de caracteres terminados em 0).
+A classe `Texto`, a classe `Numeros` e as funções sobre `car*` (vetores de caracteres terminados em 0).
 
 ```
 #incluir "~texs.fpb"
@@ -18,7 +18,6 @@ A classe `Texto` e as funções sobre `car*` (vetores de caracteres terminados e
 | `int caridc(car* txt, car c)` | posição da primeira ocorrência de `c`, ou `-1` se não existe |
 | `nulo inttex(int numero, car* buffer)` | escreve o número, em decimal, em `buffer` |
 | `nulo longotex(longo numero, car* buffer)` | escreve o número de 64 bits, em decimal, em `buffer` |
-| `int texint(car* txt)` | lê um inteiro do começo do texto |
 | `nulo dobrotex(dobro numero, int casas, car* buffer)` | escreve o decimal com `casas` casas |
 | `int ler_car()` | lê um byte da entrada padrão; `-1` se não houver |
 | `car* ambobter(car** amb, car* nome)` | procura `nome` nas variáveis de ambiente `amb` |
@@ -30,14 +29,12 @@ bool ok = texcomp("a", "a");   // verdade
 car[24] saida;
 inttex(-305, saida);           // "-305"
 longotex(8100000000, saida);   // "8100000000"
-int v = texint("  -42abc");    // -42
 dobrotex(3.14159, 2, saida);   // "3.14"
 int c = ler_car();             // próximo byte digitado, ou -1
 ```
 
 ### Conversões
 
-- `texint` pula espaços do começo (espaço e os caracteres de 9 a 13), aceita um `+` ou `-` e lê dígitos até o primeiro caractere que não seja dígito. Sem dígitos, vale 0. Não confere estouro.
 - `inttex` precisa de pelo menos 21 posições; use `car[24]`. Aceita qualquer `int`, inclusive o menor (`-2147483648`).
 - `longotex` faz o mesmo para `longo`, inclusive o menor valor, e precisa de pelo menos 23 posições; use `car[24]`.
 - `dobrotex` arredonda para `casas` casas (de 0 a 18). `buffer` precisa caber o sinal, a parte inteira (até 19 dígitos), o ponto, as casas e o 0 final; `car[48]` serve para qualquer caso válido. Não trata valores acima do alcance de `longo`.
@@ -57,6 +54,26 @@ nulo inicio(int argc, car** argv, car** env) {
 }
 ```
 
+## A classe `Numeros`
+
+Converte texto em número. Os dois métodos são `estatico`: chame por `Numeros.metodo(...)`.
+
+| Método | O que faz |
+|---|---|
+| `int valorint(car* txt)` | lê um inteiro do começo do texto |
+| `dobro valordobro(car* txt)` | lê um decimal do começo do texto |
+
+```
+int n = Numeros.valorint("  -42abc");
+dobro d = Numeros.valordobro("3.5e2");
+```
+
+Aqui `n` vale -42 e `d` vale 350.0.
+
+- `valorint` pula espaços do começo (espaço e os caracteres de 9 a 13), aceita um `+` ou `-` e lê dígitos até o primeiro caractere que não seja dígito. Sem dígitos, vale 0. Não confere estouro.
+- `valordobro` aceita `[espaços][+-]dígitos[.dígitos][e[+-]dígitos]` e para no primeiro caractere que não cabe nessa forma. Sem dígitos, vale 0.
+- O resultado de `valordobro` é exato quando a mantissa vai até 2^53 e o expoente decimal fica entre -22 e 22. Fora disso, ele pode errar no último bit. Só os 18 primeiros dígitos significativos entram na conta.
+
 ## A classe `Texto`
 
 Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao sair do escopo.
@@ -71,9 +88,9 @@ Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao 
 | Membro | O que faz |
 |---|---|
 | `Texto(car* lit)` | copia `lit` para uma área nova |
-| `nulo copiar(Texto* origem)` | usado pela cópia `b = a` |
+| `nulo copiar(Texto* origem)` | usado pela cópia `b = a`; libera o texto anterior antes de copiar |
 | `~Texto()` | libera a área |
-| `nulo preencher(car* lit)` | copia `lit` para uma área nova (uso interno) |
+| `nulo preencher(car* lit)` | copia `lit` para uma área nova (uso interno; não libera a anterior) |
 | `Texto* somar(Texto* outro)` | junta os dois, num texto novo |
 | `bool igual(Texto* outro)` | compara o conteúdo |
 
@@ -101,3 +118,5 @@ Para montar um texto em partes, veja `acumulador.md`.
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
 - `somar` e `igual` recebem `Texto*`; comparar um `Texto` com um `car*` exige criar antes um `Texto`.
 - `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.
+- Chamar `preencher` de novo num `Texto` que já tem conteúdo vaza o anterior: use `copiar`, que libera antes.
+- `valorint` e `valordobro` não avisam quando não havia número: o texto `"abc"` vale 0.

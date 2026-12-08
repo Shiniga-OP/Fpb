@@ -1,3 +1,4 @@
+// util/ir/gerador_globais.h
 #pragma once
 #include "geradorir.h"
 
@@ -33,6 +34,10 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
             if(decl.tamArray <= 0) throw std::runtime_error("Variável global '" + nomeStr + "': array precisa ter tamanho maior que zero");
             for(int j = 0; j < decl.listaInicial.tam; j++) {
                 const Expressao& item = decl.listaInicial[j];
+                if(decl.nomeEspaco) {
+                    if(item.tipo != Expressao::Tipo::LISTA) throw std::runtime_error("Variável global '" + nomeStr + "': cada item do array de espaço precisa ser uma lista '{ ... }'");
+                    continue;
+                }
                 if(ehEnderecoDeFuncao(item)) {
                     if(larguraElementoApontado(decl.tipo) != 8) throw std::runtime_error("Variável global '" + nomeStr + "': '@funcao' só cabe num array de 8 bytes(longo[])");
                     const DeclaracaoFuncao* declarada;
@@ -45,7 +50,7 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
                 }
             }
         }
-        if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO) {
+        if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && !decl.ehArray) {
             bool zero = !decl.temLista && !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::NUMERO_LITERAL && atol(decl.valorInicial.valor) == 0;
             bool novo = !decl.temLista && !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::NOVO;
             if(!zero && !novo) throw std::runtime_error("Variável global '" + nomeStr + "': 'estatico Nome* x' só começa nulo ('estatico Nome* x;' ou '= nulo;') ou com 'novo Nome(...)'");
@@ -143,11 +148,14 @@ inline void GeradorIR::vincularGlobais(ContextoFuncao& ctx, Vetor<ComandoIR>& sa
         if(g.ehArray) {
             // array global: o corpo mora no .data/.bss. O endereço dele(que enderecoDeGlobal já deixa num slot) vira o slot do nome, igual a um array local
             std::string simbolo = simboloGlobal(g.nome);
-            registrarArrayGlobal(g, simbolo);
+            if(g.nomeEspaco) registrarArrayEspacoGlobal(g, simbolo, ctx);
+            else registrarArrayGlobal(g, simbolo);
             CampoEstatico campoArray = campoDoPonteiroGlobal();
             campoArray.tipo = g.tipo;
             ArgumentoIR endereco = enderecoDeGlobal(simbolo, campoArray, saida, ctx);
-            ctx.variaveisLocais.definirComSlot(g.nome, argumentoSlot(endereco.registrador, g.tipo), endereco.registrador);
+            ArgumentoIR argArray = argumentoSlot(endereco.registrador, g.tipo);
+            if(g.nomeEspaco) argArray.idEspaco = obterIdEspaco(g.nomeEspaco);
+            ctx.variaveisLocais.definirComSlot(g.nome, argArray, endereco.registrador);
             continue;
         }
         int slot = ctx.variaveisLocais.proximoSlot++;
@@ -219,6 +227,13 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(Vetor<DadoEstaticoIR>& dados) {
                 ArgumentoIR texto = resolverExpressao(g.listaInicial[k], f.instrucoes, ctx);
                 emitirEscritaCampo(enderecoArray, k * 8, TipoVariavel::CAR_PONTEIRO, texto, f.instrucoes);
             }
+            continue;
+        }
+        if(g.ehArray && g.nomeEspaco) {
+            // "estatico Nome[] x = { {...}, ... };": os campos numéricos já estão no .data, aqui entram os endereços de texto e de função
+            std::string simbolo = simboloGlobal(g.nome);
+            registrarArrayEspacoGlobal(g, simbolo, ctx);
+            iniciarArrayEspacoGlobal(g, simbolo, f.instrucoes, ctx);
             continue;
         }
         if(g.tipo != TipoVariavel::ESPACO) continue;

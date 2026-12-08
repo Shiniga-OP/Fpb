@@ -95,7 +95,7 @@ Aqui `n` vale 8, e `m` vale o tamanho do espaço `Texto`.
 
 ## Arrays
 
-`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu` e `dobro`.
+`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu` e `dobro`. Arrays de espaços existem só como global (veja "Arrays de espaços globais").
 
 ```
 int[3] notas = { 7, 8, 9 };
@@ -166,6 +166,40 @@ estatico longo[2] tabela = { @a, @b };
 ```
 
 Cada elemento vira o endereço da função, então a tabela pode ser percorrida e chamada por endereço (veja `funcoes.md`). Misturar números e `@funcao` na mesma lista é aceito.
+
+### Arrays de espaços globais
+
+`estatico Nome[N] nome = { ... };` e `estatico Nome[] nome = { ... };` declaram uma tabela de espaços na memória estática. Cada elemento da lista é um `{ ... }` com um valor por campo, na ordem de declaração, como em `Ponto b = { 1, 2 };`.
+
+```
+#espaco PalavraReservada {
+    car* texto;
+    int tipo;
+}
+
+estatico PalavraReservada[] PALAVRAS = {
+    {"se", TipoToken.SE},
+    {"enq", TipoToken.ENQUANTO},
+    {0, 0}
+};
+
+bool buscar(PalavraReservada* tabela, car* t, int* saida) {
+    por(int i = 0; tabela[i].texto != 0; i++) {
+        se(texcomp(t, tabela[i].texto)) {
+            saida[0] = tabela[i].tipo;
+            retorne verdade;
+        }
+    }
+    retorne falso;
+}
+```
+
+- Só vale como global (`estatico`). Dentro de funções, `tipo[N]` continua aceitando só tipos de valor.
+- Os valores são números constantes, constantes de `enum` (`TipoToken.SE`, trocadas pelo número antes da análise) e textos literais nos campos `car*`.
+- O tamanho pode ficar de fora quando há lista, e a lista não pode ser vazia. Os elementos que faltam ficam zerados.
+- Use `nome[i].campo` para ler. O nome da tabela também serve como `Nome*`: `buscar(PALAVRAS, "se", r)`.
+- Terminar a lista com um elemento zerado (`{0, 0}`) é um jeito simples de saber onde a tabela acaba, como no exemplo.
+- Ainda não conferido: `@funcao` e campos `flu`/`dobro` dentro dessas listas.
 
 ## Constantes
 

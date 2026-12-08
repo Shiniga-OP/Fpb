@@ -293,6 +293,7 @@ nulo contar() {
 - `estatico Nome* x;` e `estatico Nome* x = nulo;` declaram um ponteiro global que começa nulo, e que recebe o objeto depois com `=` (veja `espacos.md`).
 - `estatico int[N] v;` e `estatico int[N] v = { ... };` declaram um array global; o tamanho pode ser omitido quando há lista (`estatico int[] v = { 1, 2 };`). A lista só aceita números constantes e, em array de `longo`, `@funcao` (veja `tipos.md`). `@alinhado(n)` controla o alinhamento do array.
 - `estatico car*[] nomes = { "ana", "bia" };` declara um array global de textos (veja `tipos.md`).
+- `estatico Nome[] v = { {1, 2}, {3, 4} };` declara uma tabela global de espaços (veja `tipos.md`).
 - Campo `estatico` de uma classe é uma global com o nome `Classe.campo`, com as mesmas regras (veja `classes.md`).
 - Um parâmetro ou uma variável local com o mesmo nome sombreia a global.
 - A inicialização roda antes do primeiro comando de `inicio`. Numa biblioteca, roda quando o `.so` é carregado.

@@ -41,16 +41,6 @@ inline bool GeradorIR::elementoEhFlutuante(TipoVariavel tipoPonteiro) {
     return temElementoTipado(tipoPonteiro) && infoTipo(infoTipo(tipoPonteiro).elemento).flutuante;
 }
 
-// AST e IR compartilham o mesmo enum(operadores.h): tradução é identidade.
-// Mantidas as duas funções pra não tocar em todos os chamadores.
-inline OperadorAritmetico GeradorIR::traduzirOperadorAritmetico(OperadorAritmetico op) {
-    return op;
-}
-
-inline OperadorComparacao GeradorIR::traduzirOperadorComparacao(OperadorComparacao op) {
-    return op;
-}
-
 inline ArgumentoIR GeradorIR::imediatoInt(long valor) {
     ArgumentoIR arg;
     arg.tipo = ArgumentoIR::Tipo::IMEDIATO;
@@ -65,12 +55,6 @@ inline ArgumentoIR GeradorIR::referenciaSlotInt(int slot) {
     arg.registrador = slot;
     arg.larguraBytes = 4;
     return arg;
-}
-
-// cópia independente de um ArgumentoIR. Como todos os campos são RAII(std::string),
-// basta a atribuição de cópia padrão: nada de strdup.
-inline ArgumentoIR GeradorIR::copiarArgumento(const ArgumentoIR& original) {
-    return original;
 }
 
 inline std::string GeradorIR::gerarNomeSimbolo(const std::string& textoOriginal) {
@@ -96,11 +80,7 @@ inline std::string GeradorIR::gerarNomeSimbolo(const std::string& textoOriginal)
 inline ArgumentoIR GeradorIR::constanteDoTipo(long valor, TipoVariavel tipo) {
     int largura = larguraDoTipo(tipo);
     bool sinal = tipoEhSinalizado(tipo);
-    if(!tipoEhFlutuante(tipo)) {
-        if(largura == 1) valor = sinal ? (long)(signed char)valor : (valor & 0xFF);
-        else if(largura == 2) valor = sinal ? (long)(short)valor : (valor & 0xFFFF);
-        else if(largura == 4) valor = sinal ? (long)(int)valor : (valor & 0xFFFFFFFFL);
-    }
+    valor = truncarImediato(valor, largura, sinal, tipoEhFlutuante(tipo));
     ArgumentoIR arg;
     arg.tipo = ArgumentoIR::Tipo::IMEDIATO;
     arg.imediato = valor;

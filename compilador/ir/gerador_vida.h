@@ -53,12 +53,12 @@ inline void GeradorIR::emitirCriar(const ArgumentoIR& destino, ArgumentoIR valor
     std::string criar = nomeCriar(idEspaco);
     int totalParametros;
     if(!funcoesUsuario.buscar(criar, &totalParametros)) {
-        throw std::runtime_error("Espaço '" + nomeDoEspaco(idEspaco) + "' não tem o construtor '" + criar + "'");
+        falhar("Espaço '", nomeDoEspaco(idEspaco), "' não tem o construtor '", criar, "'");
     }
     if(totalParametros != 2) {
-        throw std::runtime_error("O construtor '" + criar + "' precisa ter exatamente 1 parâmetro além de 'este'");
+        falhar("O construtor '", criar, "' precisa ter exatamente 1 parâmetro além de 'este'");
     }
-    emitirChamada(criar.c_str(), {copiarArgumento(destino), valor}, saida);
+    emitirChamada(criar.c_str(), {destino, valor}, saida);
 }
 
 // "Nome_liberar(alvo)", se o espaço tiver esse método.
@@ -68,7 +68,7 @@ inline void GeradorIR::emitirLiberar(const ArgumentoIR& alvo, int idEspaco, std:
     for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
         std::string nome = nomeLiberar(id);
         int totalParametros;
-        if(funcoesUsuario.buscar(nome, &totalParametros)) emitirChamada(nome.c_str(), {copiarArgumento(alvo)}, saida);
+        if(funcoesUsuario.buscar(nome, &totalParametros)) emitirChamada(nome.c_str(), {alvo}, saida);
         liberarCamposInternos(alvo, idEspaco, id, saida);
     }
 }
@@ -117,9 +117,9 @@ inline bool GeradorIR::espacoTemDestrutor(int idEspaco) {
 inline void GeradorIR::emitirMliberar(const ArgumentoIR& alvo, std::vector<ComandoIR>& saida) {
     int totalParametros;
     if(!funcoesUsuario.buscar("mliberar", &totalParametros)) {
-        throw std::runtime_error("Operador de espaço exige 'mliberar' (faltou #incluir a biblioteca de memória?)");
+        falhar("Operador de espaço exige 'mliberar' (faltou #incluir a biblioteca de memória?)");
     }
-    emitirChamada("mliberar", {copiarArgumento(alvo)}, saida);
+    emitirChamada("mliberar", {alvo}, saida);
 }
 
 // cópia de verdade: "Nome_copiar(destino, origem)". Sem "copiar" e sem "liberar" é cópia rasa; com "liberar" e sem "copiar" é erro (dois donos do mesmo buffer).
@@ -129,9 +129,9 @@ inline void GeradorIR::copiarObjeto(const ArgumentoIR& origem, const ArgumentoIR
     int totalParametros;
     if(funcoesUsuario.buscar(nomeCopiar, &totalParametros)) {
         if(totalParametros != 2) {
-            throw std::runtime_error("O método '" + nomeCopiar + "' precisa ter exatamente 1 parâmetro além de 'este'");
+            falhar("O método '", nomeCopiar, "' precisa ter exatamente 1 parâmetro além de 'este'");
         }
-        emitirChamada(nomeCopiar.c_str(), {copiarArgumento(destino), copiarArgumento(origem)}, saida);
+        emitirChamada(nomeCopiar.c_str(), {destino, origem}, saida);
         return;
     }
     bool temDestrutor = false;
@@ -140,7 +140,7 @@ inline void GeradorIR::copiarObjeto(const ArgumentoIR& origem, const ArgumentoIR
         temDestrutor = funcoesUsuario.buscar(candidato, &totalParametros);
     }
     if(temDestrutor) {
-        throw std::runtime_error("Espaço '" + nomeEspacoStr + "' tem destrutor mas não tem 'copiar': a cópia rasa liberaria o mesmo buffer duas vezes");
+        falhar("Espaço '", nomeEspacoStr, "' tem destrutor mas não tem 'copiar': a cópia rasa liberaria o mesmo buffer duas vezes");
     }
     copiarEspaco(origem, destino, idEspaco, saida, ctx);
 }
@@ -193,7 +193,7 @@ inline void GeradorIR::iniciarCamposInternos(const ArgumentoIR& objeto, int idEs
         std::string criar = nomeCriar(idInterno);
         int totalParametros = 0;
         if(!iniciarInternosZerados && funcoesUsuario.buscar(criar, &totalParametros) && totalParametros == 1) {
-            emitirChamada(criar.c_str(), {copiarArgumento(interno)}, saida);
+            emitirChamada(criar.c_str(), {interno}, saida);
         } else {
             zerarEspaco(interno, idInterno, saida);
         }
@@ -236,10 +236,7 @@ inline void GeradorIR::emitirLiberacoesDeEscopo(int marca, bool truncar, std::ve
     for(int i = (int)ctx.liberarSlot.size() - 1; i >= marca; i--) {
         emitirLiberar(argumentoEspaco(ctx.liberarSlot[i], ctx.liberarId[i]), ctx.liberarId[i], saida);
     }
-    if(truncar && (int)ctx.liberarSlot.size() > marca) {
-        ctx.liberarSlot.resize(marca);
-        ctx.liberarId.resize(marca);
-    }
+    if(truncar && (int)ctx.liberarSlot.size() > marca) ctx.truncarLiberar(marca);
 }
 
 inline void GeradorIR::registrarTemporario(int slot, int idEspaco, bool heap, ContextoFuncao& ctx) {
@@ -270,11 +267,7 @@ inline void GeradorIR::emitirLiberacaoTemporarios(int marca, bool truncar, std::
         emitirLiberar(alvo, ctx.tempId[i], saida);
         if(ctx.tempHeap[i]) emitirMliberar(alvo, saida);
     }
-    if(truncar && (int)ctx.tempSlot.size() > marca) {
-        ctx.tempSlot.resize(marca);
-        ctx.tempId.resize(marca);
-        ctx.tempHeap.resize(marca);
-    }
+    if(truncar && (int)ctx.tempSlot.size() > marca) ctx.truncarTemp(marca);
 }
 
 inline bool GeradorIR::temConstrutor(int idEspaco) {
@@ -285,7 +278,7 @@ inline bool GeradorIR::temConstrutor(int idEspaco) {
 inline void GeradorIR::emitirAlocar(int slot, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int totalParametros;
     if(!funcoesUsuario.buscar("malocar", &totalParametros)) {
-        throw std::runtime_error("Objeto no heap exige 'malocar' (faltou #incluir a biblioteca de memória?)");
+        falhar("Objeto no heap exige 'malocar' (faltou #incluir a biblioteca de memória?)");
     }
     ArgumentoIR tamanho = imediatoInt(tamDoEspaco(idEspaco));
     tamanho.larguraBytes = 8;
@@ -332,7 +325,7 @@ inline void GeradorIR::copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR
         int largura = larguraDoTipo(tipoCampo);
 
         int slot = ctx.variaveisLocais.proximoSlot++;
-        ArgumentoIR ponteiro = copiarArgumento(origem);
+        ArgumentoIR ponteiro = origem;
         ponteiro.larguraElemento = largura;
         empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(posCampo / largura));
 
@@ -347,7 +340,7 @@ inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int id
     int slot = ctx.variaveisLocais.proximoSlot++;
     reservarNoFrame(tamDoEspaco(idEspaco), slot, saida);
 
-    ArgumentoIR copia = copiarArgumento(origem);
+    ArgumentoIR copia = origem;
     copia.registrador = slot;
     copia.idEspaco = idEspaco;
     copia.espacoPorValor = true;
@@ -403,7 +396,7 @@ inline void GeradorIR::emitirListaElementos(const char* nome, const std::vector<
         bool oculto = itens[i].tipo == Expressao::Tipo::LISTA;
         if(oculto) {
             if(!declaracao || declaracao->parametros[1].tipo != TipoVariavel::ESPACO || declaracao->parametros[1].nomeEspaco.empty()) {
-                throw std::runtime_error("Item '{ ... }' só vale quando o parâmetro de '" + nomeFuncao + "' é um espaço por valor");
+                falhar("Item '{ ... }' só vale quando o parâmetro de '", nomeFuncao, "' é um espaço por valor");
             }
             std::string nomeOculto = "#lista" + std::to_string(contadorSimbolos++);
             DeclaracaoVariavel oculta;

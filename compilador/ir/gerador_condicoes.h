@@ -16,7 +16,7 @@ inline void GeradorIR::marcarSeVerdadeira(const Condicao& cond, int slot, std::v
         comandoIR.instrucaoSe.esquerda = resolverExpressao(cond.esquerda, saida, ctx);
         comandoIR.instrucaoSe.direita = resolverExpressao(cond.direita, saida, ctx);
         promoverFlutuantes(comandoIR.instrucaoSe.esquerda, comandoIR.instrucaoSe.direita, saida, ctx);
-        comandoIR.instrucaoSe.operador = traduzirOperadorComparacao(cond.operador);
+        comandoIR.instrucaoSe.operador = cond.operador;
         atribuirMarcacao(slot, 1, comandoIR.instrucaoSe.entao);
         saida.push_back(std::move(comandoIR));
         return;
@@ -38,12 +38,12 @@ inline void GeradorIR::marcarSeVerdadeira(const Condicao& cond, int slot, std::v
 
 // comparação simples continua igual a antes(sem custo extra). && / || viram uma marcação temporária comparada com 0.
 inline void GeradorIR::resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx,
-                                        ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita) {
+ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita) {
     if(cond.tipo == Condicao::Tipo::COMPARACAO) {
         esquerda = resolverExpressao(cond.esquerda, saida, ctx);
         direita = resolverExpressao(cond.direita, saida, ctx);
         promoverFlutuantes(esquerda, direita, saida, ctx);
-        operador = traduzirOperadorComparacao(cond.operador);
+        operador = cond.operador;
         return;
     }
     int slot = ctx.variaveisLocais.proximoSlot++;

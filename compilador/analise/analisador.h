@@ -50,15 +50,12 @@ public:
     Comando analisarComando();
     Comando analisarComandoSemPosicao();
     Comando analisarComandoCadeia();
-    bool ehIndexacaoSeguidaDePonto();
     void analisarBloco(std::vector<Comando>& corpo);
 
     // === analise_atribuicoes.h ===
     Expressao montarOperacaoComposta(TipoToken op, const Expressao& lido);
     Expressao montarIncremento(const Expressao& destino, OperadorAritmetico op);
     Expressao analisarPosfixo(Expressao base);
-    AtribuicaoIndexada analisarAtribuicaoIndexada();
-    AtribuicaoCampo analisarAtribuicaoCampo();
     Reatribuicao analisarReatribuicao();
     bool ehTokenReatribuicao(TipoToken tipo);
 

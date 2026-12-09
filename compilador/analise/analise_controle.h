@@ -68,8 +68,7 @@ inline void Analisador::analisarPartePor(std::vector<Comando>& destino, bool ehI
         comando.tipo = Comando::Tipo::REATRIBUICAO;
         comando.reatribuicao = analisarReatribuicao();
     } else if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO) {
-        comando.tipo = Comando::Tipo::ATRIBUICAO_CAMPO;
-        comando.atribuicaoCampo = analisarAtribuicaoCampo();
+        comando = analisarComandoCadeia();
     } else if(ehInicio) {
         erro("esperado declaração ou reatribuição na inicialização do 'por'");
     } else {

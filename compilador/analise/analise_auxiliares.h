@@ -64,11 +64,6 @@ inline bool ehExpressaoPura(const Expressao& e) {
     return false;
 }
 
-// cópia profunda de uma expressão pura. Ptr e std::string já copiam em profundidade, então a cópia normal basta.
-inline Expressao clonarExpressaoPura(const Expressao& e) {
-    return e;
-}
-
 // copia pro Comando a posição dele no fonte, pro gerador apontar erros: do token "inicio" até o último consumido(antes de "fim") se ficarem na mesma linha, senão só o primeiro token.
 // se/enquanto/por marcam só o cabeçalho, da palavra-chave até o ')' da condição: cada comando do corpo já tem a posição dele.
 inline Comando& posicionarComando(Comando& comando, const std::vector<Token>& tokens, size_t inicio, size_t fim) {

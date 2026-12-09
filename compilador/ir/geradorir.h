@@ -38,6 +38,18 @@ struct ContextoFuncao {
         marcasLaco.push_back(marcaLib);
     }
 
+    // os vetores liberarSlot/liberarId e tempSlot/tempId/tempHeap andam juntos: truncar sempre os dois grupos de uma vez.
+    void truncarLiberar(int marca) {
+        liberarSlot.resize(marca);
+        liberarId.resize(marca);
+    }
+
+    void truncarTemp(int marca) {
+        tempSlot.resize(marca);
+        tempId.resize(marca);
+        tempHeap.resize(marca);
+    }
+
     ContextoFuncao(const DeclaracaoFuncao& funcao, std::vector<DadoEstaticoIR>& dados) : funcao(funcao), dados(dados) {}
 
     // mantido por compatibilidade com quem chama; esvazia os vetores.
@@ -80,7 +92,7 @@ public:
         carregador.preprocessador = pre;
     }
 
-    ~GeradorIR() = default;   // tabelas e vetores são RAII
+    ~GeradorIR() = default; // tabelas e vetores são RAII
 
     // === gerador_tipos.h ===
     int larguraDoTipo(TipoVariavel tipo);
@@ -88,11 +100,8 @@ public:
     int larguraElementoApontado(TipoVariavel tipoPonteiro);
     bool tipoEhSinalizado(TipoVariavel tipo);
     bool elementoEhSinalizado(TipoVariavel tipoPonteiro);
-    OperadorAritmetico traduzirOperadorAritmetico(OperadorAritmetico op);
-    OperadorComparacao traduzirOperadorComparacao(OperadorComparacao op);
     ArgumentoIR imediatoInt(long valor);
     ArgumentoIR referenciaSlotInt(int slot);
-    ArgumentoIR copiarArgumento(const ArgumentoIR& original);
     std::string gerarNomeSimbolo(const std::string& textoOriginal);
     bool elementoEhFlutuante(TipoVariavel tipoPonteiro);
     ArgumentoIR constanteDoTipo(long valor, TipoVariavel tipo);
@@ -125,7 +134,6 @@ public:
     ArgumentoIR enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverAcessoCampo(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, std::vector<ComandoIR>& saida);
-    void gerarAtribuicaoCampo(const AtribuicaoCampo& atr, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     int baseDoEspaco(int idEspaco);
     int totalCampos(int idEspaco);
     const CampoEspaco& campoDoIndice(int idEspaco, int indice);
@@ -181,13 +189,12 @@ public:
     void atribuirMarcacao(int slot, long valor, std::vector<ComandoIR>& saida);
     void marcarSeVerdadeira(const Condicao& cond, int slot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx,
-                          ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
+    ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
 
     // === gerador_comandos.h ===
     void gerarRetorne(const ComandoRetorne& comandoRetorne, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarReatribuicao(const Reatribuicao& reat, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void gerarAtribuicaoIndexada(const AtribuicaoIndexada& atr, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarInstrucaoCrua(const Comando& comando, std::vector<ComandoIR>& saida);
     void gerarComandoSe(const ComandoSe& comandoSe, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -198,8 +205,7 @@ public:
     void recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void conferirChamadasDeclaradas(int marcaSaida, std::vector<ComandoIR>& saida);
     void gerarApagar(const ComandoApagar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void gerarPare(std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void gerarContinue(std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarSaltoLaco(ComandoIR::Tipo tipo, const char* palavra, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarTentar(const ComandoTentar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarLancar(const ComandoLancar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirDesempilharTentar(int indice, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -210,7 +216,6 @@ public:
     bool receptorEhCampoDeEste(const char* nome, std::string& base, ContextoFuncao& ctx);
     std::string ocultarReceptor(const char* nome, const Expressao& receptor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool desdobrarChamadaMetodo(const char* nome, const std::vector<Expressao>& argumentos, std::string& nomeFuncao, std::vector<Expressao>& novos, ContextoFuncao& ctx);
-    void liberarDesdobramento(std::vector<Expressao>& novos, int totalOriginal);
     void resolverArgumentosChamada(const char* nome, const std::vector<Expressao>& argumentos, std::vector<ArgumentoIR>& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool prepararChamadaIndireta(const char* nome, const std::vector<Expressao>& argumentos, InstrucaoChamadaFuncaoUsuario& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverChamadaFuncaoComoValor(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -224,6 +229,9 @@ public:
     ArgumentoIR resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tipoPonteiro);
+    ArgumentoIR ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR enderecoDeGlobalIndexavel(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverEndereco(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR enderecoDoElementoEspaco(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);

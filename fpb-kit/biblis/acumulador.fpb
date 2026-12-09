@@ -1,6 +1,7 @@
 // ~acumulador.fpb
 #incluir "mem.fpb"
 #incluir "texs.fpb"
+#incluir "formato.fpb"
 
 // buffer de texto que cresce sozinho (substitui o ostringstream do compilador em C++)
 #classe Acumulador {
@@ -65,10 +66,20 @@
         este.add_tex(buf);
     }
 
+    // formato: ver formato.fpb
+    nulo addf(car* fmt, longo... args) {
+        formatar(fmt, args, este, @saidaacumulador);
+    }
+
     // texto terminado em 0 (vale até a próxima alteração)
     car* texto() {
         este.reservar(0);
         este.dados[este.tam] = 0;
         retorne este.dados;
     }
+}
+
+nulo saidaacumulador(nulo* destino, car* txt, longo n) {
+    Acumulador* a = (Acumulador*)destino;
+    a.add(txt, n);
 }

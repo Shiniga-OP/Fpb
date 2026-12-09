@@ -145,7 +145,7 @@ public:
 
     // índice da macro "nome", ou -1.
     int buscar(const std::string& nome) const {
-        return buscarTexto(nomes, nome);
+        return buscarNome(nomes, nome);
     }
 
     // macro do compilador: corpo é só o número "valor". Um "#macro" do usuário com o mesmo nome e corpo diferente dá erro de redefinição.
@@ -181,7 +181,7 @@ private:
                 proximo = strtol(e[i].valor.c_str(), nullptr, 0);
                 i++;
             }
-            int indice = buscarTexto(constantesEnum, chave);
+            int indice = buscarNome(constantesEnum, chave);
             if(indice < 0) {
                 constantesEnum.push_back(chave);
                 valoresEnum.push_back(proximo);
@@ -198,7 +198,7 @@ private:
         if(constantesEnum.empty() || pos + 2 >= e.size()) return false;
         if(e[pos + 1].tipo != TipoToken::PONTO || e[pos + 2].tipo != TipoToken::IDENTIFICADOR) return false;
         std::string chave = e[pos].valor + "." + e[pos + 2].valor;
-        int indice = buscarTexto(constantesEnum, chave);
+        int indice = buscarNome(constantesEnum, chave);
         if(indice < 0) return false;
         valor = valoresEnum[indice];
         return true;
@@ -226,17 +226,6 @@ private:
         return definido != nega;
     }
 
-    static Token copiarToken(const Token& t, const Token& uso) {
-        Token c;
-        c.tipo = t.tipo;
-        c.valor = t.valor;
-        c.linha = uso.linha;
-        c.coluna = uso.coluna;
-        c.tam = uso.tam;
-        c.arquivo = uso.arquivo;
-        return c;
-    }
-
     static bool mesmoCorpo(const std::vector<Token>& a, const std::vector<Token>& b) {
         if(a.size() != b.size()) return false;
         for(size_t i = 0; i < a.size(); i++) {
@@ -246,7 +235,7 @@ private:
     }
 
     bool pilhaTem(const std::string& nome) const {
-        return buscarTexto(pilha, nome) >= 0;
+        return buscarNome(pilha, nome) >= 0;
     }
 
     // lê "#macro NOME corpo #macrofim" a partir de "pos"(no #macro), registra e devolve a posição depois do #macrofim.
@@ -305,7 +294,12 @@ private:
                     continue;
                 }
             }
-            saida.push_back(copiarToken(t, uso));
+            Token copia = t;
+            copia.linha = uso.linha;
+            copia.coluna = uso.coluna;
+            copia.tam = uso.tam;
+            copia.arquivo = uso.arquivo;
+            saida.push_back(copia);
         }
     }
 
@@ -330,7 +324,7 @@ private:
         if(erroCaminho) return;
         std::string absolutoStr = caminhoAbsoluto.string();
 
-        if(buscarTexto(arquivosVistos, absolutoStr) >= 0) return;
+        if(buscarNome(arquivosVistos, absolutoStr) >= 0) return;
         arquivosVistos.push_back(absolutoStr);
 
         std::string conteudo;

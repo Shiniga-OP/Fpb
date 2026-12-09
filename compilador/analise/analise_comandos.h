@@ -107,30 +107,15 @@ inline Comando Analisador::analisarComandoSemPosicao() {
         comando.chamadaFuncao = analisarChamadaMetodo();
         return comando;
     }
-    if(ehIndexacaoSeguidaDePonto()) {
+    if(verificar(TipoToken::IDENTIFICADOR) && (tipoEm(1) == TipoToken::PONTO || tipoEm(1) == TipoToken::ABRE_COLCHETE)) {
         return analisarComandoCadeia();
-    }
-    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO && tipoEm(2) == TipoToken::IDENTIFICADOR && tipoEm(3) == TipoToken::ABRE_COLCHETE) {
-        comando.tipo = Comando::Tipo::ATRIBUICAO_INDEXADA;
-        comando.atribuicaoIndexada = analisarAtribuicaoIndexada();
-        return comando;
-    }
-    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::PONTO) {
-        comando.tipo = Comando::Tipo::ATRIBUICAO_CAMPO;
-        comando.atribuicaoCampo = analisarAtribuicaoCampo();
-        return comando;
-    }
-    if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_COLCHETE) {
-        comando.tipo = Comando::Tipo::ATRIBUICAO_INDEXADA;
-        comando.atribuicaoIndexada = analisarAtribuicaoIndexada();
-        return comando;
     }
     comando.tipo = Comando::Tipo::CHAMADA_FUNCAO;
     comando.chamadaFuncao = analisarChamadaFuncao();
     return comando;
 }
 
-// analisa um comando com cadeia de '.' (a.b.c = e; a.b.c += e; a.b.c++; a.b.metodo(...);)
+// analisa um comando que começa por "nome." ou "nome[": a.b = e; a[i] = e; a.b.c += e; a[i]++; a.b.metodo(...);
 inline Comando Analisador::analisarComandoCadeia() {
     Comando comando;
     Expressao alvo = analisarPrimariaSemPosfixo();
@@ -155,26 +140,10 @@ inline Comando Analisador::analisarComandoCadeia() {
     } else {
         if(!ehExpressaoPura(alvo)) erro("operador composto exige destino sem efeito colateral");
         pos++;
-        comando.expressao = montarAtribuicao(alvo, montarOperacaoComposta(op, clonarExpressaoPura(alvo)));
+        comando.expressao = montarAtribuicao(alvo, montarOperacaoComposta(op, alvo));
     }
     pularPontoVirgula();
     return comando;
-}
-
-// true se o comando atual é "nome[i]" ou "nome.campo[i]" seguido de '.': "a.b[i].metodo();" e "a[i].campo = e;". Isso não é atribuição indexada(que só aceita
-// '=' ou operador composto depois do ']'): vai pela cadeia.
-inline bool Analisador::ehIndexacaoSeguidaDePonto() {
-    size_t i = pos;
-    if(tokens[i].tipo != TipoToken::IDENTIFICADOR) return false;
-    i++;
-    if(i < tokens.size() && tokens[i].tipo == TipoToken::PONTO) i += 2;
-    if(i >= tokens.size() || tokens[i].tipo != TipoToken::ABRE_COLCHETE) return false;
-    int profundidade = 0;
-    for(; i < tokens.size(); i++) {
-        if(tokens[i].tipo == TipoToken::ABRE_COLCHETE) profundidade++;
-        else if(tokens[i].tipo == TipoToken::FECHA_COLCHETE && --profundidade == 0) break;
-    }
-    return i + 1 < tokens.size() && (tokens[i + 1].tipo == TipoToken::PONTO || tokens[i + 1].tipo == TipoToken::ABRE_COLCHETE);
 }
 
 inline void Analisador::analisarBloco(std::vector<Comando>& corpo) {

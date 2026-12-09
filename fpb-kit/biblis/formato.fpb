@@ -1,0 +1,83 @@
+// ~formato.fpb
+#incluir "texs.fpb"
+
+// formatador único: escreverf e Acumulador.addf usam este.
+// saida(destino, txt, n) recebe cada pedaço pronto.
+// formato: %i(int), %l(longo), %f(flu ou dobro, 6 casas), %.N f(N casas, até 18),
+// %h(hex de 8 dígitos), %H(hex de 16 dígitos), %t(texto), %c(caractere), %%(porcentagem).
+nulo formatar_hex(longo num, int digitos, car* txt) {
+    por(int i = 0; i < digitos; i++) {
+        longo digito = (num >> ((digitos - 1 - i) * 4)) & 15;
+        se(digito < 10) txt[i] = (car)(digito + 48);
+        senao txt[i] = (car)(digito + 87);
+    }
+}
+
+nulo enviartex(nulo* saida, nulo* destino, car* txt) {
+    saida(destino, txt, textam(txt));
+}
+
+nulo formatar(car* fmt, longo* args, nulo* destino, nulo* saida) {
+    car[1] um;
+    int i = 0;
+    int inicio = 0;
+    int prox = 0;
+    enq(fmt[i] != 0) {
+        se(fmt[i] == '%' && fmt[i + 1] != 0) {
+            saida(destino, fmt + inicio, i - inicio);
+            i++;
+            int casas = 6;
+            se(fmt[i] == '.') {
+                i++;
+                casas = 0;
+                enq(fmt[i] >= '0' && fmt[i] <= '9') {
+                    casas = casas * 10 + (fmt[i] - '0');
+                    i++;
+                }
+                se(casas > 18) casas = 18;
+            }
+            se(fmt[i] == 't') {
+                enviartex(saida, destino, (car*)args[prox]);
+                prox++;
+            } senao se(fmt[i] == 'i') {
+                car[24] ti;
+                inttex((int)args[prox], ti);
+                enviartex(saida, destino, ti);
+                prox++;
+            } senao se(fmt[i] == 'l') {
+                car[24] tl;
+                longotex(args[prox], tl);
+                enviartex(saida, destino, tl);
+                prox++;
+            } senao se(fmt[i] == 'f') {
+                longo bits = args[prox];
+                dobro* ponteiro = (dobro*)@bits;
+                car[48] tex;
+                dobrotex(ponteiro[0], casas, tex);
+                enviartex(saida, destino, tex);
+                prox++;
+            } senao se(fmt[i] == 'c') {
+                um[0] = (car)args[prox];
+                saida(destino, um, 1);
+                prox++;
+            } senao se(fmt[i] == 'h') {
+                car[8] th;
+                formatar_hex(args[prox], 8, th);
+                saida(destino, th, 8);
+                prox++;
+            } senao se(fmt[i] == 'H') {
+                car[16] tg;
+                formatar_hex(args[prox], 16, tg);
+                saida(destino, tg, 16);
+                prox++;
+            } senao se(fmt[i] == '%') {
+                saida(destino, "%", 1);
+            }
+            se(fmt[i] != 0) i++;
+            inicio = i;
+        } senao {
+            i++;
+        }
+    }
+    saida(destino, fmt + inicio, i - inicio);
+}

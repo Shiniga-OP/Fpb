@@ -12,7 +12,7 @@ inline Expressao Analisador::montarOperacaoComposta(TipoToken op, const Expressa
 // monta "destino = destino OP 1" (nó ATRIBUICAO, que devolve o valor NOVO).
 inline Expressao Analisador::montarIncremento(const Expressao& destino, OperadorAritmetico op) {
     if(!ehExpressaoPura(destino)) erro("'++'/'--' não aceita destino com efeito colateral (ex: a[f()]++ ou a[i++]++): use uma variável auxiliar");
-    return montarAtribuicao(destino, montarBinaria(op, clonarExpressaoPura(destino), montarNumeroLiteral("1")));
+    return montarAtribuicao(destino, montarBinaria(op, destino, montarNumeroLiteral("1")));
 }
 
 // "x++" / "x--" pós-fixo: devolve o valor ANTIGO, ou seja, "(x = x + 1) - 1".
@@ -24,59 +24,6 @@ inline Expressao Analisador::analisarPosfixo(Expressao base) {
         return montarBinaria(soma ? OperadorAritmetico::SUBTRACAO : OperadorAritmetico::SOMA, atrib, montarNumeroLiteral("1"));
     }
     return base;
-}
-
-// analisa: nome[indice] = expressao;
-inline AtribuicaoIndexada Analisador::analisarAtribuicaoIndexada() {
-    AtribuicaoIndexada atr;
-    const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do ponteiro");
-    atr.nome = nome.valor;
-    if(verificar(TipoToken::PONTO)) {
-        pos++;
-        const Token& campo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
-        atr.campo = campo.valor;
-    }
-    consumir(TipoToken::ABRE_COLCHETE, "esperado '[' após nome do ponteiro");
-    atr.indice = analisarExpressaoAditiva();
-    consumir(TipoToken::FECHA_COLCHETE, "esperado ']' após índice");
-
-    TipoToken op = atual().tipo;
-    if(op == TipoToken::IGUAL) {
-        pos++;
-        atr.valor = analisarExpressaoAditiva();
-    } else if(ehTokenReatribuicao(op)) {
-        // "a[i] += e" / "a[i]++" viram "a[i] = a[i] op e"
-        if(!ehExpressaoPura(atr.indice)) erro("operador composto em posição de array exige índice sem efeito colateral");
-        pos++;
-        Expressao ponteiro = !atr.campo.empty() ? montarAcessoCampo(atr.nome.c_str(), atr.campo.c_str()) : montarIdentificador(atr.nome.c_str());
-        atr.valor = montarOperacaoComposta(op, montarIndexacao(ponteiro, clonarExpressaoPura(atr.indice)));
-    } else {
-        erro("esperado '=' ou operador composto na atribuição indexada");
-    }
-    pularPontoVirgula();
-    return atr;
-}
-
-// analisa: nome.campo = expressao;(ou +=, -=, ++, --, &=, |=, ^=, <<=, >>=, desdobrados como em analisarReatribuicao)
-inline AtribuicaoCampo Analisador::analisarAtribuicaoCampo() {
-    AtribuicaoCampo atr;
-    const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da variável");
-    atr.nome = nome.valor;
-    consumir(TipoToken::PONTO, "esperado '.' após nome da variável");
-    const Token& campo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
-    atr.campo = campo.valor;
-    TipoToken op = atual().tipo;
-    if(op == TipoToken::IGUAL) {
-        pos++;
-        atr.valor = analisarExpressaoAditiva();
-    } else if(ehTokenReatribuicao(op)) {
-        pos++;
-        atr.valor = montarOperacaoComposta(op, montarAcessoCampo(atr.nome.c_str(), atr.campo.c_str()));
-    } else {
-        erro("esperado '=', '+=', '-=', '*=', '%=', '/=', '++', '--' ou operador de bit composto na atribuição de campo");
-    }
-    pularPontoVirgula();
-    return atr;
 }
 
 // analisa: nome = expressao;

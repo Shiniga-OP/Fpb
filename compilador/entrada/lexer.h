@@ -10,40 +10,6 @@
 #include "config.h"
 #include "diagnostico.h"
 
-// buffer de acumulação de texto cru(usado so durante "lexear" de um token).
-// não tem dono compartilhado: cada chamada de lerXxx cria o seu, acumula,
-// e no fim gera uma std::string própria para o Token.
-struct BufAcumulador {
-    char* dados;
-    int tam;
-    int cap;
-
-    void iniciar() {
-        dados = nullptr;
-        tam = 0;
-        cap = 0;
-    }
-    void liberar() {
-        free(dados);
-        iniciar();
-    }
-    void empurrar(char c) {
-        if(tam + 1 >= cap) { // +1 pra sempre sobrar espaco pro '\0' final
-            cap = cap ? cap * 2 : 16;
-            dados = (char*)realloc(dados, cap);
-        }
-        dados[tam++] = c;
-        dados[tam] = '\0';
-    }
-    bool igual(const char* s) const {
-        return strcmp(dados, s) == 0;
-    }
-    std::string paraTokenTexto() const {
-        // se nunca empurrou nada, retorna texto vazio
-        return dados ? dados : "";
-    }
-};
-
 inline bool ehInicioIdentificador(char c) {
     unsigned char u = (unsigned char)c;
     return isalpha(u) || u == '_' || u >= 128;
@@ -112,10 +78,10 @@ static const PalavraReservada PALAVRAS_CHAVE[] = {
     {"continue", TipoToken::CONTINUE},
 };
 
-// procura "buf" em "tabela"(de "tam" entradas). Devolve true e preenche *saida se achar.
-inline bool buscarPalavraReservada(const BufAcumulador& buf, const PalavraReservada* tabela, int tam, TipoToken* saida) {
+// procura "texto" em "tabela"(de "tam" entradas). Devolve true e preenche *saida se achar.
+inline bool buscarPalavraReservada(const std::string& texto, const PalavraReservada* tabela, int tam, TipoToken* saida) {
     for(int i = 0; i < tam; i++) {
-        if(buf.igual(tabela[i].texto)) {
+        if(texto == tabela[i].texto) {
             *saida = tabela[i].tipo;
             return true;
         }
@@ -257,25 +223,21 @@ public:
     }
 
     Token lerDiretiva(int linhaAtual) {
-        BufAcumulador buf;
-        buf.iniciar();
-        buf.empurrar(avancar()); // '#'
+        std::string texto;
+        texto.push_back(avancar()); // '#'
         while(!fimDoArquivo() && (isalnum((unsigned char)atual()) || atual() == '_')) {
-            buf.empurrar(avancar());
+            texto.push_back(avancar());
         }
         Token t;
         t.linha = linhaAtual;
-        if(buscarPalavraReservada(buf, DIRETIVAS, (int)(sizeof(DIRETIVAS) / sizeof(DIRETIVAS[0])), &t.tipo)) {
-            t.valor = buf.paraTokenTexto();
-            buf.liberar();
+        if(buscarPalavraReservada(texto, DIRETIVAS, (int)(sizeof(DIRETIVAS) / sizeof(DIRETIVAS[0])), &t.tipo)) {
+            t.valor = texto;
             if(t.tipo == TipoToken::INSTRUCAO) {
                 t.valor = lerCorpoInstrucao(linhaAtual);
             }
             return t;
         }
-        std::string nome = buf.paraTokenTexto();
-        buf.liberar();
-        erro("diretiva desconhecida '" + nome + "'", linhaAtual, colunaToken, (int)nome.size());
+        erro("diretiva desconhecida '" + texto + "'", linhaAtual, colunaToken, (int)texto.size());
     }
 
     // "#instrucao<NOME>": o nome vira o valor do próprio token da diretiva(sem passar pelos SIMBOLOS)
@@ -283,37 +245,30 @@ public:
         while(!fimDoArquivo() && (atual() == ' ' || atual() == '\t')) avancar();
         if(fimDoArquivo() || atual() != '<') erro("esperado '<' depois de #instrucao", linhaAtual, colunaToken, 10);
         avancar();
-        BufAcumulador buf;
-        buf.iniciar();
-        while(!fimDoArquivo() && atual() != '>' && atual() != '\n') buf.empurrar(avancar());
+        std::string texto;
+        while(!fimDoArquivo() && atual() != '>' && atual() != '\n') texto.push_back(avancar());
         if(fimDoArquivo() || atual() != '>') {
-            buf.liberar();
             erro("#instrucao não fechada: faltou '>'", linhaAtual, colunaToken, 10);
         }
         avancar();
-        std::string texto = buf.paraTokenTexto();
-        buf.liberar();
         return texto;
     }
 
     Token lerIdentificadorOuPalavraChave(int linhaAtual) {
-        BufAcumulador buf;
-        buf.iniciar();
+        std::string texto;
         while(!fimDoArquivo() && ehCorpoIdentificador(atual())) {
-            buf.empurrar(avancar());
+            texto.push_back(avancar());
         }
         Token t;
         t.linha = linhaAtual;
         // literais booleanos viram numero na hora: verdade = 1, falso = 0
-        if(buf.igual("verdade") || buf.igual("falso")) {
+        if(texto == "verdade" || texto == "falso") {
             t.tipo = TipoToken::NUMERO;
-            t.valor = buf.igual("verdade") ? "1" : "0";
-            buf.liberar();
+            t.valor = texto == "verdade" ? "1" : "0";
             return t;
         }
-        if(!buscarPalavraReservada(buf, PALAVRAS_CHAVE, (int)(sizeof(PALAVRAS_CHAVE) / sizeof(PALAVRAS_CHAVE[0])), &t.tipo)) t.tipo = TipoToken::IDENTIFICADOR;
-        t.valor = buf.paraTokenTexto();
-        buf.liberar();
+        if(!buscarPalavraReservada(texto, PALAVRAS_CHAVE, (int)(sizeof(PALAVRAS_CHAVE) / sizeof(PALAVRAS_CHAVE[0])), &t.tipo)) t.tipo = TipoToken::IDENTIFICADOR;
+        t.valor = texto;
         return t;
     }
 
@@ -322,13 +277,11 @@ public:
             // hexadecimal(ex: 0x1F00): vira o número decimal equivalente, pra o resto do compilador só enxergar NUMERO decimal
             avancar();
             avancar();
-            BufAcumulador digitos;
-            digitos.iniciar();
+            std::string digitos;
             while(!fimDoArquivo() && isxdigit((unsigned char)atual())) {
-                digitos.empurrar(avancar());
+                digitos.push_back(avancar());
             }
-            if(digitos.tam == 0) {
-                digitos.liberar();
+            if(digitos.empty()) {
                 erro("número hexadecimal sem dígitos", linhaAtual, colunaToken, 2);
             }
             bool sufixoLongo = false;
@@ -336,75 +289,65 @@ public:
                 avancar();
                 sufixoLongo = true;
             }
-            char bufNumero[32];
-            snprintf(bufNumero, sizeof(bufNumero), "%ld%s", (long)strtoull(digitos.dados, nullptr, 16), sufixoLongo ? "L" : "");
-            digitos.liberar();
             Token tHex;
             tHex.tipo = TipoToken::NUMERO;
-            tHex.valor = bufNumero;
+            tHex.valor = std::to_string((long)strtoull(digitos.c_str(), nullptr, 16)) + (sufixoLongo ? "L" : "");
             tHex.linha = linhaAtual;
             return tHex;
         }
-        BufAcumulador buf;
-        buf.iniciar();
+        std::string texto;
         while(!fimDoArquivo() && isdigit((unsigned char)atual())) {
-            buf.empurrar(avancar());
+            texto.push_back(avancar());
         }
         bool decimal = false;
         if(!fimDoArquivo() && atual() == '.' && pos + 1 < tamFonte && isdigit((unsigned char)fonte[pos + 1])) {
             decimal = true;
-            buf.empurrar(avancar());
-            while(!fimDoArquivo() && isdigit((unsigned char)atual())) buf.empurrar(avancar());
+            texto.push_back(avancar());
+            while(!fimDoArquivo() && isdigit((unsigned char)atual())) texto.push_back(avancar());
         }
         if(!fimDoArquivo() && atual() == 'f') {
             decimal = true;
-            buf.empurrar(avancar());
+            texto.push_back(avancar());
         }
         if(!fimDoArquivo() && atual() == 'L') {
             if(decimal) {
-                int tamTrecho = buf.tam + 1;
-                buf.liberar();
-                erro("o sufixo 'L' só vale para números inteiros", linhaAtual, colunaToken, tamTrecho);
+                erro("o sufixo 'L' só vale para números inteiros", linhaAtual, colunaToken, (int)texto.size() + 1);
             }
-            buf.empurrar(avancar());
+            texto.push_back(avancar());
         }
         Token t;
         t.tipo = decimal ? TipoToken::DECIMAL : TipoToken::NUMERO;
-        t.valor = buf.paraTokenTexto();
+        t.valor = texto;
         t.linha = linhaAtual;
-        buf.liberar();
         return t;
     }
 
     Token lerTexto(int linhaAtual) {
         avancar(); // abre aspas
-        BufAcumulador buf;
-        buf.iniciar();
+        std::string texto;
         while(!fimDoArquivo() && atual() != '"') {
             char c = avancar();
             if(c == '\\' && !fimDoArquivo()) {
                 char escapado = avancar();
                 switch(escapado) {
-                    case 'n': buf.empurrar('\n'); break;
-                    case 't': buf.empurrar('\t'); break;
-                    case '"': buf.empurrar('"'); break;
-                    case '\\': buf.empurrar('\\'); break;
-                    default: buf.empurrar(escapado); break;
+                    case 'n': texto.push_back('\n'); break;
+                    case 't': texto.push_back('\t'); break;
+                    case '"': texto.push_back('"'); break;
+                    case '\\': texto.push_back('\\'); break;
+                    default: texto.push_back(escapado); break;
                 }
             } else {
-                buf.empurrar(c);
+                texto.push_back(c);
             }
         }
         if(fimDoArquivo()) {
-            buf.liberar();
             erro("texto não fechado: faltou '\"' para fechar", linhaAtual, colunaToken, 1);
         }
         avancar(); // fecha aspas
         Token t;
         t.tipo = TipoToken::TEXTO;
-        t.valor = buf.paraTokenTexto();
+        t.valor = texto;
         t.linha = linhaAtual;
-        buf.liberar();
         return t;
     }
 
@@ -441,9 +384,7 @@ public:
 
         Token t;
         t.tipo = TipoToken::NUMERO;
-        char bufNumero[16];
-        snprintf(bufNumero, sizeof(bufNumero), "%d", (int)valor);
-        t.valor = bufNumero;
+        t.valor = std::to_string((int)valor);
         t.linha = linhaAtual;
         return t;
     }

@@ -17,6 +17,15 @@ inline bool ehParImediatoInteiro(const ArgumentoIR& a, const ArgumentoIR& b) {
     return a.larguraBytes == b.larguraBytes && (a.larguraBytes == 4 || a.larguraBytes == 8);
 }
 
+// trunca "valor" na largura e no sinal do tipo, como a gravação no slot faria. Flutuante já vem como padrão de bits: fica como está.
+inline long truncarImediato(long valor, int largura, bool sinalizado, bool flutuante) {
+    if(flutuante) return valor;
+    if(largura == 1) return sinalizado ? (long)(signed char)valor : (valor & 0xFF);
+    if(largura == 2) return sinalizado ? (long)(short)valor : (valor & 0xFFFF);
+    if(largura == 4) return sinalizado ? (long)(int)valor : (valor & 0xFFFFFFFFL);
+    return valor;
+}
+
 // calcula "esq OP dir" em tempo de compilação quando os dois lados são IMEDIATO...
 inline bool dobrarConstantes(OperadorAritmetico op, const ArgumentoIR& esq, const ArgumentoIR& dir, ArgumentoIR& resultado) {
     if(esq.tipo != ArgumentoIR::Tipo::IMEDIATO || dir.tipo != ArgumentoIR::Tipo::IMEDIATO) return false;

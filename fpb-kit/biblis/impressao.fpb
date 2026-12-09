@@ -1,5 +1,6 @@
 // ~impressao.fpb
 #incluir "texs.fpb"
+#incluir "formato.fpb"
 #incluir "sischamada.fpb"
 
 // o texto é montado aqui e sai numa chamada só, sem outro processo escrever no meio
@@ -37,12 +38,8 @@ nulo acumular_tex(Acumulado* s, car* txt) {
     acumular(s, txt, textam(txt));
 }
 
-nulo formatar_hex(longo num, int digitos, car* txt) {
-    por(int i = 0; i < digitos; i++) {
-        longo digito = (num >> ((digitos - 1 - i) * 4)) & 15;
-        se(digito < 10) txt[i] = (car)(digito + 48);
-        senao txt[i] = (car)(digito + 87);
-    }
+nulo saidaacumulado(nulo* destino, car* txt, longo n) {
+    acumular((Acumulado*)destino, txt, n);
 }
 
 nulo escrever(car* txt) {
@@ -76,76 +73,12 @@ nulo escreverhex64(longo num) {
     #chamada_sistema ESCREVER, 1, txt, 16;
 }
 
-// formato: %i(int), %l(longo), %f(flu ou dobro, 6 casas), %.N f(N casas, até 18),
-// %h(hex de 8 dígitos), %H(hex de 16 dígitos), %t(texto), %c(caractere), %%(porcentagem).
-// os argumentos extras chegam empacotados em "args"(cada um ocupa 8 bytes).
+// formato: ver formato.fpb. Os argumentos extras chegam empacotados em "args"(cada um ocupa 8 bytes).
 nulo escreverf(car* fmt, longo... args) {
     car[512] dados;
     Acumulado s;
     s.dados = dados;
-    car[1] um;
-    int i = 0;
-    int inicio = 0;
-    int prox = 0;
-    enquanto(fmt[i] != 0) {
-        se(fmt[i] == '%' && fmt[i + 1] != 0) {
-            acumular(s, (car*)((longo)fmt + inicio), i - inicio);
-            i++;
-
-            int casas = 6;
-            se(fmt[i] == '.') {
-                i++;
-                casas = 0;
-                enq(fmt[i] >= '0' && fmt[i] <= '9') {
-                    casas = casas * 10 + (fmt[i] - '0');
-                    i++;
-                }
-                se(casas > 18) casas = 18;
-            }
-            se(fmt[i] == 't') {
-                acumular_tex(s, (car*)args[prox]);
-                prox++;
-            } senao se(fmt[i] == 'i') {
-                car[24] ti;
-                inttex((int)args[prox], ti);
-                acumular_tex(s, ti);
-                prox++;
-            } senao se(fmt[i] == 'l') {
-                car[24] tl;
-                longotex(args[prox], tl);
-                acumular_tex(s, tl);
-                prox++;
-            } senao se(fmt[i] == 'f') {
-                longo bits = args[prox];
-                dobro* ponteiro = (dobro*)@bits;
-                car[48] tex;
-                dobrotex(ponteiro[0], casas, tex);
-                acumular_tex(s, tex);
-                prox++;
-            } senao se(fmt[i] == 'c') {
-                um[0] = (car)args[prox];
-                acumular(s, um, 1);
-                prox++;
-            } senao se(fmt[i] == 'h') {
-                car[8] th;
-                formatar_hex(args[prox], 8, th);
-                acumular(s, th, 8);
-                prox++;
-            } senao se(fmt[i] == 'H') {
-                car[16] tg;
-                formatar_hex(args[prox], 16, tg);
-                acumular(s, tg, 16);
-                prox++;
-            } senao se(fmt[i] == '%') {
-                acumular(s, "%", 1);
-            }
-            se(fmt[i] != 0) i++;
-            inicio = i;
-        } senao {
-            i++;
-        }
-    }
-    acumular(s, (car*)((longo)fmt + inicio), i - inicio);
+    formatar(fmt, args, @s, @saidaacumulado);
     despejar(s);
 }
 

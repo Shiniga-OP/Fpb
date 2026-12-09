@@ -2,16 +2,44 @@
 #pragma once
 #include "geradorir.h"
 
+// "valor" passa a ser um ponteiro, com largura, sinal e flutuante do elemento tirados do tipo "tipoPonteiro".
+inline void GeradorIR::marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tipoPonteiro) {
+    valor.ehPonteiro = true;
+    valor.larguraElemento = larguraElementoApontado(tipoPonteiro);
+    valor.elementoSinalizado = elementoEhSinalizado(tipoPonteiro);
+    valor.elementoFlutuante = elementoEhFlutuante(tipoPonteiro);
+}
+
+// "ponteiro" é o valor já lido do campo "campo" de "base"(um espaço): confere que o campo é ponteiro e devolve o que "base.campo[i]" indexa.
+// Se o campo é o próprio representante("xs.dados[i]"), ele já é o array cru; senão, passa por indexarRepresentante.
+inline ArgumentoIR GeradorIR::ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int posCampo;
+    TipoVariavel tipoCampo;
+    posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
+    if(!tipoEhPonteiro(tipoCampo)) {
+        falhar("O campo '", campo, "' não é um ponteiro, não pode ser indexado");
+    }
+    marcarComoPonteiroDe(ponteiro, tipoCampo);
+    const CampoEspaco* representante = campoRepresentante(base.idEspaco);
+    if(representante && representante->nome == campo) return ponteiro;
+    return indexarRepresentante(ponteiro, saida, ctx);
+}
+
+// endereço da global no .data, com o sinal e o flutuante do tipo dela como os do elemento: "nome[i]" anda de largura em largura do tipo.
+inline ArgumentoIR GeradorIR::enderecoDeGlobalIndexavel(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    ArgumentoIR endereco = enderecoDeGlobal(simbolo, estatico, saida, ctx);
+    endereco.elementoSinalizado = tipoEhSinalizado(estatico.tipo);
+    endereco.elementoFlutuante = tipoEhFlutuante(estatico.tipo);
+    return endereco;
+}
+
 // "xs[i]" com "xs" de uma classe que tem campo "representante": indexa esse campo(vira "xs.dados[i]"). Sem representante devolve o ponteiro intacto.
 inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(ponteiro.idEspaco < 0) return ponteiro;
     const CampoEspaco* representante = campoRepresentante(ponteiro.idEspaco);
     if(!representante) return ponteiro;
     ArgumentoIR resultado = lerCampoDeBase(ponteiro, representante->nome.c_str(), saida, ctx);
-    resultado.ehPonteiro = true;
-    resultado.larguraElemento = larguraElementoApontado(representante->tipo);
-    resultado.elementoSinalizado = elementoEhSinalizado(representante->tipo);
-    resultado.elementoFlutuante = elementoEhFlutuante(representante->tipo);
+    marcarComoPonteiroDe(resultado, representante->tipo);
     return resultado;
 }
 
@@ -19,14 +47,21 @@ inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, 
 // Pro campo, a largura do elemento vem do tipo declarado do campo.
 inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     bool temCampo = campo && campo[0] != '\0';
+    // "dados[i]" dentro de um método, com "dados" campo de "este": vale "este.dados[i]"
+    if(!temCampo) {
+        ArgumentoIR local;
+        ArgumentoIR este;
+        if(!ctx.variaveisLocais.buscar(nome, &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, nome)) {
+            return resolverPonteiroIndexado("este", nome, saida, ctx);
+        }
+    }
     if(temCampo) {
         // "Classe.campo[i]" com campo estatico: ponteiro escalar(car*, Nome*...) lido da global, ou array/espaço por valor ligado a um slot
         std::string simbolo;
         const CampoEstatico* estatico = nullptr;
         if(localizarEstatico(nome, campo, ctx, simbolo, &estatico)) {
             if(!tipoEhPonteiro(estatico->tipo)) {
-                std::string campoStr = campo;
-                throw std::runtime_error("O campo estatico '" + campoStr + "' não é um ponteiro, não pode ser indexado");
+                falhar("O campo estatico '", campo, "' não é um ponteiro, não pode ser indexado");
             }
             ArgumentoIR leitura = resolverAcessoEstatico(simbolo, *estatico, saida, ctx);
             if(estatico->tipo == TipoVariavel::ESPACO_PONTEIRO && !estatico->nome.empty()) leitura.idEspaco = idEspacoDaGlobal(estatico->nome.c_str());
@@ -47,38 +82,15 @@ inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const c
         }
         // "g.campo[i]" com "g" global "Nome*"
         if(!(temCampo && baseGlobalDeEspaco(nome, base, saida, ctx))) {
-            std::string nomeStr = nome;
-            throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+            falhar("Variável '", nome, "' não foi declarada");
         }
     }
     if(!temCampo) return indexarRepresentante(base, saida, ctx);
     if(base.idEspaco < 0) {
-        std::string nomeStr = nome;
-        throw std::runtime_error("Variável '" + nomeStr + "' não é um espaço, não tem campos");
+        falhar("Variável '", nome, "' não é um espaço, não tem campos");
     }
-    int posCampo;
-    TipoVariavel tipoCampo;
-    posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
-    if(!tipoEhPonteiro(tipoCampo)) {
-        std::string campoStr = campo;
-        throw std::runtime_error("O campo '" + campoStr + "' não é um ponteiro, não pode ser indexado");
-    }
-    // expressões temporárias na pilha: os valores são emprestados; RAII cuida do resto
-    Expressao identificador;
-    identificador.tipo = Expressao::Tipo::IDENTIFICADOR;
-    identificador.valor = nome;
-    Expressao acesso;
-    acesso.tipo = Expressao::Tipo::ACESSO_CAMPO;
-    acesso.valor = campo;
-    acesso.esquerda = &identificador;
-    ArgumentoIR ponteiro = resolverExpressao(acesso, saida, ctx);
-    ponteiro.ehPonteiro = true;
-    ponteiro.larguraElemento = larguraElementoApontado(tipoCampo);
-    ponteiro.elementoSinalizado = elementoEhSinalizado(tipoCampo);
-    ponteiro.elementoFlutuante = elementoEhFlutuante(tipoCampo);
-    const CampoEspaco* representante = campoRepresentante(base.idEspaco);
-    if(representante && representante->nome == campo) return ponteiro; // "xs.dados[i]": o próprio representante é o array cru
-    return indexarRepresentante(ponteiro, saida, ctx);
+    Expressao acesso = criarAcessoCampo(nome, campo);
+    return ponteiroDoCampo(base, campo, resolverExpressao(acesso, saida, ctx), saida, ctx);
 }
 
 // ponteiro sendo indexado em "alvo[i]": variável, "nome.campo" ou "qualquer.coisa.campo".
@@ -87,21 +99,7 @@ inline ArgumentoIR GeradorIR::resolverPonteiroDaExpressao(const Expressao& e, st
     if(e.tipo != Expressao::Tipo::ACESSO_CAMPO) return indexarRepresentante(resolverExpressao(e, saida, ctx), saida, ctx);
     if(e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) return resolverPonteiroIndexado(e.esquerda->valor.c_str(), e.valor.c_str(), saida, ctx);
     ArgumentoIR base = resolverExpressao(*e.esquerda, saida, ctx);
-    ArgumentoIR ponteiro = lerCampoDeBase(base, e.valor.c_str(), saida, ctx);
-    int posCampo;
-    TipoVariavel tipoCampo;
-    posicaoDoCampo(base.idEspaco, e.valor.c_str(), &posCampo, &tipoCampo);
-    if(!tipoEhPonteiro(tipoCampo)) {
-        std::string campoStr = e.valor;
-        throw std::runtime_error("O campo '" + campoStr + "' não é um ponteiro, não pode ser indexado");
-    }
-    ponteiro.ehPonteiro = true;
-    ponteiro.larguraElemento = larguraElementoApontado(tipoCampo);
-    ponteiro.elementoSinalizado = elementoEhSinalizado(tipoCampo);
-    ponteiro.elementoFlutuante = elementoEhFlutuante(tipoCampo);
-    const CampoEspaco* representante = campoRepresentante(base.idEspaco);
-    if(representante && representante->nome == e.valor) return ponteiro;
-    return indexarRepresentante(ponteiro, saida, ctx);
+    return ponteiroDoCampo(base, e.valor.c_str(), lerCampoDeBase(base, e.valor.c_str(), saida, ctx), saida, ctx);
 }
 
 // "p[i]" com "p" apontando pra espaço(Nome*): os corpos ficam um depois do outro, então o elemento "i" mora em p + i * tamDoEspaco.
@@ -176,22 +174,17 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
             std::string simbolo;
             const CampoEstatico* estatico = nullptr;
             if(localizarEstatico(acesso.esquerda->valor.c_str(), acesso.valor.c_str(), ctx, simbolo, &estatico) && !estatico->ehFinal) {
-                ArgumentoIR endereco = enderecoDeGlobal(simbolo, *estatico, saida, ctx);
-                endereco.elementoSinalizado = tipoEhSinalizado(estatico->tipo);
-                endereco.elementoFlutuante = tipoEhFlutuante(estatico->tipo);
-                return endereco;
+                return enderecoDeGlobalIndexavel(simbolo, *estatico, saida, ctx);
             }
             ArgumentoIR globalDaClasse;
             if(localizarGlobalDeClasse(acesso.esquerda->valor.c_str(), acesso.valor.c_str(), ctx, &globalDaClasse)) return globalDaClasse;
         }
         ArgumentoIR base;
         if(!ctx.variaveisLocais.buscar(acesso.esquerda->valor, &base)) {
-            std::string nomeStr = acesso.esquerda->valor;
-            throw std::runtime_error("Variável '" + nomeStr + "' não foi declarada");
+            falhar("Variável '", acesso.esquerda->valor, "' não foi declarada");
         }
         if(base.idEspaco < 0) {
-            std::string nomeStr = acesso.esquerda->valor;
-            throw std::runtime_error("Variável '" + nomeStr + "' não é um espaço, não tem campos");
+            falhar("Variável '", acesso.esquerda->valor, "' não é um espaço, não tem campos");
         }
         int posCampo;
         TipoVariavel tipoCampo;
@@ -213,10 +206,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         std::string simbolo;
         if(buscarGlobalEscalar(expressao.esquerda->valor.c_str(), global, simbolo)) {
             // "@global": endereço dela no .data, que "nome[i]" percorre de largura em largura do tipo dela
-            ArgumentoIR endereco = enderecoDeGlobal(simbolo, global, saida, ctx);
-            endereco.elementoSinalizado = tipoEhSinalizado(global.tipo);
-            endereco.elementoFlutuante = tipoEhFlutuante(global.tipo);
-            return endereco;
+            return enderecoDeGlobalIndexavel(simbolo, global, saida, ctx);
         }
         int totalParametrosIgnorado;
         if(funcoesUsuario.buscar(expressao.esquerda->valor, &totalParametrosIgnorado)) {
@@ -230,15 +220,13 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
             enderecoFuncao.ehFuncao = true;
             return enderecoFuncao;
         }
-        std::string nomeStr = expressao.esquerda->valor;
-        throw std::runtime_error("'" + nomeStr + "' não é uma variável nem uma função");
+        falhar("'", expressao.esquerda->valor, "' não é uma variável nem uma função");
     }
     if(variavel.ehPonteiro || variavel.idEspaco >= 0) {
         return comoEndereco(variavel);
     }
     if(variavel.tipo == ArgumentoIR::Tipo::IMEDIATO) {
-        std::string nomeStr = expressao.esquerda->valor;
-        throw std::runtime_error("Variável '" + nomeStr + "' é final: constante não tem endereço");
+        falhar("Variável '", expressao.esquerda->valor, "' é final: constante não tem endereço");
     }
     int slotDestino = ctx.variaveisLocais.proximoSlot++;
     ComandoIR comandoIR;

@@ -13,15 +13,6 @@ struct EstouroFinal {
     const char* motivo;
 };
 
-// trunca "valor" na largura e no sinal do tipo, como a gravação no slot faria
-inline long truncarImediato(long valor, int largura, bool sinalizado, bool flutuante) {
-    if(flutuante) return valor;
-    if(largura == 1) return sinalizado ? (long)(signed char)valor : (valor & 0xFF);
-    if(largura == 2) return sinalizado ? (long)(short)valor : (valor & 0xFFFF);
-    if(largura == 4) return sinalizado ? (long)(int)valor : (valor & 0xFFFFFFFFL);
-    return valor;
-}
-
 inline void GeradorIR::contarPassoFinal() {
     if(++passosFinal > LIMITE_PASSOS_FINAL) throw EstouroFinal{"passou do limite de passos (laço infinito?)"};
 }
@@ -52,7 +43,7 @@ inline bool GeradorIR::avaliarCondicaoFinal(const Condicao& cond, ContextoFuncao
         ArgumentoIR esquerda = resolverConstante(cond.esquerda, ctx);
         ArgumentoIR direita = resolverConstante(cond.direita, ctx);
         bool verdade;
-        if(!compararImediatos(traduzirOperadorComparacao(cond.operador), esquerda, direita, verdade)) throw NaoConstanteFinal();
+        if(!compararImediatos(cond.operador, esquerda, direita, verdade)) throw NaoConstanteFinal();
         return verdade;
     }
     bool esquerda = avaliarCondicaoFinal(*cond.condEsquerda, ctx);

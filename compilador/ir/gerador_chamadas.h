@@ -38,7 +38,6 @@ inline void GeradorIR::resolverChamada(const char* nome, const std::vector<Expre
     std::vector<Expressao> novos;
     if(desdobrarChamadaMetodo(nome, argumentos, nomeMetodo, novos, ctx)) {
         resolverChamada(nomeMetodo.c_str(), novos, comoValor, resultado, saida, ctx);
-        liberarDesdobramento(novos, (int)argumentos.size());
         return;
     }
     int totalParametrosEsperado;
@@ -76,7 +75,7 @@ inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, std::vec
 
 inline ArgumentoIR GeradorIR::lerPosTabela(const ArgumentoIR& base, int pos, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ArgumentoIR ponteiro = copiarArgumento(base);
+    ArgumentoIR ponteiro = base;
     ponteiro.larguraElemento = 8;
     empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(pos));
     ArgumentoIR lido = argumentoSlotLargura(slot, 8);
@@ -125,14 +124,14 @@ inline bool GeradorIR::chamarPorInterface(const char* nome, const std::vector<Ex
             buffer.elementoSinalizado = true;
             ArgumentoIR zero = imediatoInt(0);
             zero.larguraBytes = 8;
-            empurrarEscritaIndexada(saida, copiarArgumento(buffer), imediatoInt(0), zero);
+            empurrarEscritaIndexada(saida, buffer, imediatoInt(0), zero);
             ComandoIR chamada;
             chamada.tipo = ComandoIR::Tipo::CHAMADA_FUNCAO_USUARIO;
             chamada.chamadaFuncaoUsuario.indireta = true;
             chamada.chamadaFuncaoUsuario.enderecoAlvo = funcao;
             chamada.chamadaFuncaoUsuario.argumentos.push_back(objeto);
             chamada.chamadaFuncaoUsuario.argumentos.push_back(enderecoDoIid(idAlvo, saida, ctx));
-            chamada.chamadaFuncaoUsuario.argumentos.push_back(copiarArgumento(buffer));
+            chamada.chamadaFuncaoUsuario.argumentos.push_back(buffer);
             saida.push_back(std::move(chamada));
             ArgumentoIR lido = lerPosTabela(buffer, 0, saida, ctx);
             lido.idEspaco = idAlvo;
@@ -231,7 +230,7 @@ inline bool GeradorIR::desdobrarChamadaMetodo(const char* nome, const std::vecto
             falhar("Variável '", base, "' não é um espaço, não tem métodos");
         }
         if(!buscarMetodo(variavel.idEspaco, metodo.c_str(), nomeFuncao)) {
-            nomeFuncao = espacos.declaracoes[variavel.idEspaco]->nome + "_" + metodo;
+            nomeFuncao = nomeDoEspaco(variavel.idEspaco) + "_" + metodo;
         }
         Expressao este = criarIdentificador(base);
         novos.push_back(este);
@@ -244,11 +243,6 @@ inline bool GeradorIR::desdobrarChamadaMetodo(const char* nome, const std::vecto
     }
     for(size_t i = 0; i < argumentos.size(); i++) novos.push_back(argumentos[i]);
     return true;
-}
-
-inline void GeradorIR::liberarDesdobramento(std::vector<Expressao>& novos, int totalOriginal) {
-    // RAII: o identificador injetado e o vetor se limpam sozinhos.
-    (void)novos; (void)totalOriginal;
 }
 
 inline void GeradorIR::resolverArgumentosChamada(const char* nome, const std::vector<Expressao>& argumentos, std::vector<ArgumentoIR>& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -291,7 +285,7 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const std::ve
         ArgumentoIR valor = resolverExpressao(argumentos[fixos + i], saida, ctx);
         if(valor.ehFlutuante) valor = converterParaTipo(valor, true, 8, saida, ctx);
         if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = 8;
-        empurrarEscritaIndexada(saida, copiarArgumento(pacote), imediatoInt(i), valor);
+        empurrarEscritaIndexada(saida, pacote, imediatoInt(i), valor);
     }
     destino.push_back(pacote);
 }
@@ -308,8 +302,7 @@ inline bool GeradorIR::prepararChamadaIndireta(const char* nome, const std::vect
         falhar("Chamada por '", nome, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
     chamada.indireta = true;
-    chamada.enderecoAlvo = copiarArgumento(variavel);
-    chamada.enderecoAlvo.ehPonteiro = variavel.ehPonteiro;
+    chamada.enderecoAlvo = variavel;
     for(size_t i = 0; i < argumentos.size(); i++) {
         ArgumentoIR arg = resolverExpressao(argumentos[i], saida, ctx);
         if(arg.ehFlutuante) totalFlutuantes++;

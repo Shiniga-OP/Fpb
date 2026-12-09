@@ -6,15 +6,6 @@ inline std::string simboloGlobal(const char* nome) {
     return std::string("_global_") + nome;
 }
 
-inline CampoEstatico campoDoPonteiroGlobal() {
-    CampoEstatico c;
-    c.tipo = TipoVariavel::NULO_PONTEIRO;
-    // c.nome fica vazio
-    c.valorInicial = 0;
-    c.ehFinal = false;
-    return c;
-}
-
 // "@nome" sem '.' nem '(': endereço de uma função, aceito como valor de um array global de 8 bytes(vira ".quad nome")
 inline bool ehEnderecoDeFuncao(const Expressao& e) {
     return e.tipo == Expressao::Tipo::ENDERECO && !e.enderecoDeValor && e.esquerda && e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR;
@@ -29,42 +20,42 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
     for(size_t i = 0; i < programa.variaveisGlobais.size(); i++) {
         const DeclaracaoVariavel& decl = programa.variaveisGlobais[i];
         const std::string& nomeStr = decl.nome;
-        if(decl.alinhamento > 0 && !decl.ehArray) throw std::runtime_error("Variável global '" + nomeStr + "': '@alinhado' só vale para array");
+        if(decl.alinhamento > 0 && !decl.ehArray) falhar("Variável global '", nomeStr, "': '@alinhado' só vale para array");
         if(decl.ehArray) {
-            if(decl.tamArray <= 0) throw std::runtime_error("Variável global '" + nomeStr + "': array precisa ter tamanho maior que zero");
+            if(decl.tamArray <= 0) falhar("Variável global '", nomeStr, "': array precisa ter tamanho maior que zero");
             for(size_t j = 0; j < decl.listaInicial.size(); j++) {
                 const Expressao& item = decl.listaInicial[j];
                 if(!decl.nomeEspaco.empty()) {
-                    if(item.tipo != Expressao::Tipo::LISTA) throw std::runtime_error("Variável global '" + nomeStr + "': cada item do array de espaço precisa ser uma lista '{ ... }'");
+                    if(item.tipo != Expressao::Tipo::LISTA) falhar("Variável global '", nomeStr, "': cada item do array de espaço precisa ser uma lista '{ ... }'");
                     continue;
                 }
                 if(ehEnderecoDeFuncao(item)) {
-                    if(larguraElementoApontado(decl.tipo) != 8) throw std::runtime_error("Variável global '" + nomeStr + "': '@funcao' só cabe num array de 8 bytes(longo[])");
+                    if(larguraElementoApontado(decl.tipo) != 8) falhar("Variável global '", nomeStr, "': '@funcao' só cabe num array de 8 bytes(longo[])");
                     const DeclaracaoFuncao* declarada = nullptr;
-                    if(!corposFuncoesUsuario.buscar(item.esquerda->valor, &declarada)) throw std::runtime_error("Variável global '" + nomeStr + "': a função '" + item.esquerda->valor + "' não foi declarada");
+                    if(!corposFuncoesUsuario.buscar(item.esquerda->valor, &declarada)) falhar("Variável global '", nomeStr, "': a função '", item.esquerda->valor, "' não foi declarada");
                     continue;
                 }
                 if(decl.tipo == TipoVariavel::CAR_PONTEIRO2 && item.tipo == Expressao::Tipo::TEXTO_LITERAL) continue; // array de textos: o endereço é gravado em _iniciar_globais
                 if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) {
-                    throw std::runtime_error("Variável global '" + nomeStr + "': os valores da lista de um array global precisam ser números constantes ou '@funcao'");
+                    falhar("Variável global '", nomeStr, "': os valores da lista de um array global precisam ser números constantes ou '@funcao'");
                 }
             }
         }
         if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && !decl.ehArray) {
             bool zero = !decl.temLista && !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::NUMERO_LITERAL && atol(decl.valorInicial.valor.c_str()) == 0;
             bool novo = !decl.temLista && !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::NOVO;
-            if(!zero && !novo) throw std::runtime_error("Variável global '" + nomeStr + "': 'estatico Nome* x' só começa nulo ('estatico Nome* x;' ou '= nulo;') ou com 'novo Nome(...)'");
+            if(!zero && !novo) falhar("Variável global '", nomeStr, "': 'estatico Nome* x' só começa nulo ('estatico Nome* x;' ou '= nulo;') ou com 'novo Nome(...)'");
         }
         if(ehGlobalEscalar(decl)) {
             bool numero = !decl.ehChamadaSistema && (decl.valorInicial.tipo == Expressao::Tipo::NUMERO_LITERAL || decl.valorInicial.tipo == Expressao::Tipo::DECIMAL_LITERAL);
             bool texto = !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::TEXTO_LITERAL;
             bool novo = !decl.ehChamadaSistema && decl.valorInicial.tipo == Expressao::Tipo::NOVO;
-            if(texto && !tipoEhPonteiro(decl.tipo)) throw std::runtime_error("Variável global '" + nomeStr + "': texto só pode inicializar um ponteiro(car*)");
-            if(novo && decl.tipo != TipoVariavel::ESPACO_PONTEIRO) throw std::runtime_error("Variável global '" + nomeStr + "': 'novo' só pode inicializar um ponteiro de espaço(Nome*)");
-            if(!numero && !texto && !novo) throw std::runtime_error("Variável global '" + nomeStr + "': o valor inicial precisa ser um número, um texto constante ou 'novo Nome(...)'");
+            if(texto && !tipoEhPonteiro(decl.tipo)) falhar("Variável global '", nomeStr, "': texto só pode inicializar um ponteiro(car*)");
+            if(novo && decl.tipo != TipoVariavel::ESPACO_PONTEIRO) falhar("Variável global '", nomeStr, "': 'novo' só pode inicializar um ponteiro de espaço(Nome*)");
+            if(!numero && !texto && !novo) falhar("Variável global '", nomeStr, "': o valor inicial precisa ser um número, um texto constante ou 'novo Nome(...)'");
         }
         for(size_t k = 0; k < globaisDeclarados.size(); k++) {
-            if(nomeStr == globaisDeclarados[k]->nome) throw std::runtime_error("Variável global '" + nomeStr + "' definida mais de uma vez");
+            if(nomeStr == globaisDeclarados[k]->nome) falhar("Variável global '", nomeStr, "' definida mais de uma vez");
         }
         globaisDeclarados.push_back(&decl);
     }
@@ -95,9 +86,7 @@ inline long GeradorIR::valorConstanteGlobal(const Expressao& expressao, TipoVari
 
 // "estatico int[N] v;" ou "estatico int[N] v = { ... };": registra o array no .data(com valores) ou .bss(sem valores, zerado). Os elementos que a lista não cobre ficam zero.
 inline void GeradorIR::registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo) {
-    for(size_t i = 0; i < globais.size(); i++) {
-        if(simbolo == globais[i].simbolo) return;
-    }
+    if(temGlobal(globais, simbolo)) return;
     TipoVariavel tipoElemento = infoTipo(g.tipo).elemento;
     VariavelGlobalIR global;
     global.simbolo = simbolo;
@@ -163,7 +152,7 @@ inline void GeradorIR::vincularGlobais(ContextoFuncao& ctx, std::vector<ComandoI
             ArgumentoIR valor = resolverExpressao(g.valorInicial, saida, ctx);
             valor = converterParaTipo(valor, tipoEhFlutuante(g.tipo), larguraDoTipo(g.tipo), saida, ctx);
             if(valor.tipo != ArgumentoIR::Tipo::IMEDIATO) {
-                throw std::runtime_error("'final' exige um valor constante em tempo de compilação (global '" + g.nome + "')");
+                falhar("'final' exige um valor constante em tempo de compilação (global '", g.nome, "')");
             }
             ctx.variaveisLocais.definirComSlot(g.nome, constanteDoTipo(valor.imediato, g.tipo), slot);
             continue;
@@ -229,7 +218,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dado
             continue;
         }
         if(g.tipo != TipoVariavel::ESPACO) continue;
-        if(g.temLista) throw std::runtime_error("Variável global '" + g.nome + "': lista de inicialização ainda não é suportada, use 'estatico Nome x = expr;'");
+        if(g.temLista) falhar("Variável global '", g.nome, "': lista de inicialização ainda não é suportada, use 'estatico Nome x = expr;'");
         int marcaTemp = (int)ctx.tempSlot.size();
         int id = obterIdEspaco(g.nomeEspaco.c_str());
         ArgumentoIR ref;
@@ -249,7 +238,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dado
         }
         CampoEstatico campo = campoDoPonteiroGlobal();
         ArgumentoIR endereco = enderecoDeGlobal(simboloGlobal(g.nome.c_str()), campo, f.instrucoes, ctx);
-        emitirEscritaCampo(endereco, 0, TipoVariavel::NULO_PONTEIRO, copiarArgumento(ref), f.instrucoes);
+        emitirEscritaCampo(endereco, 0, TipoVariavel::NULO_PONTEIRO, ref, f.instrucoes);
         emitirLiberacaoTemporarios(marcaTemp, true, f.instrucoes, ctx);
     }
     f.totalSlots = ctx.variaveisLocais.proximoSlot;

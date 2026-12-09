@@ -84,10 +84,10 @@ struct Ptr {
     bool operator!=(std::nullptr_t) const { return (bool)p; }
 };
 
-// primeiro índice de "s" em "v", ou -1
-inline int buscarTexto(const std::vector<std::string>& v, const std::string& s) {
-    for(int i = 0; i < (int)v.size(); i++) {
-        if(v[i] == s) return i;
+// índice de "nome" em "nomes", ou -1 se não existir.
+inline int buscarNome(const std::vector<std::string>& nomes, const std::string& nome) {
+    for(size_t i = 0; i < nomes.size(); i++) {
+        if(nomes[i] == nome) return (int)i;
     }
     return -1;
 }

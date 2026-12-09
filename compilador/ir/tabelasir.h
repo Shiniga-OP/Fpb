@@ -6,15 +6,7 @@
 #include "../entrada/ast.h"
 #include "ir.h"
 
-// índice de "nome" em "nomes", ou -1 se não existir.
-inline int buscarNome(const std::vector<std::string>& nomes, const std::string& nome) {
-    for(size_t i = 0; i < nomes.size(); i++) {
-        if(nomes[i] == nome) return (int)i;
-    }
-    return -1;
-}
-
-// mesmo que buscarNome, mas varre de trás pra frente: devolve a ocorrência mais recente.
+// mesmo que buscarNome(config.h), mas varre de trás pra frente: devolve a ocorrência mais recente.
 inline int buscarUltimoNome(const std::vector<std::string>& nomes, const std::string& nome) {
     for(int i = (int)nomes.size() - 1; i >= 0; i--) {
         if(nomes[i] == nome) return i;
@@ -22,7 +14,7 @@ inline int buscarUltimoNome(const std::vector<std::string>& nomes, const std::st
     return -1;
 }
 
-// tabela simples nome->total de parâmetros de funcoes de usuario(definidas com corpo normal, não #chamada_sistema). busca linear, mesmo raciocínio 
+// tabela simples nome->total de parâmetros de funcoes de usuario(definidas com corpo normal, não #chamada_sistema). busca linear, mesmo raciocínio
 // das outras tabelas deste arquivo: poucas funções por programa.
 struct TabelaFuncoesUsuario {
     std::vector<std::string> nomes;
@@ -40,7 +32,7 @@ struct TabelaFuncoesUsuario {
         int i = buscarNome(nomes, nome);
         return i >= 0 && variadicas[i];
     }
-    
+
     bool buscar(const std::string& nome, int* saida) const {
         int i = buscarNome(nomes, nome);
         if(i < 0) return false;
@@ -68,7 +60,7 @@ struct TabelaCorposFuncoesUsuario {
         nomes.push_back(nome);
         corpos.push_back(corpo);
     }
-    
+
     bool buscar(const std::string& nome, const DeclaracaoFuncao** saida) const {
         int i = buscarNome(nomes, nome);
         if(i < 0) return false;

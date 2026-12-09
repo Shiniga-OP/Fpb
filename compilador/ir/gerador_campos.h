@@ -150,7 +150,7 @@ inline void GeradorIR::posicaoDoCampo(int idEspaco, const char* campo, int* posS
         }
         pos += tamDoCampo(atual);
     }
-    falhar("Espaço '", espacos.declaracoes[idEspaco]->nome, "' não tem o campo '", campo, "'");
+    falhar("Espaço '", nomeDoEspaco(idEspaco), "' não tem o campo '", campo, "'");
 }
 
 // tamanho total em bytes do espaço(com os campos da base), arredondado pro maior alinhamento entre os campos.
@@ -170,7 +170,7 @@ inline int GeradorIR::tamDoEspaco(int idEspaco) {
 // pronto pra ser base de "a.b.x", receber "este" numa chamada ou ser origem/destino de cópia.
 inline ArgumentoIR GeradorIR::enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ArgumentoIR endereco = copiarArgumento(base);
+    ArgumentoIR endereco = base;
     endereco.larguraBytes = 8;
     ArgumentoIR deslocamento = imediatoInt(posCampo);
     deslocamento.larguraBytes = 8;
@@ -204,7 +204,7 @@ inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char
     int largura = larguraDoTipo(tipoCampo);
 
     int slot = ctx.variaveisLocais.proximoSlot++;
-    ArgumentoIR ponteiro = copiarArgumento(base);
+    ArgumentoIR ponteiro = base;
     ponteiro.larguraElemento = largura;
     empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(posCampo / largura));
 
@@ -255,7 +255,7 @@ inline ArgumentoIR GeradorIR::resolverAcessoCampo(const Expressao& expressao, st
 inline void GeradorIR::emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, std::vector<ComandoIR>& saida) {
     int largura = larguraDoTipo(tipoCampo);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = largura;
-    ArgumentoIR ponteiro = copiarArgumento(base);
+    ArgumentoIR ponteiro = base;
     ponteiro.larguraElemento = largura;
     empurrarEscritaIndexada(saida, ponteiro, imediatoInt(posCampo / largura), valor);
 }
@@ -321,10 +321,4 @@ inline ArgumentoIR GeradorIR::gravarEmCampoBase(const ArgumentoIR& base, const c
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = larguraDoTipo(tipoCampo);
     emitirEscritaCampo(base, posCampo, tipoCampo, valor, saida);
     return valor;
-}
-
-// "nome.campo = expr;"
-inline void GeradorIR::gerarAtribuicaoCampo(const AtribuicaoCampo& atr, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    ArgumentoIR valor = resolverExpressao(atr.valor, saida, ctx);
-    gravarEmCampo(atr.nome.c_str(), atr.campo.c_str(), valor, saida, ctx);
 }

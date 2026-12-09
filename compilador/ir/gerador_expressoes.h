@@ -25,7 +25,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
             return objeto;
         }
         std::string nomeVar = "#novo" + std::to_string(slot);
-        ctx.variaveisLocais.definirComSlot(nomeVar, copiarArgumento(objeto), slot);
+        ctx.variaveisLocais.definirComSlot(nomeVar, objeto, slot);
         std::string criar = nomeCriar(id);
         std::vector<Expressao> args;
         Expressao este = criarIdentificador(nomeVar);
@@ -112,7 +112,7 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
             }
             falhar("Variável '", expressao.valor, "' não foi declarada");
         }
-        return copiarArgumento(encontrado);
+        return encontrado;
     }
     if(expressao.tipo == Expressao::Tipo::ACESSO_CAMPO) {
         return resolverAcessoCampo(expressao, saida, ctx);
@@ -486,7 +486,9 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, std
             falhar("Atribuição de espaço por valor só vale como comando(não como valor de expressão)");
         }
         ArgumentoIR valor = congelarValor(resolverExpressao(*expressao.direita, saida, ctx), saida, ctx);
-        return gravarEmVariavel(destino.valor.c_str(), valor, saida, ctx);
+        ArgumentoIR resultado = gravarEmVariavel(destino.valor.c_str(), valor, saida, ctx);
+        if(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+        return resultado;
     }
     if(destino.esquerda->tipo != Expressao::Tipo::IDENTIFICADOR) {
         ArgumentoIR baseComposta = resolverExpressao(*destino.esquerda, saida, ctx);

@@ -53,7 +53,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
                 else valor = imediatoInt(0);
                 valor = converterParaTipo(valor, referenciaSlot.elementoFlutuante, referenciaSlot.larguraElemento, saida, ctx);
                 if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = referenciaSlot.larguraElemento;
-                empurrarEscritaIndexada(saida, copiarArgumento(referenciaSlot), imediatoInt(i), valor);
+                empurrarEscritaIndexada(saida, referenciaSlot, imediatoInt(i), valor);
             }
         }
         return;
@@ -142,6 +142,8 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
         return;
     }
     ArgumentoIR valor = resolverExpressao(decl.valorInicial, saida, ctx);
+    bool adotarTemporario = valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.ehTemporario;
+    int slotTemporario = valor.registrador;
     valor = valorRepresentante(valor, decl.tipo, saida, ctx);
     if(referenciaSlot.idEspaco >= 0 && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, referenciaSlot.idEspaco)) {
         falhar("Variável '", decl.nome, "' recebe um ponteiro de outro espaço");
@@ -160,6 +162,8 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
     ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
 
     empurrarReatribuicao(saida, slot, valor, larguraDestino);
+    // a variável virou dona do objeto: o temporário não pode ser liberado no fim do comando
+    if(adotarTemporario) removerTemporario(slotTemporario, ctx);
 }
 
 inline bool GeradorIR::gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -173,7 +177,7 @@ inline bool GeradorIR::gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valo
     valor = valorRepresentante(valor, global.tipo, saida, ctx);
     valor = converterParaTipo(valor, tipoEhFlutuante(global.tipo), larguraDoTipo(global.tipo), saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = larguraDoTipo(global.tipo);
-    emitirEscritaCampo(endereco, 0, global.tipo, copiarArgumento(valor), saida);
+    emitirEscritaCampo(endereco, 0, global.tipo, valor, saida);
     return true;
 }
 
@@ -204,11 +208,14 @@ inline ArgumentoIR GeradorIR::gravarEmVariavel(const char* nome, ArgumentoIR val
         atribuirEspaco(existente, valor, id, saida, ctx);
         return valor;
     }
+    bool adotarTemporario = valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.ehTemporario;
+    int slotTemporario = valor.registrador;
     valor = valorRepresentante(valor, existente, saida, ctx);
     valor = converterParaTipo(valor, existente.ehFlutuante, existente.larguraBytes, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = existente.larguraBytes;
 
     empurrarReatribuicao(saida, slot, valor, existente.larguraBytes);
+    if(adotarTemporario) removerTemporario(slotTemporario, ctx);
     return valor;
 }
 
@@ -231,25 +238,8 @@ inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, con
     valor = converterParaTipo(valor, ponteiro.elementoFlutuante, ponteiro.larguraElemento, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = ponteiro.larguraElemento;
 
-    empurrarEscritaIndexada(saida, copiarArgumento(ponteiro), indice, valor);
+    empurrarEscritaIndexada(saida, ponteiro, indice, valor);
     return valor;
-}
-
-inline void GeradorIR::gerarAtribuicaoIndexada(const AtribuicaoIndexada& atr, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    std::string nomeBase = atr.nome;
-    std::string campoBase = atr.campo;
-    ArgumentoIR local;
-    ArgumentoIR este;
-    if(campoBase.empty() && !ctx.variaveisLocais.buscar(nomeBase, &local)
-       && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0
-       && existeCampo(este.idEspaco, nomeBase.c_str())) {
-        nomeBase = "este";
-        campoBase = atr.nome;
-    }
-    ArgumentoIR ponteiro = resolverPonteiroIndexado(nomeBase.c_str(), campoBase.c_str(), saida, ctx);
-    ArgumentoIR indice = resolverExpressao(atr.indice, saida, ctx);
-    ArgumentoIR valor = resolverExpressao(atr.valor, saida, ctx);
-    gravarEmIndexacao(ponteiro, indice, valor, saida, ctx);
 }
 
 inline void GeradorIR::gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -291,8 +281,7 @@ inline void GeradorIR::gerarBlocoComEscopo(const std::vector<Comando>& corpo, st
     } catch(...) {
         ctx.marcasLaco.resize(tamLacos);
         ctx.variaveisLocais.fecharEscopo(marca);
-        ctx.liberarSlot.resize(marcaLib);
-        ctx.liberarId.resize(marcaLib);
+        ctx.truncarLiberar(marcaLib);
         throw;
     }
     ctx.variaveisLocais.fecharEscopo(marca);
@@ -322,7 +311,7 @@ inline void GeradorIR::gerarComandoEnquanto(const ComandoEnquanto& comandoEnquan
 
 inline void GeradorIR::recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     saida.resize(marcaSaida);
-    ctx.tempSlot.resize(marcaTemp);
+    ctx.truncarTemp(marcaTemp);
     if(comando.tipo != Comando::Tipo::DECLARACAO_VARIAVEL) return;
     const DeclaracaoVariavel& decl = comando.declaracaoVariavel;
     ArgumentoIR existente;
@@ -383,10 +372,6 @@ inline void GeradorIR::gerarBlocoComandos(const std::vector<Comando>& corpo, std
                 gerarComandoPor(comando.comandoPor, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::RETORNE) {
                 gerarRetorne(comando.comandoRetorne, saida, ctx);
-            } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_INDEXADA) {
-                gerarAtribuicaoIndexada(comando.atribuicaoIndexada, saida, ctx);
-            } else if(comando.tipo == Comando::Tipo::ATRIBUICAO_CAMPO) {
-                gerarAtribuicaoCampo(comando.atribuicaoCampo, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::APAGAR) {
                 gerarApagar(comando.comandoApagar, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::TENTAR) {
@@ -394,9 +379,9 @@ inline void GeradorIR::gerarBlocoComandos(const std::vector<Comando>& corpo, std
             } else if(comando.tipo == Comando::Tipo::LANCAR) {
                 gerarLancar(comando.comandoLancar, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::PARE) {
-                gerarPare(saida, ctx);
+                gerarSaltoLaco(ComandoIR::Tipo::PARE, "pare", saida, ctx);
             } else if(comando.tipo == Comando::Tipo::CONTINUE) {
-                gerarContinue(saida, ctx);
+                gerarSaltoLaco(ComandoIR::Tipo::CONTINUE, "continue", saida, ctx);
             } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
                 resolverExpressao(comando.expressao, saida, ctx);
             } else {
@@ -434,7 +419,7 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, std::vector
     } catch(...) {
         ctx.marcasLaco.resize(tamLacos);
         ctx.variaveisLocais.fecharEscopo(marca);
-        ctx.liberarSlot.resize(marcaPor);
+        ctx.truncarLiberar(marcaPor);
         throw;
     }
     ctx.variaveisLocais.fecharEscopo(marca);
@@ -442,23 +427,14 @@ inline void GeradorIR::gerarComandoPor(const ComandoPor& comandoPor, std::vector
     emitirLiberacoesDeEscopo(marcaPor, true, saida, ctx);
 }
 
-inline void GeradorIR::gerarPare(std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(ctx.marcasLaco.empty()) falhar("'pare' só vale dentro de um laço");
+// "pare" e "continue": libera o que o laço abriu, tira os "tentar" abertos dentro dele e emite o salto.
+inline void GeradorIR::gerarSaltoLaco(ComandoIR::Tipo tipo, const char* palavra, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(ctx.marcasLaco.empty()) falhar("'", palavra, "' só vale dentro de um laço");
     emitirLiberacoesDeEscopo(ctx.marcasLaco.back(), false, saida, ctx);
     int marcaTentar = ctx.marcasLacoTentar[ctx.marcasLaco.size() - 1];
     if((int)ctx.posTentar.size() > marcaTentar) emitirDesempilharTentar(marcaTentar, saida, ctx);
     ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::PARE;
-    saida.push_back(std::move(comandoIR));
-}
-
-inline void GeradorIR::gerarContinue(std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(ctx.marcasLaco.empty()) falhar("'continue' só vale dentro de um laço");
-    emitirLiberacoesDeEscopo(ctx.marcasLaco.back(), false, saida, ctx);
-    int marcaTentar = ctx.marcasLacoTentar[ctx.marcasLaco.size() - 1];
-    if((int)ctx.posTentar.size() > marcaTentar) emitirDesempilharTentar(marcaTentar, saida, ctx);
-    ComandoIR comandoIR;
-    comandoIR.tipo = ComandoIR::Tipo::CONTINUE;
+    comandoIR.tipo = tipo;
     saida.push_back(std::move(comandoIR));
 }
 
@@ -510,7 +486,7 @@ inline void GeradorIR::gerarTentar(const ComandoTentar& comando, std::vector<Com
         emitirLiberacoesDeEscopo(marcaLibPegar, true, saida, ctx);
     } catch(...) {
         ctx.variaveisLocais.fecharEscopo(marcaPegar);
-        ctx.liberarSlot.resize(marcaLibPegar);
+        ctx.truncarLiberar(marcaLibPegar);
         throw;
     }
     ctx.variaveisLocais.fecharEscopo(marcaPegar);

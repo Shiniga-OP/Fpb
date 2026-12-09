@@ -1,4 +1,7 @@
 // ~mem.fpb
+// modo arena: "#macro __ARENA 1 #macrofim" no programa. malocar só avança um ponteiro,
+// mliberar não faz nada(blocos grandes ainda devolvem a memória) e mrealocar estende no lugar
+// quando o bloco é o último. "novo", Texto, Vetor e Acumulador ganham isso sem mudar o código.
 #incluir "sischamada.fpb"
 #se(__MEMDEBUG)
     #incluir "impressao.fpb"
@@ -28,6 +31,21 @@ nulo* mgrande(longo bytes) {
     retorne (nulo*)(r + 16);
 }
 
+#se(__ARENA)
+// a memória do mmap já vem zerada e nunca é reaproveitada: não precisa zerar
+nulo* mpequeno(longo bytes, longo total) {
+    total = (total + 15) & -16;
+    se(arena_pos + total > arena_fim) {
+        se(marena() == falso) retorne (nulo*)0;
+    }
+    longo base = arena_pos;
+    arena_pos += total;
+    longo* bruto = (longo*)base;
+    bruto[0] = bytes;
+    bruto[1] = 0;
+    retorne (nulo*)(base + 16);
+}
+#senao
 nulo* mpequeno(longo bytes, longo total) {
     int c = 0;
     longo tam = 32;
@@ -53,6 +71,7 @@ nulo* mpequeno(longo bytes, longo total) {
     bruto[1] = c;
     retorne (nulo*)(base + 16);
 }
+#sefim
 
 nulo* malocar(longo bytes) {
     longo total = bytes + 16;
@@ -76,9 +95,13 @@ bool mliberar(nulo* ptr) {
         longo r = #chamada_sistema LIBERAR, bruto, bruto[0] + 16;
         retorne r == 0;
     }
-    bruto[2] = livres[c];
-    livres[c] = base;
-    retorne verdade;
+    #se(__ARENA)
+        retorne verdade;
+    #senao
+        bruto[2] = livres[c];
+        livres[c] = base;
+        retorne verdade;
+    #sefim
 }
 
 nulo* mrealocar(nulo* ptr, longo bytes) {
@@ -89,6 +112,18 @@ nulo* mrealocar(nulo* ptr, longo bytes) {
     }
     longo* cab = (longo*)((longo)ptr - 16);
     longo n = cab[0];
+    #se(__ARENA)
+        se(cab[1] == 0 && bytes > n) {
+            longo ini = (longo)cab;
+            longo ponta = ini + ((n + 31) & -16);
+            longo nova = ini + ((bytes + 31) & -16);
+            se(ponta == arena_pos && nova <= arena_fim) {
+                arena_pos = nova;
+                cab[0] = bytes;
+                retorne ptr;
+            }
+        }
+    #sefim
     se(bytes < n) n = bytes;
     nulo* nov = malocar(bytes);
     se(nov == (nulo*)0) retorne nov;

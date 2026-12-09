@@ -168,21 +168,6 @@ struct Reatribuicao {
     Expressao valor;
 };
 
-// nome[indice] = expr; ou nome.campo[indice] = expr;
-struct AtribuicaoIndexada {
-    std::string nome;
-    std::string campo; // vazio em "nome[i] = v"
-    Expressao indice;
-    Expressao valor;
-};
-
-// nome.campo = expr;("x.c += e" e "x.c++" viram "x.c = x.c + e" no analisador)
-struct AtribuicaoCampo {
-    std::string nome;
-    std::string campo;
-    Expressao valor;
-};
-
 struct ComandoApagar {
     Expressao alvo;
 };
@@ -238,8 +223,7 @@ struct Comando {
         DECLARACAO_VARIAVEL, REATRIBUICAO,
         CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
         SE, ENQUANTO, POR, APAGAR,
-        RETORNE, ATRIBUICAO_INDEXADA, ATRIBUICAO_CAMPO,
-        EXPRESSAO, INSTRUCAO_CRUA, PARE, CONTINUE, TENTAR, LANCAR
+        RETORNE, EXPRESSAO, INSTRUCAO_CRUA, PARE, CONTINUE, TENTAR, LANCAR
     } tipo{};
     DeclaracaoVariavel declaracaoVariavel;
     Reatribuicao reatribuicao;
@@ -250,8 +234,6 @@ struct Comando {
     ComandoPor comandoPor;
     ComandoRetorne comandoRetorne;
     ComandoApagar comandoApagar;
-    AtribuicaoIndexada atribuicaoIndexada;
-    AtribuicaoCampo atribuicaoCampo;
     Expressao expressao;
     ComandoInstrucao instrucaoCrua;
     ComandoTentar comandoTentar;

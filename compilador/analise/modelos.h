@@ -2,18 +2,14 @@
 #pragma once
 #include <string>
 #include <vector>
-#include <stdexcept>
 #include "../entrada/config.h"
+#include "../entrada/diagnostico.h"
 
 struct ModeloClasse {
     std::string nome;
     std::vector<std::string> parametros;
     std::vector<Token> corpo; // "#classe Nome ..." sem o "<A, B>", até o "}" final
 };
-
-inline Token copiarToken(const Token& t) {
-    return t;
-}
 
 inline Token novoIdentificador(const std::string& nome, const Token& base) {
     Token t = base;
@@ -41,18 +37,18 @@ struct Expansor {
         while(i < entrada.size()) {
             bool ehModelo = entrada[i].tipo == TipoToken::CLASSE && i + 2 < entrada.size() && entrada[i + 1].tipo == TipoToken::IDENTIFICADOR && entrada[i + 2].tipo == TipoToken::MENOR;
             if(!ehModelo) {
-                resto.push_back(copiarToken(entrada[i]));
+                resto.push_back(entrada[i]);
                 i++;
                 continue;
             }
             ModeloClasse m;
             m.nome = entrada[i + 1].valor;
-            m.corpo.push_back(copiarToken(entrada[i]));
-            m.corpo.push_back(copiarToken(entrada[i + 1]));
+            m.corpo.push_back(entrada[i]);
+            m.corpo.push_back(entrada[i + 1]);
             size_t j = i + 3;
             while(true) {
                 if(j >= entrada.size() || entrada[j].tipo != TipoToken::IDENTIFICADOR) {
-                    throw std::runtime_error("esperado nome do parâmetro de tipo em '" + m.nome + "'");
+                    falhar("esperado nome do parâmetro de tipo em '", m.nome, "'");
                 }
                 m.parametros.push_back(entrada[j].valor);
                 j++;
@@ -63,7 +59,7 @@ struct Expansor {
                 break;
             }
             if(j >= entrada.size() || entrada[j].tipo != TipoToken::MAIOR) {
-                throw std::runtime_error("esperado '>' após os parâmetros de tipo de '" + m.nome + "'");
+                falhar("esperado '>' após os parâmetros de tipo de '", m.nome, "'");
             }
             j++;
             int chaves = 0;
@@ -75,12 +71,12 @@ struct Expansor {
                 } else if(entrada[j].tipo == TipoToken::FECHA_CHAVE) {
                     chaves--;
                 }
-                m.corpo.push_back(copiarToken(entrada[j]));
+                m.corpo.push_back(entrada[j]);
                 j++;
                 if(abriu && chaves == 0) break;
             }
             if(!abriu || chaves != 0) {
-                throw std::runtime_error("classe '" + m.nome + "' não foi fechada");
+                falhar("classe '", m.nome, "' não foi fechada");
             }
             modelos.push_back(m);
             i = j;
@@ -94,7 +90,7 @@ struct Expansor {
         if(j >= t.size()) return false;
         TipoToken tp = t[j].tipo;
         if(ehTokenTipoValor(tp)) {
-            tipo.push_back(copiarToken(t[j]));
+            tipo.push_back(t[j]);
             parte = t[j].valor;
             j++;
         } else if(tp == TipoToken::IDENTIFICADOR) {
@@ -104,7 +100,7 @@ struct Expansor {
                 tipo.push_back(novoIdentificador(parte, t[j]));
                 j = k;
             } else {
-                tipo.push_back(copiarToken(t[j]));
+                tipo.push_back(t[j]);
                 parte = t[j].valor;
                 j++;
             }
@@ -112,7 +108,7 @@ struct Expansor {
             return false;
         }
         if(j < t.size() && t[j].tipo == TipoToken::VEZES) {
-            tipo.push_back(copiarToken(t[j]));
+            tipo.push_back(t[j]);
             parte += "Ptr";
             j++;
         }
@@ -154,7 +150,7 @@ struct Expansor {
 
     void instanciar(ModeloClasse& m, const std::string& mangled, std::vector<std::vector<Token>>& args) {
         if(args.size() != m.parametros.size()) {
-            throw std::runtime_error("O modelo '" + m.nome + "' espera " + std::to_string(m.parametros.size()) + " tipo(s)");
+            falhar("O modelo '", m.nome, "' espera ", m.parametros.size(), " tipo(s)");
         }
         for(size_t i = 0; i < instanciados.size(); i++) {
             if(instanciados[i] == mangled) return;
@@ -169,7 +165,7 @@ struct Expansor {
                     if(m.parametros[k] == tk.valor) p = (int)k;
                 }
                 if(p >= 0) {
-                    for(size_t k = 0; k < args[p].size(); k++) expandido.push_back(copiarToken(args[p][k]));
+                    for(size_t k = 0; k < args[p].size(); k++) expandido.push_back(args[p][k]);
                     continue;
                 }
                 bool proximoEhMenor = i + 1 < m.corpo.size() && m.corpo[i + 1].tipo == TipoToken::MENOR;
@@ -178,7 +174,7 @@ struct Expansor {
                     continue;
                 }
             }
-            expandido.push_back(copiarToken(tk));
+            expandido.push_back(tk);
         }
         fila.push_back(expandido);
     }
@@ -196,7 +192,7 @@ struct Expansor {
                     continue;
                 }
             }
-            saida.push_back(copiarToken(t[i]));
+            saida.push_back(t[i]);
             i++;
         }
     }

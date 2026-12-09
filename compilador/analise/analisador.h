@@ -74,6 +74,10 @@ public:
     ComandoTentar analisarTentar();
     ComandoLancar analisarLancar();
 
+    // === analise_escolher.h ===
+    ComandoEscolher analisarEscolher();
+    void analisarCorpoEscolher(std::vector<Comando>& corpo);
+
     // === analise_chamadas.h ===
     ChamadaSistemaCrua analisarNucleoChamadaSistema();
     ChamadaSistemaCrua analisarChamadaSistemaCrua();
@@ -132,6 +136,7 @@ public:
 #include "analise_atribuicoes.h"
 #include "analise_declaracoes.h"
 #include "analise_controle.h"
+#include "analise_escolher.h"
 #include "analise_chamadas.h"
 #include "analise_condicoes.h"
 #include "analise_expressoes.h"

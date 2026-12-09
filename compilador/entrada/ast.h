@@ -218,12 +218,25 @@ struct ComandoLancar {
     Expressao valor;
 };
 
+struct CasoEscolher {
+    std::vector<Expressao> valores;
+    std::vector<Comando> corpo;
+};
+
+// "escolher(valor) { caso a, b: ... senao: ... }": sem queda implícita entre casos
+struct ComandoEscolher {
+    Expressao valor;
+    std::vector<CasoEscolher> casos;
+    std::vector<Comando> padrao;
+    bool temPadrao = false;
+};
+
 struct Comando {
     enum class Tipo {
         DECLARACAO_VARIAVEL, REATRIBUICAO,
         CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
         SE, ENQUANTO, POR, APAGAR,
-        RETORNE, EXPRESSAO, INSTRUCAO_CRUA, PARE, CONTINUE, TENTAR, LANCAR
+        RETORNE, EXPRESSAO, INSTRUCAO_CRUA, PARE, CONTINUE, TENTAR, LANCAR, ESCOLHER
     } tipo{};
     DeclaracaoVariavel declaracaoVariavel;
     Reatribuicao reatribuicao;
@@ -238,6 +251,7 @@ struct Comando {
     ComandoInstrucao instrucaoCrua;
     ComandoTentar comandoTentar;
     ComandoLancar comandoLancar;
+    ComandoEscolher comandoEscolher;
     // posição no fonte, pro gerador apontar o erro. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo compilador)
     int arquivo = -1;
     int linha = 0;

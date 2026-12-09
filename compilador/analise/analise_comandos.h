@@ -74,6 +74,11 @@ inline Comando Analisador::analisarComandoSemPosicao() {
         pularPontoVirgula();
         return comando;
     }
+    if(verificar(TipoToken::ESCOLHER)) {
+        comando.tipo = Comando::Tipo::ESCOLHER;
+        comando.comandoEscolher = analisarEscolher();
+        return comando;
+    }
     if(verificar(TipoToken::TENTAR)) {
         comando.tipo = Comando::Tipo::TENTAR;
         comando.comandoTentar = analisarTentar();

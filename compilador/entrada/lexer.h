@@ -76,6 +76,8 @@ static const PalavraReservada PALAVRAS_CHAVE[] = {
     {"pegar", TipoToken::PEGAR},
     {"lancar", TipoToken::LANCAR},
     {"continue", TipoToken::CONTINUE},
+    {"escolher", TipoToken::ESCOLHER},
+    {"caso", TipoToken::CASO},
 };
 
 // procura "texto" em "tabela"(de "tam" entradas). Devolve true e preenche *saida se achar.

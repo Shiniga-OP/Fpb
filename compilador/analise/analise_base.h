@@ -185,7 +185,7 @@ inline void Analisador::sincronizar(size_t inicio, bool topo) {
         if(!primeiro) {
             if(chaves == 0 && parenteses == 0) {
                 if(topo && (t == TipoToken::INCLUIR || t == TipoToken::LIGAR || t == TipoToken::ALVO || t == TipoToken::ESPACO || t == TipoToken::CLASSE || t == TipoToken::INTERFACE || t == TipoToken::ENUM)) return;
-                if(!topo && (t == TipoToken::SE || t == TipoToken::ENQUANTO || t == TipoToken::POR || t == TipoToken::RETORNE || t == TipoToken::APAGAR || t == TipoToken::PARE || t == TipoToken::CONTINUE || t == TipoToken::TENTAR || t == TipoToken::LANCAR)) return;
+                if(!topo && (t == TipoToken::SE || t == TipoToken::ENQUANTO || t == TipoToken::POR || t == TipoToken::RETORNE || t == TipoToken::APAGAR || t == TipoToken::PARE || t == TipoToken::CONTINUE || t == TipoToken::TENTAR || t == TipoToken::LANCAR || t == TipoToken::ESCOLHER)) return;
             }
             if(!topo && t == TipoToken::FECHA_CHAVE && chaves == 0) return;
         }

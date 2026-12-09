@@ -74,7 +74,7 @@ inline Comando& posicionarComando(Comando& comando, const std::vector<Token>& to
     comando.coluna = primeiro.coluna;
     comando.tam = primeiro.tam;
     size_t ultimo = fim > inicio ? fim - 1 : inicio;
-    if(comando.tipo == Comando::Tipo::SE || comando.tipo == Comando::Tipo::ENQUANTO || comando.tipo == Comando::Tipo::POR) {
+    if(comando.tipo == Comando::Tipo::SE || comando.tipo == Comando::Tipo::ENQUANTO || comando.tipo == Comando::Tipo::POR || comando.tipo == Comando::Tipo::ESCOLHER) {
         int profundidade = 0;
         size_t i = inicio + 1;
         for(; i < fim; i++) {

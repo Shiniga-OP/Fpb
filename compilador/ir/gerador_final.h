@@ -122,6 +122,20 @@ inline FluxoFinal GeradorIR::executarComandoFinal(const Comando& comando, Contex
         retorno = constanteDoTipo(valor.imediato, tipoRetorno);
         return FluxoFinal::RETORNAR;
     }
+    if(comando.tipo == Comando::Tipo::ESCOLHER) {
+        const ComandoEscolher& escolher = comando.comandoEscolher;
+        ArgumentoIR valor = resolverConstante(escolher.valor, ctx);
+        for(size_t i = 0; i < escolher.casos.size(); i++) {
+            const CasoEscolher& caso = escolher.casos[i];
+            for(size_t k = 0; k < caso.valores.size(); k++) {
+                bool igual;
+                if(!compararImediatos(OperadorComparacao::IGUAL, valor, resolverConstante(caso.valores[k], ctx), igual)) throw NaoConstanteFinal();
+                if(igual) return executarBlocoFinal(caso.corpo, ctx, retorno);
+            }
+        }
+        if(escolher.temPadrao) return executarBlocoFinal(escolher.padrao, ctx, retorno);
+        return FluxoFinal::NORMAL;
+    }
     if(comando.tipo == Comando::Tipo::PARE) return FluxoFinal::PARAR;
     if(comando.tipo == Comando::Tipo::CONTINUE) return FluxoFinal::CONTINUAR;
     throw NaoConstanteFinal();
@@ -260,10 +274,18 @@ inline void GeradorIR::conferirBlocoFinal(const std::vector<Comando>& corpo, con
             conferirBlocoFinal(comando.comandoPor.inicio, funcao);
             conferirBlocoFinal(comando.comandoPor.passo, funcao);
             conferirBlocoFinal(comando.comandoPor.corpo, funcao);
+        } else if(comando.tipo == Comando::Tipo::ESCOLHER) {
+            const ComandoEscolher& escolher = comando.comandoEscolher;
+            motivo = motivoExpressaoFinal(escolher.valor);
+            for(size_t k = 0; k < escolher.casos.size(); k++) {
+                for(size_t v = 0; v < escolher.casos[k].valores.size() && !motivo; v++) motivo = motivoExpressaoFinal(escolher.casos[k].valores[v]);
+                conferirBlocoFinal(escolher.casos[k].corpo, funcao);
+            }
+            conferirBlocoFinal(escolher.padrao, funcao);
         } else if(comando.tipo == Comando::Tipo::RETORNE) {
             if(comando.comandoRetorne.temValor) motivo = motivoExpressaoFinal(comando.comandoRetorne.valor);
         } else if(comando.tipo != Comando::Tipo::PARE && comando.tipo != Comando::Tipo::CONTINUE) {
-            motivo = "comando não permitido (só declaração, atribuição, se, enquanto, por, pare, continue e retorne)";
+            motivo = "comando não permitido (só declaração, atribuição, se, escolher, enquanto, por, pare, continue e retorne)";
         }
         if(motivo) registrarErroSemantico(std::runtime_error(std::string("Função 'final' '") + funcao.nome + "': " + motivo), comando.arquivo, comando.linha, comando.coluna, comando.tam);
     }

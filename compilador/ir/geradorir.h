@@ -208,6 +208,7 @@ public:
     void gerarSaltoLaco(ComandoIR::Tipo tipo, const char* palavra, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarTentar(const ComandoTentar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarLancar(const ComandoLancar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarEscolher(const Comando& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirDesempilharTentar(int indice, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_chamadas.h ===

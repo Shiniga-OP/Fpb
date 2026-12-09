@@ -382,6 +382,8 @@ inline void GeradorIR::gerarBlocoComandos(const std::vector<Comando>& corpo, std
                 gerarSaltoLaco(ComandoIR::Tipo::PARE, "pare", saida, ctx);
             } else if(comando.tipo == Comando::Tipo::CONTINUE) {
                 gerarSaltoLaco(ComandoIR::Tipo::CONTINUE, "continue", saida, ctx);
+            } else if(comando.tipo == Comando::Tipo::ESCOLHER) {
+                gerarEscolher(comando, saida, ctx);
             } else if(comando.tipo == Comando::Tipo::EXPRESSAO) {
                 resolverExpressao(comando.expressao, saida, ctx);
             } else {
@@ -503,4 +505,66 @@ inline void GeradorIR::gerarLancar(const ComandoLancar& comando, std::vector<Com
     comandoIR.tipo = ComandoIR::Tipo::LANCAR;
     comandoIR.instrucaoLancar.valor = valor;
     saida.push_back(std::move(comandoIR));
+}
+// "escolher": guarda o valor numa variável oculta e expande em se/senao. Casos com vários valores viram "||".
+inline void GeradorIR::gerarEscolher(const Comando& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    const ComandoEscolher& escolher = comando.comandoEscolher;
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    try {
+        ArgumentoIR valor = resolverExpressao(escolher.valor, saida, ctx);
+        if(valor.idEspaco >= 0) falhar("'escolher' só vale para valores numéricos ou ponteiros");
+        if(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        int largura = valor.larguraBytes;
+        ArgumentoIR referencia = argumentoSlotLargura(slot, largura, valor.ehFlutuante);
+        referencia.sinalizado = valor.sinalizado;
+        referencia.ehPonteiro = valor.ehPonteiro;
+        referencia.elementoSinalizado = valor.elementoSinalizado;
+        referencia.larguraElemento = valor.larguraElemento;
+        referencia.elementoFlutuante = valor.elementoFlutuante;
+        empurrarReatribuicao(saida, slot, valor, largura);
+        std::string nome = "#escolher" + std::to_string(contadorSimbolos++);
+        ctx.variaveisLocais.definirComSlot(nome, referencia, slot);
+
+        std::vector<Comando> cadeia = escolher.padrao;
+        bool temResto = escolher.temPadrao;
+        for(int i = (int)escolher.casos.size() - 1; i >= 0; i--) {
+            const CasoEscolher& caso = escolher.casos[i];
+            Comando se;
+            se.tipo = Comando::Tipo::SE;
+            se.arquivo = comando.arquivo;
+            se.linha = comando.linha;
+            se.coluna = comando.coluna;
+            se.tam = comando.tam;
+            for(size_t k = 0; k < caso.valores.size(); k++) {
+                Condicao igual;
+                igual.tipo = Condicao::Tipo::COMPARACAO;
+                igual.esquerda = criarIdentificador(nome);
+                igual.operador = OperadorComparacao::IGUAL;
+                igual.direita = caso.valores[k];
+                if(k == 0) {
+                    se.comandoSe.condicao = igual;
+                } else {
+                    Condicao ou;
+                    ou.tipo = Condicao::Tipo::OU;
+                    ou.condEsquerda = new Condicao(se.comandoSe.condicao);
+                    ou.condDireita = new Condicao(igual);
+                    se.comandoSe.condicao = ou;
+                }
+            }
+            se.comandoSe.entao = caso.corpo;
+            if(temResto) {
+                se.comandoSe.temSenao = true;
+                se.comandoSe.senaoCorpo = std::move(cadeia);
+            }
+            cadeia.clear();
+            cadeia.push_back(std::move(se));
+            temResto = true;
+        }
+        gerarBlocoComEscopo(cadeia, saida, ctx);
+    } catch(...) {
+        ctx.variaveisLocais.fecharEscopo(marca);
+        throw;
+    }
+    ctx.variaveisLocais.fecharEscopo(marca);
 }

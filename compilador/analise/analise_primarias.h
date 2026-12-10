@@ -157,7 +157,7 @@ inline Expressao Analisador::analisarPrimariaSemPosfixo() {
         return continuarCadeia(analisarIndices(montarAcessoCampo(nome.valor.c_str(), campo.valor.c_str())));
     }
     if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_PARENTESE) {
-        return analisarChamadaFuncaoComoExpressao();
+        return continuarCadeia(analisarChamadaFuncaoComoExpressao());
     }
     if(verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::ABRE_COLCHETE) {
         return continuarCadeia(analisarIndexacao());
@@ -171,6 +171,8 @@ inline Expressao Analisador::analisarPrimariaSemPosfixo() {
 // "base.campo", "base.campo[i]" e "base.metodo(args)" encadeados sobre qualquer expressão (a.b.c, a.b.dados[i], a.b.metodo()).
 // Método sobre expressão vira CHAMADA_FUNCAO de nome ".metodo" com o receptor em argumentosFuncao[0].
 inline Expressao Analisador::continuarCadeia(Expressao base) {
+    // "f()[i]" e "a.m()[i]": índices logo depois da primária, antes de qualquer ".membro"
+    base = analisarIndices(base);
     while(verificar(TipoToken::PONTO) && tipoEm(1) == TipoToken::IDENTIFICADOR) {
         pos++;
         const Token& membro = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo ou método após '.'");

@@ -1,6 +1,6 @@
 # texs.fpb
 
-A classe `Texto`, a classe `Numeros` e as funções sobre `car*` (vetores de caracteres terminados em 0).
+A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*` (vetores de caracteres terminados em 0).
 
 ```
 #incluir "~texs.fpb"
@@ -62,6 +62,7 @@ Converte texto em número. Os dois métodos são `estatico`: chame por `Numeros.
 |---|---|
 | `int valorint(car* txt)` | lê um inteiro do começo do texto |
 | `dobro valordobro(car* txt)` | lê um decimal do começo do texto |
+| `longo valorlongo(car* txt, int base)` | lê um inteiro de 64 bits na base dada (2 a 36), ou decide pelo prefixo se a base for `0` |
 
 ```
 int n = Numeros.valorint("  -42abc");
@@ -73,6 +74,15 @@ Aqui `n` vale -42 e `d` vale 350.0.
 - `valorint` pula espaços do começo (espaço e os caracteres de 9 a 13), aceita um `+` ou `-` e lê dígitos até o primeiro caractere que não seja dígito. Sem dígitos, vale 0. Não confere estouro.
 - `valordobro` aceita `[espaços][+-]dígitos[.dígitos][e[+-]dígitos]` e para no primeiro caractere que não cabe nessa forma. Sem dígitos, vale 0.
 - O resultado de `valordobro` é exato quando a mantissa vai até 2^53 e o expoente decimal fica entre -22 e 22. Fora disso, ele pode errar no último bit. Só os 18 primeiros dígitos significativos entram na conta.
+
+- `valorlongo` pula espaços, aceita `+` ou `-` e lê dígitos (`0`-`9`, `a`-`z`, `A`-`Z`) até o primeiro que não pertence à base. Com base `0`: `0x` ou `0X` é hexadecimal, um `0` na frente é octal, senão é decimal. Com base `16`, o prefixo `0x` também é aceito. Sem dígitos, vale 0. Não confere estouro.
+
+```
+longo a = Numeros.valorlongo("  -123abc", 10);  // -123
+longo b = Numeros.valorlongo("0x1F", 0);         // 31
+longo c = Numeros.valorlongo("017", 0);          // 15 (octal)
+longo d = Numeros.valorlongo("1011", 2);         // 11
+```
 
 ## A classe `Texto`
 
@@ -109,6 +119,26 @@ se(nome.igual(sobrenome)) { escreverl("iguais"); }
 
 Para montar um texto em partes, veja `acumulador.md`.
 
+## A classe `Car`
+
+Classificação e conversão de caracteres, **só ASCII**. Todos os métodos são `estatico`: chame por `Car.metodo(...)`.
+
+| Método | O que faz |
+|---|---|
+| `bool Car.ehDigito(car c)` | `0` a `9` |
+| `bool Car.ehLetra(car c)` | `a` a `z` e `A` a `Z` (sem acentos) |
+| `bool Car.ehLetraOuDigito(car c)` | letra ou dígito |
+| `bool Car.ehMaiuscula(car c)` / `ehMinuscula(car c)` | letra maiúscula / minúscula |
+| `bool Car.ehHex(car c)` | `0`-`9`, `a`-`f`, `A`-`F` |
+| `bool Car.ehEspaco(car c)` | espaço e os caracteres de 9 a 13 |
+| `car Car.minuscula(car c)` / `maiuscula(car c)` | converte uma letra; qualquer outro caractere volta igual |
+| `int Car.valorHex(car c)` | valor de um dígito hexadecimal (0 a 15), ou `-1` se não for |
+
+```
+se(Car.ehDigito(c)) soma = soma * 10 + Car.valorHex(c);
+car m = Car.minuscula('Q');   // 'q'
+```
+
 ## Armadilhas
 
 - `caridc` e `caridcs` não enxergam o 0 final: `caridc(txt, 0)` dá `-1`. Para o tamanho, use `textam`.
@@ -118,5 +148,8 @@ Para montar um texto em partes, veja `acumulador.md`.
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
 - `somar` e `igual` recebem `Texto*`; comparar um `Texto` com um `car*` exige criar antes um `Texto`.
 - `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.
+- `a = a` com `Texto` (copiar para si mesmo) libera o texto antes de ler a origem: não faça.
 - Chamar `preencher` de novo num `Texto` que já tem conteúdo vaza o anterior: use `copiar`, que libera antes.
 - `valorint` e `valordobro` não avisam quando não havia número: o texto `"abc"` vale 0.
+- `valorlongo` exige a base como argumento (não há argumento padrão): passe `10` para decimal comum.
+- `Car` só conhece ASCII: um byte de 128 a 255 (parte de uma letra acentuada em UTF-8) não é letra, nem maiúscula, nem minúscula.

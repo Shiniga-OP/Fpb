@@ -18,6 +18,12 @@
 | `nulo rm(int i)` | remove o elemento `i`, deslocando os seguintes; ignora índice inválido |
 | `bool def(int i, T val)` | troca o elemento `i` por `val`; devolve `falso` se `i` for inválido |
 | `nulo limpar()` | zera `tam`, mantendo a memória |
+| `bool vazio()` | `verdade` se `tam` é 0 |
+| `T* ultimo()` | o endereço do último elemento, ou `nulo` se vazio |
+| `nulo pop()` | remove o último elemento (não faz nada se vazio) |
+| `nulo redimensionar(int n)` | muda `tam` para `n`; ao crescer, os elementos novos ficam zerados |
+| `nulo inserir(int i, T val)` | insere `val` na posição `i` (de 0 a `tam`), deslocando os seguintes; ignora índice inválido |
+| `nulo addTodos(T* origem, int n)` | acrescenta `n` elementos de um array |
 | `nulo liberar()` | devolve a memória e volta ao estado inicial |
 
 ## Uso
@@ -41,6 +47,24 @@ nulo inicio() {
 
 - `Vetor<int> v;` já começa válido: sem construtor, os campos ficam em zero, e isso é um vetor vazio. `iniciar` só é preciso para reaproveitar um vetor com valores antigos; `liberar` já o chama.
 - `{ 10, 20, 30 }` chama `add` para cada item.
+
+## Outros métodos
+
+```
+Vetor<int> v = { 10, 20, 30 };
+int* u = v.ultimo();       // u[0] vale 30
+v.pop();                   // tira o 30
+v.inserir(0, 5);           // { 5, 10, 20 }
+v.redimensionar(5);        // { 5, 10, 20, 0, 0 }
+
+Vetor<int> copia;
+copia.addTodos(v.dados, v.tam);   // cópia profunda dos elementos
+```
+
+- `ultimo` devolve `T*` e não `T`, para servir a qualquer `T`, inclusive espaço por valor (espaço não pode ser retornado por valor). Use `u[0]` para o valor.
+- `pop` usa `rm`, então também pode reduzir a capacidade.
+- `redimensionar` para menos só muda `tam`: a memória fica reservada. Crescendo, o espaço novo é zerado (mesmo que já tenha tido elementos antes).
+- Para copiar um vetor use `addTodos`: `Vetor` não tem método `copiar` de propósito, porque ele mudaria o sentido de `b = a` e da passagem por valor (e, sem destrutor, a cópia criada para o parâmetro vazaria).
 
 ## Crescimento e encolhimento
 
@@ -76,3 +100,5 @@ m.liberar();
 - `novo Vetor<int>()` é suportado (veja `diretivas.md`). Como `Vetor` não tem destrutor, chame `liberar()` antes de `apagar`, senão os `dados` vazam.
 - Para `T` de espaço por valor, o parâmetro de `add` segue as regras de cópia de `classes.md`.
 - `Vetor` não pode ter destrutor: o compilador exigiria `copiar` para todo `T` que o use por valor (caso de `Vetor<Vetor<int>>`).
+- `Vetor<T>` usa `T*` por baixo, e só existe um ponteiro duplo na linguagem (`car**`): `Vetor<car*>` funciona, mas `Vetor<Nome*>` não. Para guardar ponteiros de espaço, use `Vetor<longo>` e converta na leitura.
+- O endereço devolvido por `ultimo` vale só até o próximo `add`, `inserir`, `rm` ou `pop`.

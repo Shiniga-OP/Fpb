@@ -152,9 +152,27 @@ Uma chamada a uma função `final` com todos os argumentos constantes é calcula
 
 Quando o lado esquerdo é um objeto de uma `#classe`, os operadores aritméticos e de bit chamam métodos da classe (`+` chama `somar`, `-` chama `subtrair`...). A tabela completa está em `tipos.md`, e as regras em `classes.md`.
 
+## Soma com ponteiros
+
+O que `p + n` faz depende do tipo de `p`:
+
+| Tipo de `p` | O que `p + n` faz | Tipo do resultado |
+|---|---|---|
+| `Nome*` (espaço ou classe) | avança `n` corpos: soma `n * bytes(Nome)` bytes | continua `Nome*` |
+| `int*`, `car*`, `longo*` e os outros ponteiros de valor | soma `n` **bytes**, sem escalar | perde o tipo de ponteiro |
+
+Com `Nome*`, o resultado pode ser indexado ou guardado direto em outro `Nome*`:
+
+```
+Ponto* q = p + 2;
+int x = q[0].x;
+```
+
+Se a classe tem o método `somar`, `p + n` chama o método (veja a seção anterior) em vez de avançar o ponteiro. Para andar pelos corpos de uma classe assim, use `p[i]`.
+
 ## Armadilhas
 
-- Somar a um ponteiro soma **bytes**, sem escalar pelo tamanho do elemento. Para andar por elementos, use `p[i]`. O resultado da soma não carrega o tipo de ponteiro: para indexar, guarde-o antes numa variável do tipo certo, como em `int* q = (int*)(p + 8);` e depois use `q[0]`.
+- Somar a um ponteiro de valor (`int*`, `car*`...) soma **bytes**, sem escalar pelo tamanho do elemento. Para andar por elementos, use `p[i]`. O resultado da soma não carrega o tipo de ponteiro: para indexar, guarde-o antes numa variável do tipo certo, como em `int* q = (int*)(p + 8);` e depois use `q[0]`. Só `Nome*` escala e mantém o tipo (veja Soma com ponteiros).
 - Como valor, `a == b` e `a && b` valem 1 ou 0. Dentro de outra comparação precisam de parênteses: `(a == b) == 1`. Sem eles, `a == b == 1` é erro.
 - Operador composto em destino com chamada de função dentro é erro: use uma variável auxiliar.
 - `!x` fora de condição vale 1 ou 0. Dentro de condição, inverte o operador (`==` vira `!=`, `<` vira `>=`) e troca `&&` por `||`.

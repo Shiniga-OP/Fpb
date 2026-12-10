@@ -4,6 +4,8 @@
 #incluir "formato.fpb"
 
 // buffer de texto que cresce sozinho (substitui o ostringstream do compilador em C++)
+// Os métodos add_* e addf devolvem o próprio acumulador, para encadear:
+//     a.add_tex("ldr ").add_tex(reg).add_car('\n');
 #classe Acumulador {
     representante car* dados;
     longo tam;
@@ -33,42 +35,117 @@
         este.cap = nova;
     }
 
-    nulo add(car* txt, longo n) {
+    Acumulador* add(car* txt, longo n) {
         este.reservar(n);
         por(longo i = 0; i < n; i++) {
             este.dados[este.tam + i] = txt[i];
         }
         este.tam += n;
         este.dados[este.tam] = 0;
+        retorne este;
     }
-    nulo add_car(car c) {
+    Acumulador* add_car(car c) {
         este.reservar(1);
         este.dados[este.tam] = c;
         este.tam++;
         este.dados[este.tam] = 0;
+        retorne este;
     }
-    nulo add_tex(car* txt) {
+    Acumulador* add_tex(car* txt) {
         este.add(txt, textam(txt));
+        retorne este;
     }
-    nulo add_int(int n) {
+    Acumulador* add_int(int n) {
         car[24] buf;
         inttex(n, buf);
         este.add_tex(buf);
+        retorne este;
     }
-    nulo add_longo(longo n) {
+    Acumulador* add_longo(longo n) {
         car[24] buf;
         longotex(n, buf);
         este.add_tex(buf);
+        retorne este;
     }
-    nulo add_dobro(dobro n, int casas) {
+    Acumulador* add_dobro(dobro n, int casas) {
         car[48] buf;
         dobrotex(n, casas, buf);
         este.add_tex(buf);
+        retorne este;
     }
 
     // formato: ver formato.fpb
-    nulo addf(car* fmt, longo... args) {
+    Acumulador* addf(car* fmt, longo... args) {
         formatar(fmt, args, este, @saidaacumulador);
+        retorne este;
+    }
+
+    // ---------- consulta ----------
+
+    // posição da primeira ocorrência de txt, ou -1. Um txt vazio acha na posição 0
+    longo acha(car* txt) {
+        longo m = textam(txt);
+        se(m == 0) retorne 0;
+        por(longo i = 0; i + m <= este.tam; i++) {
+            longo j = 0;
+            enq(j < m && este.dados[i + j] == txt[j]) j++;
+            se(j == m) retorne i;
+        }
+        retorne -1L;
+    }
+
+    // posição da primeira ocorrência do caractere, ou -1
+    longo acha_car(car c) {
+        por(longo i = 0; i < este.tam; i++) {
+            se(este.dados[i] == c) retorne i;
+        }
+        retorne -1L;
+    }
+
+    bool contem(car* txt) {
+        retorne este.acha(txt) >= 0;
+    }
+
+    bool comeca(car* txt) {
+        longo m = textam(txt);
+        se(m > este.tam) retorne falso;
+        por(longo i = 0; i < m; i++) {
+            se(este.dados[i] != txt[i]) retorne falso;
+        }
+        retorne verdade;
+    }
+
+    bool termina(car* txt) {
+        longo m = textam(txt);
+        se(m > este.tam) retorne falso;
+        longo desl = este.tam - m;
+        por(longo i = 0; i < m; i++) {
+            se(este.dados[desl + i] != txt[i]) retorne falso;
+        }
+        retorne verdade;
+    }
+
+    bool igual(car* txt) {
+        retorne texcomp(este.texto(), txt);
+    }
+
+    // ---------- alteração ----------
+
+    // remove o último caractere(não faz nada se estiver vazio)
+    nulo tirarUltimo() {
+        se(este.tam == 0) retorne;
+        este.tam--;
+        este.dados[este.tam] = 0;
+    }
+
+    // cópia de um pedaço: "n" caracteres a partir de "inicio"(corta no fim do texto).
+    // Devolve um Acumulador novo: quem recebe libera com apagar
+    Acumulador* sub(longo inicio, longo n) {
+        Acumulador* r = novo Acumulador;
+        se(inicio < 0 || inicio > este.tam) retorne r;
+        se(n > este.tam - inicio) n = este.tam - inicio;
+        se(n > 0) r.add(este.dados + inicio, n);
+        retorne r;
     }
 
     // texto terminado em 0 (vale até a próxima alteração)

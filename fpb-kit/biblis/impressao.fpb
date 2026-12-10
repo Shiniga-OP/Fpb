@@ -6,14 +6,19 @@
 // o texto é montado aqui e sai numa chamada só, sem outro processo escrever no meio
 estatico final int ACUMULADO_MAX = 512;
 
+// descritores de saída: 1 = saída padrão, 2 = saída de erro
+estatico final int SAIDA_PADRAO = 1;
+estatico final int SAIDA_ERRO = 2;
+
 #espaco Acumulado {
     car* dados;
     int tam;
+    int ad;
 }
 
 nulo despejar(Acumulado* s) {
     se(s.tam > 0) {
-        #chamada_sistema ESCREVER, 1, s.dados, s.tam;
+        #chamada_sistema ESCREVER, s.ad, s.dados, s.tam;
         s.tam = 0;
     }
 }
@@ -24,7 +29,7 @@ nulo acumular(Acumulado* s, car* txt, longo n) {
     }
     // não cabe nem com o buffer vazio: sai direto
     se(n > ACUMULADO_MAX) {
-        #chamada_sistema ESCREVER, 1, txt, n;
+        #chamada_sistema ESCREVER, s.ad, txt, n;
         retorne;
     }
     car* dados = s.dados;
@@ -42,14 +47,17 @@ nulo saidaacumulado(nulo* destino, car* txt, longo n) {
     acumular((Acumulado*)destino, txt, n);
 }
 
+// ---------- saída padrão ----------
+
 nulo escrever(car* txt) {
-    #chamada_sistema ESCREVER, 1, txt, textam(txt);
+    #chamada_sistema ESCREVER, SAIDA_PADRAO, txt, textam(txt);
 }
 
 nulo escreverl(car* txt) {
     car[512] dados;
     Acumulado s;
     s.dados = dados;
+    s.ad = SAIDA_PADRAO;
     acumular_tex(s, txt);
     acumular(s, "\n", 1);
     despejar(s);
@@ -58,19 +66,19 @@ nulo escreverl(car* txt) {
 nulo escreverint(int num) {
     car[24] txt;
     inttex(num, txt);
-    #chamada_sistema ESCREVER, 1, txt, textam(txt);
+    #chamada_sistema ESCREVER, SAIDA_PADRAO, txt, textam(txt);
 }
 
 nulo escreverhex(int num) {
     car[8] txt;
     formatar_hex(num, 8, txt);
-    #chamada_sistema ESCREVER, 1, txt, 8;
+    #chamada_sistema ESCREVER, SAIDA_PADRAO, txt, 8;
 }
 
 nulo escreverhex64(longo num) {
     car[16] txt;
     formatar_hex(num, 16, txt);
-    #chamada_sistema ESCREVER, 1, txt, 16;
+    #chamada_sistema ESCREVER, SAIDA_PADRAO, txt, 16;
 }
 
 // formato: ver formato.fpb. Os argumentos extras chegam empacotados em "args"(cada um ocupa 8 bytes).
@@ -78,6 +86,32 @@ nulo escreverf(car* fmt, longo... args) {
     car[512] dados;
     Acumulado s;
     s.dados = dados;
+    s.ad = SAIDA_PADRAO;
+    formatar(fmt, args, @s, @saidaacumulado);
+    despejar(s);
+}
+
+// ---------- saída de erro (descritor 2) ----------
+
+nulo escreverErro(car* txt) {
+    #chamada_sistema ESCREVER, SAIDA_ERRO, txt, textam(txt);
+}
+
+nulo escreverlErro(car* txt) {
+    car[512] dados;
+    Acumulado s;
+    s.dados = dados;
+    s.ad = SAIDA_ERRO;
+    acumular_tex(s, txt);
+    acumular(s, "\n", 1);
+    despejar(s);
+}
+
+nulo escreverfErro(car* fmt, longo... args) {
+    car[512] dados;
+    Acumulado s;
+    s.dados = dados;
+    s.ad = SAIDA_ERRO;
     formatar(fmt, args, @s, @saidaacumulado);
     despejar(s);
 }

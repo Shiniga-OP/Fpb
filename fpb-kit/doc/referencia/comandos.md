@@ -80,6 +80,29 @@ se(nota >= 7) {
 
 Forma: `se(condicao) bloco` e, opcionalmente, `senao bloco` ou `senao se(...)`. A palavra `senão` com acento também é aceita.
 
+## `escolher` e `caso`
+
+Escolhe um corpo pelo valor de uma expressão, sem precisar encadear `se`/`senao`.
+
+```
+escolher(dia) {
+    caso 1, 7:
+        fim = verdade;
+    caso 2:
+        escreverl("segunda");
+    senao:
+        fim = falso;
+}
+```
+
+- `caso a, b:` aceita vários valores separados por vírgula. O corpo roda se o valor for igual a qualquer um deles.
+- `senao:` é o corpo para quando nenhum `caso` bateu, e só pode haver um por `escolher`.
+- **Não há queda** entre os casos: terminado o corpo de um `caso`, o `escolher` acaba. Não existe um comando para passar ao caso seguinte.
+- O valor do `escolher` é avaliado **uma vez**, mesmo que haja vários `caso`.
+- Só valem valores numéricos (inteiros, caracteres, constantes, `enum`) e ponteiros. Flutuante e espaço por valor são erro.
+- Cada corpo tem escopo próprio: uma variável declarada em um `caso` não existe nos outros nem depois do `escolher`.
+- O `escolher` não é um laço: ele é expandido para `se`/`senao`. Por isso `pare` e `continue` dentro dele valem para o laço de fora, e sem laço de fora são erro. O `pare` **não** sai do `escolher`.
+
 ## `enquanto`
 
 ```
@@ -102,7 +125,7 @@ por(int i = 0; i < 10; i++) {
 Forma: `por(inicio; condicao; passo) bloco`.
 
 - O início pode ser uma declaração ou uma atribuição, e pode ficar vazio.
-- O passo precisa ser uma atribuição (`i = i + 1`, `i += 1`, `i++`, `p.n++`) e pode ficar vazio. Uma chamada de função não serve como passo.
+- O passo precisa ser uma atribuição (`i = i + 1`, `i += 1`, `i++`, `p.n++`) ou uma chamada de método (`it.proximo()`), e pode ficar vazio. Uma chamada de função comum não serve como passo.
 - A condição é obrigatória.
 - A variável declarada no início só existe dentro do `por`.
 
@@ -125,11 +148,11 @@ por(int i = 0; i < n; i++) {
 }
 ```
 
-Sai do laço mais interno (`enquanto` ou `por`) e continua no comando seguinte a ele. Funciona de dentro de `se`/`senao` aninhados no laço, e em laços aninhados só sai do que o contém.
+Sai do laço mais interno (`enquanto` ou `por`) e continua no comando seguinte a ele. Funciona de dentro de `se`/`senao` e de `escolher` aninhados no laço, e em laços aninhados só sai do que o contém.
 
 - Em um `por`, o `pare` pula o passo: `i` fica com o valor que tinha.
 - Antes de sair, os destrutores das variáveis de classe declaradas dentro do corpo do laço rodam, igual ao `retorne` faz com o escopo da função. A variável declarada no início do `por` continua viva até o fim do `por`, que é onde ela é liberada.
-- Fora de um laço é erro: "'pare' só vale dentro de um laço". Um `se` sozinho não conta como laço.
+- Fora de um laço é erro: "'pare' só vale dentro de um laço". Um `se` ou um `escolher` sozinho não conta como laço.
 - O `;` final é opcional, como nos outros comandos.
 - Dentro de um `tentar` que está no laço, o `pare` também desfaz o contexto da exceção (veja `tentar`).
 
@@ -151,12 +174,12 @@ enquanto(i < n) {
 }
 ```
 
-Pula o resto do corpo do laço mais interno (`enquanto` ou `por`) e começa a próxima volta. Funciona de dentro de `se`/`senao` aninhados no laço, e em laços aninhados só afeta o que o contém.
+Pula o resto do corpo do laço mais interno (`enquanto` ou `por`) e começa a próxima volta. Funciona de dentro de `se`/`senao` e de `escolher` aninhados no laço, e em laços aninhados só afeta o que o contém.
 
 - Em um `enquanto`, o `continue` volta direto para a condição, que é avaliada de novo. Atenção: se a variável da condição só muda no fim do corpo, o `continue` pula essa mudança e o laço pode nunca terminar.
 - Em um `por`, o `continue` **executa o passo** antes de testar a condição. Isso é o contrário do `pare`, que pula o passo. No primeiro exemplo acima, o `i++` roda mesmo quando o `continue` é executado.
 - Antes de pular, os destrutores das variáveis de classe declaradas dentro do corpo do laço rodam, igual ao `pare`. A variável declarada no início do `por` continua viva, porque o `por` ainda não terminou.
-- Fora de um laço é erro: "'continue' só vale dentro de um laço". Um `se` sozinho não conta como laço.
+- Fora de um laço é erro: "'continue' só vale dentro de um laço". Um `se` ou um `escolher` sozinho não conta como laço.
 - O `;` final é opcional, como nos outros comandos.
 - Dentro de um `tentar` que está no laço, o `continue` também desfaz o contexto da exceção (veja `tentar`).
 
@@ -191,7 +214,7 @@ nulo inicio() {
 Formas:
 
 - `tentar { ... } pegar(Nome* e) { ... }`: o bloco do `pegar` roda se algo for lançado dentro do `tentar` (inclusive em funções chamadas por ele). `e` é a variável que recebe o valor lançado, e só existe dentro do `pegar`.
-- `lancar expressao;`: lança um ponteiro (de um espaço ou classe, ou qualquer endereço). `lançar` com acento também vale.
+- `lancar expressao;`: lança um ponteiro para um objeto de um espaço ou classe (`Nome*`). Uma variável por valor é erro: lance o ponteiro, como `novo Erro`. A palavra é só `lancar`, sem acento.
 
 Regras:
 
@@ -276,7 +299,9 @@ nulo avisar() {
 - `pare` dentro de um `se` sem `{ }` precisa ser o comando do `se`: em `se(x) a = 1; pare;`, o `pare` roda sempre.
 - `continue` dentro de um `se` sem `{ }` tem o mesmo cuidado do `pare`: em `se(x) a = 1; continue;`, o `continue` roda sempre.
 - Em um `enquanto`, o `continue` não executa nenhum passo. Se o avanço da variável da condição fica depois dele, o laço pode ficar preso. No `por` isso não acontece, porque o passo sempre roda.
-- `pare` e `continue` são palavras reservadas: não dá pra usar como nome de variável ou função. O mesmo vale para `tentar`, `pegar` e `lancar`.
+- `pare` dentro de um `escolher` não sai do `escolher`: ele sai do laço de fora. Para encerrar só o `escolher`, basta terminar o corpo do `caso`, porque não há queda.
+- `pare`, `continue`, `escolher`, `caso`, `tentar`, `pegar` e `lancar` são palavras reservadas: não dá pra usar como nome de variável ou função.
 - `lancar` não roda destrutores: um objeto de classe com destrutor, declarado por valor entre o `tentar` e o `lancar`, vaza o que ele guardava.
+- `lancar` de uma variável por valor é erro: só vale um ponteiro de objeto (`Nome*`).
 - O `pegar` pega tudo, inclusive o que não é do tipo declarado: lance sempre o mesmo tipo de ponteiro para o `pegar` poder usá-lo.
 - Esquecer o `pegar` depois de um `tentar` é erro de sintaxe, e um `lancar` fora de qualquer `tentar` ativo derruba o programa com código 1.

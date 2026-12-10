@@ -57,7 +57,7 @@ nulo* mpequeno(longo bytes, longo total) {
     se(base != 0) {
         longo* l = (longo*)base;
         livres[c] = l[2];
-        longo* z = l + 2;
+        longo* z = (longo*)(base + 16);   // área do usuário(l + 2 somaria 2 BYTES, não 2 posições)
         por(longo i = 0; i < (tam - 16) / 8; i++) z[i] = 0;
     } senao {
         se(arena_pos + tam > arena_fim) {
@@ -145,4 +145,56 @@ nulo* mrealocar(nulo* ptr, longo bytes) {
     }
     mliberar(ptr);
     retorne nov;
+}
+
+// ---------- utilitários de bytes ----------
+
+// zera n bytes
+nulo mzerar(nulo* destino, longo n) {
+    longo* d8 = (longo*)destino;
+    longo blocos = n / 8;
+    por(longo i = 0; i < blocos; i++) d8[i] = 0;
+    car* d = (car*)destino;
+    por(longo i = blocos * 8; i < n; i++) d[i] = 0;
+}
+
+// copia n bytes. As regiões não podem se sobrepor(para isso, mmover)
+nulo mcopiar(nulo* destino, nulo* origem, longo n) {
+    longo* d8 = (longo*)destino;
+    longo* o8 = (longo*)origem;
+    longo blocos = n / 8;
+    por(longo i = 0; i < blocos; i++) d8[i] = o8[i];
+    car* d = (car*)destino;
+    car* o = (car*)origem;
+    por(longo i = blocos * 8; i < n; i++) d[i] = o[i];
+}
+
+// copia n bytes, mesmo com as regiões sobrepostas
+nulo mmover(nulo* destino, nulo* origem, longo n) {
+    longo ed = (longo)destino;
+    longo eo = (longo)origem;
+    se(ed <= eo || ed >= eo + n) {
+        mcopiar(destino, origem, n);
+        retorne;
+    }
+    car* d = (car*)destino;
+    car* o = (car*)origem;
+    longo i = n;
+    enq(i > 0) {
+        i--;
+        d[i] = o[i];
+    }
+}
+
+// compara n bytes(sem sinal): -1, 0 ou 1
+int mcomparar(nulo* a, nulo* b, longo n) {
+    car* x = (car*)a;
+    car* y = (car*)b;
+    por(longo i = 0; i < n; i++) {
+        se(x[i] != y[i]) {
+            se(x[i] < y[i]) retorne -1;
+            retorne 1;
+        }
+    }
+    retorne 0;
 }

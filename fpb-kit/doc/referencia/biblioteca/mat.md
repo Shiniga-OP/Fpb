@@ -67,6 +67,22 @@ Pensadas para redes neurais:
 flu saida = Mat.sigmoide(Mat.ponto(pesos, entradas, 3));
 ```
 
+## Bits de flutuantes
+
+Reinterpretam os bits, sem converter o valor:
+
+| Método | Devolve |
+|---|---|
+| `longo Mat.dobroParaBits(dobro x)` | os 64 bits de um `dobro` |
+| `dobro Mat.bitsParaDobro(longo b)` | o `dobro` que tem esses 64 bits |
+| `int Mat.fluParaBits(flu x)` | os 32 bits de um `flu` |
+| `flu Mat.bitsParaFlu(int b)` | o `flu` que tem esses 32 bits |
+
+```
+longo bits = Mat.dobroParaBits(1.0);   // 0x3FF0000000000000
+flu um = Mat.bitsParaFlu(0x3F800000);  // 1.0
+```
+
 ## Armadilhas
 
 - `exp` não estoura: `x` acima de 88 vale como 88, e abaixo de -87 vale como -87. O resultado passa a ser o valor desses limites, não o `e^x` verdadeiro.

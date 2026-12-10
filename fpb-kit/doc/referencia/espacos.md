@@ -124,6 +124,15 @@ p[1] = outro;
 
 `p[1] = outro` copia o corpo de `outro` para a posição 1, e `outro` precisa ser do mesmo espaço (ou de um que herda dele).
 
+A soma `p + n` também anda por corpos: com `Ponto* p`, ela soma `n * bytes(Ponto)` bytes e o resultado continua `Ponto*`, então pode ser guardado direto em outro ponteiro de espaço:
+
+```
+Ponto* q = p + 2;
+int x = q[0].x;
+```
+
+Isso é diferente de `int*` e dos outros ponteiros de valor, em que `p + n` soma `n` bytes e perde o tipo (veja `operadores.md`). Se o espaço é uma classe com o método `somar`, `p + n` chama o método em vez de avançar: use `p[i]`.
+
 ## Como parâmetro e retorno
 
 - `nulo f(Ponto p)`: a função recebe uma **cópia**. Alterar `p` dentro da função não afeta o original.
@@ -148,3 +157,4 @@ p[1] = outro;
 - Um espaço com destrutor e sem método `copiar` não pode ser copiado: a cópia rasa liberaria o mesmo buffer duas vezes.
 - Um espaço que se contém por valor (`#espaco No { No filho; }`) é erro: use `No* filho;`.
 - O tamanho de uma classe com tabela de métodos inclui os 8 bytes do cabeçalho: não some `bytes` de campos à mão.
+- `p + n` com `Nome*` anda `n` corpos, não `n` bytes. Não confunda com `int*`, que soma bytes.

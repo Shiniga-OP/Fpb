@@ -54,4 +54,41 @@
     estatico longo controlar(int ad, longo pedido, nulo* arg) {
         retorne #chamada_sistema CONTROLAR, ad, pedido, arg;
     }
+
+    // vetor de variáveis de ambiente(o terceiro parâmetro de inicio), guardado como número.
+    // Zero = o filho de executar roda com ambiente vazio
+    estatico longo ambiente;
+
+    estatico nulo defAmbiente(car** env) {
+        Sistema.ambiente = (longo)env;
+    }
+
+    // roda "cmd" em /bin/sh -c e espera terminar.
+    // Devolve o código de saída(0 a 255), 1 se o filho morreu por sinal, ou -1 se não criou o filho
+    estatico int executar(car* cmd) {
+        // 17 = SIGCHLD, sem outras marcas: age como fork(copia a memória)
+        longo pid = #chamada_sistema CLONE, 17, 0, 0, 0, 0;
+        se(pid < 0) retorne -1;
+        se(pid == 0) {
+            car* nomeSh = "sh";
+            car* opcao = "-c";
+            longo[4] argv;
+            argv[0] = (longo)nomeSh;
+            argv[1] = (longo)opcao;
+            argv[2] = (longo)cmd;
+            argv[3] = 0;
+            longo[1] vazio;
+            vazio[0] = 0;
+            longo env = Sistema.ambiente;
+            se(env == 0) env = (longo)vazio;
+            #chamada_sistema EXECUTAR, "/bin/sh", argv, env;
+            // só chega aqui se o execve falhou
+            #chamada_sistema SAIR_GRUPO, 127;
+        }
+        int status = 0;
+        longo r = #chamada_sistema ESPERAR, pid, @status, 0, 0;
+        se(r < 0) retorne -1;
+        se((status & 127) != 0) retorne 1;
+        retorne (status >> 8) & 255;
+    }
 }

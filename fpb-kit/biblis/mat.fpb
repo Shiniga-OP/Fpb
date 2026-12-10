@@ -168,4 +168,32 @@
         se(ax < (flu)0.0001) retorne x;
         retorne (flu)2.0 * Mat.sigmoide((flu)2.0 * x) - (flu)1.0;
     }
+
+    // ---------- bits de flutuantes ----------
+
+    // os 64 bits de um dobro
+    estatico longo dobroParaBits(dobro x) {
+        dobro v = x;
+        longo* p = (longo*)@v;
+        retorne p[0];
+    }
+
+    estatico dobro bitsParaDobro(longo b) {
+        longo v = b;
+        dobro* p = (dobro*)@v;
+        retorne p[0];
+    }
+
+    // os 32 bits de um flu
+    estatico int fluParaBits(flu x) {
+        flu v = x;
+        int* p = (int*)@v;
+        retorne p[0];
+    }
+
+    estatico flu bitsParaFlu(int b) {
+        int v = b;
+        flu* p = (flu*)@v;
+        retorne p[0];
+    }
 }

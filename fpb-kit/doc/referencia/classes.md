@@ -85,6 +85,10 @@ A tabela existe (e o cabeçalho de 8 bytes é acrescentado ao objeto, empurrando
 
 Quando a tabela existe, todo método de instância que não é `@unico` é chamado por ela. Se `x` é declarado como `Base*` mas aponta para uma `Derivada` que sobrepõe o método, roda o da `Derivada`. Métodos `@unico` continuam sendo chamados direto.
 
+Construtor e destrutor **nunca** passam pela tabela: são sempre chamados direto, pelo tipo declarado (veja Construtor e Destrutor).
+
+Uma chamada pela tabela é uma chamada por endereço, e vale o mesmo limite das chamadas por endereço: no máximo 8 argumentos inteiros e 8 flutuantes, **contando o `este`**, que é o primeiro argumento inteiro. Na prática, um método chamado pela tabela tem no máximo 7 parâmetros inteiros além do `este`.
+
 Sem `@sobrepor` e sem `@exportar`, não há tabela: o objeto não tem cabeçalho, a chamada é direta, e não existe custo extra. Ou seja, só há comportamento "virtual" onde o programa o pede.
 
 ### `@exportar` em uma classe
@@ -119,6 +123,7 @@ Contador* d = novo Contador(10);
 - `novo Contador(10)` aloca na memória RAM, chama o construtor e devolve o ponteiro. Também vale como valor inicial de uma global: `estatico Contador* g = novo Contador(10);` (a construção roda quando o programa inicia), e `estatico Contador g = novo Contador(10);` para a global por valor.
 - `Contador x = valor;`, quando `valor` não é um `Contador`, chama o construtor com 1 parâmetro. Serve como conversão: com uma classe `Texto` que tem `Texto(car* origem)`, `Texto t = "abc";` funciona.
 - Com tabela de métodos, o construtor grava o endereço da tabela da classe real no cabeçalho antes de rodar o corpo.
+- O construtor é sempre chamado direto, nunca pela tabela. Cada classe constrói o próprio objeto: não existe construtor "virtual".
 
 Sem construtor, a lista `{ a, b }` dá um valor por campo, como em um espaço.
 
@@ -131,6 +136,7 @@ Sem construtor, a lista `{ a, b }` dá um valor por campo, como em um espaço.
 - Em uma atribuição `x = y` de variável por valor, o conteúdo antigo de `x` é liberado antes de receber o novo.
 - Para objetos alocados na memória RAM (`Nome*`), nada é automático: use `apagar p;`, que chama o destrutor e devolve a memória (exige `mliberar` da biblioteca de memória).
 - Com herança, o destrutor da classe roda primeiro e depois o de cada base.
+- O destrutor nunca passa pela tabela de métodos, e `apagar` usa o **tipo declarado** do ponteiro: `apagar` em um `Base*` que aponta para uma `Derivada` roda só os destrutores de `Base` (e das bases dela). O destrutor da `Derivada` **não** roda, e o que ele liberaria vaza. Apague pelo tipo real (`Derivada*`) quando a classe tem destrutor.
 - Os destrutores **não** rodam quando uma exceção (`lancar`) desfaz a pilha (veja `comandos.md`).
 
 ## Cópia e transferência
@@ -166,6 +172,7 @@ Regras:
 - Se o retorno é `Nome*`, o resultado é um temporário na memória RAM. Ele é transferido para quem o recebe, ou liberado (destrutor e `mliberar`) no fim do comando.
 - Se o parâmetro é um espaço por valor, o operando da direita vira uma cópia. Se o operando da direita é de outro tipo (como um texto literal), é construído um temporário pelo construtor de 1 parâmetro.
 - Exige `malocar` e `mliberar`, ou seja, a biblioteca de memória.
+- Uma classe com o método `somar` muda o sentido de `p + n` quando `p` é `Nome*`: chama `somar` em vez de avançar o ponteiro (veja `operadores.md`).
 
 ## Herança
 
@@ -192,6 +199,30 @@ Regras:
 - Como `Cao` tem um `@sobrepor`, a hierarquia ganha a tabela de métodos: `Animal` e `Cao` passam a ter o cabeçalho de 8 bytes, e `obterIdade` é chamado pela tabela (veja Métodos).
 - `@sobrepor` é **obrigatório** ao redefinir um método que já existe em uma base, e é **erro** se nenhuma base tem o método. Construtor e destrutor não precisam dele.
 - A base precisa existir, não pode haver herança circular, e um campo não pode repetir o nome de um campo da base.
+
+### Construtor da base
+
+Se a base tem construtor, ele roda **sozinho**, antes do corpo do construtor da derivada. Não há como passar argumentos a ele: o construtor da base só pode ter o `este`, sem parâmetros. Uma base cujo construtor tem parâmetros é erro de compilação na derivada.
+
+```
+#classe Animal {
+    int idade;
+
+    Animal() {
+        idade = 1;
+    }
+}
+
+#classe Cao herda Animal {
+    int latidos;
+
+    Cao() {
+        latidos = 0;
+    }
+}
+```
+
+Aqui, ao construir um `Cao`, o construtor de `Animal` roda primeiro (`idade` vale 1) e depois o de `Cao`. Para dar um valor diferente à base, atribua os campos dela no corpo do construtor da derivada.
 
 ### `@unico`
 
@@ -284,7 +315,7 @@ nulo usar(Leitor* l) {
 Como funciona:
 
 - O objeto é um `Interface*`. Os primeiros 8 bytes dele (`obj[0]`) guardam o endereço da tabela de funções, e a posição de cada método na tabela é a **ordem de declaração** na interface. Quem cria o objeto monta a tabela: a linguagem só lê. Uma classe `@exportar` monta uma tabela desse mesmo formato (veja Métodos).
-- `obj.metodo(args)` lê a tabela, pega a função da posição do método e chama por endereço, passando `obj` como primeiro argumento (o `este`). No máximo 8 argumentos inteiros e 8 flutuantes.
+- `obj.metodo(args)` lê a tabela, pega a função da posição do método e chama por endereço, passando `obj` como primeiro argumento (o `este`). No máximo 8 argumentos inteiros e 8 flutuantes, contando o `obj`.
 - Não há conferência de assinatura em tempo de execução: a tabela precisa bater com a declaração.
 - Um método com retorno pode ser usado como valor. Um método `nulo` não.
 
@@ -320,5 +351,8 @@ Essa forma só vale quando há **um único argumento**, que é um identificador,
 - Chamar um método em algo que não é um objeto dá erro ("não é um espaço, não tem métodos").
 - Em `#interface`, a ordem dos métodos é a posição na tabela de funções: reordenar a declaração quebra a compatibilidade com quem criou o objeto.
 - Sem `@sobrepor` na hierarquia e sem `@exportar`, os métodos **não** são virtuais: chamar pelo tipo declarado da variável chama o método desse tipo.
+- Construtor e destrutor nunca são virtuais, nem quando a hierarquia tem tabela. `apagar` em um `Base*` que aponta para uma `Derivada` roda só o destrutor de `Base`: o da `Derivada` não roda.
+- O construtor da base roda sozinho e só pode ter o `este`: uma base com construtor que recebe parâmetros é erro.
+- O limite de 8 argumentos inteiros e 8 flutuantes vale também para métodos chamados pela tabela (`@sobrepor`, `@exportar`), e o `este` conta como um dos inteiros.
 - Um objeto de uma hierarquia com tabela tem 8 bytes a mais: o `bytes(Classe)` já os conta, mas qualquer conta feita à mão sobre os campos erra por 8.
 - Nomes que começam com `.` (como `.criar` e `.liberar`, os nomes internos do construtor e do destrutor) não podem ser escritos no código fonte.

@@ -21,7 +21,7 @@ Dá nome aos números de chamada de sistema da linguagem (veja `#chamada_sistema
 | `FECHAR` | 7 | descritor | `arquivos.fpb` |
 | `LER` | 8 | descritor, endereço, quantidade | `arquivos.fpb`, `texs.fpb` (`ler_car`, que escreve o número `8` direto) |
 | `POSICIONAR` | 9 | descritor, deslocamento, origem (0 início, 1 atual, 2 fim) | `arquivos.fpb` |
-| `CLONE` | 10 | marcas, pilha, tid do pai, TLS, tid do filho | `threads.fpb` |
+| `CLONE` | 10 | marcas, pilha, tid do pai, TLS, tid do filho | `threads.fpb`, `sistema.fpb` (`executar`, com a marca `17`, como um `fork`) |
 | `FUTEX` | 11 | endereço, operação, valor, e três campos extras | `threads.fpb` |
 | `SAIR_GRUPO` | 12 | código | `sair` em `impressao.fpb` (termina o programa inteiro) |
 | `RELOGIO` | 13 | relógio (`0` real, `1` monotônico), endereço de `longo[2]` | `sistema.fpb` |
@@ -29,8 +29,8 @@ Dá nome aos números de chamada de sistema da linguagem (veja `#chamada_sistema
 | `PID` | 15 | nenhum | `sistema.fpb` |
 | `TID` | 16 | nenhum | `sistema.fpb` |
 | `CEDER` | 17 | nenhum | `sistema.fpb` |
-| `EXECUTAR` | 18 | a documentar | nenhuma biblioteca ainda |
-| `ESPERAR` | 19 | a documentar | nenhuma biblioteca ainda |
+| `EXECUTAR` | 18 | caminho, vetor de argumentos (termina em `0`), vetor de ambiente (termina em `0`) | `sistema.fpb` |
+| `ESPERAR` | 19 | pid, endereço de um `int` para o estado, opções (`0`), resto (`0`) | `sistema.fpb` |
 | `CANO` | 20 | a documentar | nenhuma biblioteca ainda |
 | `DUPLICAR` | 21 | a documentar | nenhuma biblioteca ainda |
 | `REMOVER` | 22 | pasta (`-100` = atual), caminho, opções (`0` arquivo, `512` pasta) | `arquivos.fpb` |

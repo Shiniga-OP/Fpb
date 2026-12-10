@@ -65,8 +65,11 @@ inline void GeradorIR::resolverChamada(const char* nome, const std::vector<Expre
     if(comoValor && tentarAvaliarFinal(nome, comandoIR.chamadaFuncaoUsuario.argumentos, resultado)) {
         return;
     }
-    if(comoValor) *resultado = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx);
-    else saida.push_back(std::move(comandoIR));
+    if(comoValor) {
+        *resultado = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx);
+        // "Nome* f()": o valor sabe de qual espaço é, para permitir f().metodo() e f().campo
+        if(!tipoRetorno.nomeEspaco.empty() && resultado->idEspaco < 0) resultado->idEspaco = obterIdEspaco(tipoRetorno.nomeEspaco.c_str());
+    } else saida.push_back(std::move(comandoIR));
 }
 
 inline void GeradorIR::gerarChamadaFuncao(const ChamadaFuncao& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -173,8 +176,10 @@ inline bool GeradorIR::emitirChamadaTabela(const std::string& base, const std::v
     if(totalInteiros > 8 || totalFlutuantes > 8) {
         falhar("Chamada por '", nomeFuncao, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
-    if(comoValor) *resultado = capturarChamada(comando, tipoRetorno.tipo, saida, ctx);
-    else saida.push_back(std::move(comando));
+    if(comoValor) {
+        *resultado = capturarChamada(comando, tipoRetorno.tipo, saida, ctx);
+        if(!tipoRetorno.nomeEspaco.empty() && resultado->idEspaco < 0) resultado->idEspaco = obterIdEspaco(tipoRetorno.nomeEspaco.c_str());
+    } else saida.push_back(std::move(comando));
     return true;
 }
 

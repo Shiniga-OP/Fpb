@@ -1,0 +1,282 @@
+// ~mapa.fpb
+#incluir "mem.fpb"
+#incluir "texs.fpb"
+
+// Mapa<K, V>: tabela de espalhamento(sondagem linear) de chave K para valor V. É um modelo(veja Modelos em diretivas.md).
+//
+// Como a chave é comparada e espalhada:
+//  - padrão: pelos bytes da chave(bytes(K)). Serve para int, longo, car, bool e ponteiros(compara o endereço).
+//  - modoTexto(): para K = car*. Compara o CONTEÚDO do texto e guarda uma cópia da chave.
+//  - defFuncoes(hash, igual): para qualquer outro K. As duas funções recebem o ENDEREÇO do espaço onde a chave está guardada:
+//        longo hash(nulo* chave)              devolve o espalhamento
+//        longo igual(nulo* a, nulo* b)        devolve 1 se iguais, 0 se diferentes
+
+// ---------- funções do modo texto: o argumento é o endereço de um slot que guarda um car* ----------
+
+longo mapaHashTexto(nulo* slot) {
+    car** p = (car**)slot;
+    car* t = p[0];
+    longo h = 5381;
+    longo i = 0;
+    enq(t[i] != 0) {
+        h = h * 33 + t[i];
+        i++;
+    }
+    retorne h;
+}
+
+longo mapaIgualTexto(nulo* a, nulo* b) {
+    car** pa = (car**)a;
+    car** pb = (car**)b;
+    se(texcomp(pa[0], pb[0])) retorne 1;
+    retorne 0;
+}
+
+// troca o texto do slot por uma cópia nova
+nulo mapaCopiarChaveTexto(nulo* slot) {
+    car** p = (car**)slot;
+    car* t = p[0];
+    longo n = textam(t);
+    car* c = (car*)malocar(n + 1);
+    mcopiar(c, t, n + 1);
+    p[0] = c;
+}
+
+nulo mapaLiberarChaveTexto(nulo* slot) {
+    car** p = (car**)slot;
+    se(p[0] != nulo) mliberar(p[0]);
+    p[0] = nulo;
+}
+
+#classe Mapa<K, V> {
+    K* chaves;        // cap + 1 posições: a última é um espaço de trabalho, nunca guarda chave de verdade
+    V* valores;       // cap posições
+    car* estados;     // cap posições: 0 = vazio, 1 = ocupado, 2 = removido
+    int tam;          // quantas chaves existem
+    int cap;          // quantas posições a tabela tem(potência de 2, ou 0 se ainda não existe)
+    int usados;       // posições ocupadas ou removidas
+    longo fhash;      // endereço da função de espalhamento(0 = pelos bytes)
+    longo figual;     // endereço da função de igualdade(0 = pelos bytes)
+    bool copiaTexto;  // verdade no modo texto: o mapa é dono das cópias das chaves
+
+    nulo iniciar() {
+        este.chaves = (K*)0;
+        este.valores = (V*)0;
+        este.estados = (car*)0;
+        este.tam = 0;
+        este.cap = 0;
+        este.usados = 0;
+        este.fhash = 0;
+        este.figual = 0;
+        este.copiaTexto = falso;
+    }
+
+    // chave K = car*: compara o texto e guarda uma cópia. Chame antes do primeiro def
+    nulo modoTexto() {
+        nulo* h = @mapaHashTexto;
+        nulo* i = @mapaIgualTexto;
+        este.fhash = (longo)h;
+        este.figual = (longo)i;
+        este.copiaTexto = verdade;
+    }
+
+    // funções próprias de espalhamento e igualdade(veja o começo do arquivo). Chame antes do primeiro def
+    nulo defFuncoes(nulo* hash, nulo* igual) {
+        este.fhash = (longo)hash;
+        este.figual = (longo)igual;
+    }
+
+    // endereço da posição i do array de chaves
+    nulo* slotChave(int i) {
+        retorne (nulo*)((longo)este.chaves + i * bytes(K));
+    }
+
+    nulo* slotValor(int i) {
+        retorne (nulo*)((longo)este.valores + i * bytes(V));
+    }
+
+    longo calcHash(nulo* slot) {
+        se(este.fhash != 0) {
+            nulo* f = @(este.fhash);
+            retorne f(slot);
+        }
+        car* b = (car*)slot;
+        longo h = 5381;
+        por(int i = 0; i < bytes(K); i++) {
+            h = h * 33 + b[i];
+        }
+        h = h * 2654435761;
+        h = h ^ (h >> 29);
+        retorne h;
+    }
+
+    bool iguais(nulo* a, nulo* b) {
+        se(este.figual != 0) {
+            nulo* f = @(este.figual);
+            longo r = f(a, b);
+            retorne r != 0;
+        }
+        retorne mcomparar(a, b, bytes(K)) == 0;
+    }
+
+    // posição da chave, ou -1. Usa a última posição do array de chaves como espaço de trabalho
+    int buscar(K chave) {
+        se(este.cap == 0) retorne -1;
+        este.chaves[este.cap] = chave;
+        nulo* alvo = este.slotChave(este.cap);
+        int mascara = este.cap - 1;
+        int i = (int)(este.calcHash(alvo) & mascara);
+        // no máximo cap passos: a tabela sempre tem posição vazia, mas assim um estado corrompido não vira laço infinito
+        por(int passos = 0; passos < este.cap; passos++) {
+            car e = este.estados[i];
+            se(e == 0) retorne -1;
+            se(e == 1 && este.iguais(este.slotChave(i), alvo)) retorne i;
+            i = (i + 1) & mascara;
+        }
+        retorne -1;
+    }
+
+    // dobra a tabela(ou só a refaz, se há muitos removidos) e recoloca as chaves
+    nulo crescer() {
+        int novaCap = 8;
+        se(este.cap != 0) {
+            novaCap = este.cap;
+            se((este.tam + 1) * 2 > este.cap) novaCap = este.cap * 2;
+        }
+        K* nChaves = malocar((novaCap + 1) * bytes(K));
+        V* nValores = malocar(novaCap * bytes(V));
+        car* nEstados = malocar(novaCap);
+
+        K* antChaves = este.chaves;
+        V* antValores = este.valores;
+        car* antEstados = este.estados;
+        int antCap = este.cap;
+
+        este.chaves = nChaves;
+        este.valores = nValores;
+        este.estados = nEstados;
+        este.cap = novaCap;
+
+        int mascara = novaCap - 1;
+        por(int k = 0; k < antCap; k++) {
+            se(antEstados[k] == 1) {
+                nulo* origem = (nulo*)((longo)antChaves + k * bytes(K));
+                int j = (int)(este.calcHash(origem) & mascara);
+                enq(nEstados[j] != 0) {
+                    j = (j + 1) & mascara;
+                }
+                mcopiar(este.slotChave(j), origem, bytes(K));
+                mcopiar(este.slotValor(j), (nulo*)((longo)antValores + k * bytes(V)), bytes(V));
+                nEstados[j] = 1;
+            }
+        }
+        este.usados = este.tam;
+        se(antCap != 0) {
+            mliberar(antChaves);
+            mliberar(antValores);
+            mliberar(antEstados);
+        }
+    }
+
+    // grava o valor da chave(cria a chave se não existir)
+    nulo def(K chave, V valor) {
+        int i = este.buscar(chave);
+        se(i >= 0) {
+            este.valores[i] = valor;
+            retorne;
+        }
+        se((este.usados + 1) * 4 > este.cap * 3) este.crescer();
+        este.chaves[este.cap] = chave;
+        nulo* alvo = este.slotChave(este.cap);
+        int mascara = este.cap - 1;
+        int j = (int)(este.calcHash(alvo) & mascara);
+        enq(este.estados[j] == 1) {
+            j = (j + 1) & mascara;
+        }
+        se(este.estados[j] == 0) este.usados++;
+        este.chaves[j] = chave;
+        se(este.copiaTexto) mapaCopiarChaveTexto(este.slotChave(j));
+        este.valores[j] = valor;
+        este.estados[j] = 1;
+        este.tam++;
+    }
+
+    // endereço do valor da chave, ou nulo se a chave não existe. O endereço vale até o próximo def ou rm
+    V* obter(K chave) {
+        int i = este.buscar(chave);
+        se(i < 0) retorne (V*)0;
+        retorne (V*)este.slotValor(i);
+    }
+
+    bool tem(K chave) {
+        retorne este.buscar(chave) >= 0;
+    }
+
+    // remove a chave. Devolve falso se ela não existia
+    bool rm(K chave) {
+        int i = este.buscar(chave);
+        se(i < 0) retorne falso;
+        se(este.copiaTexto) mapaLiberarChaveTexto(este.slotChave(i));
+        mzerar(este.slotChave(i), bytes(K));
+        mzerar(este.slotValor(i), bytes(V));
+        este.estados[i] = 2;
+        este.tam--;
+        retorne verdade;
+    }
+
+    // ---------- percorrer ----------
+    // por(int i = m.proximo(0); i >= 0; i = m.proximo(i + 1)) { K* c = m.chaveEm(i); V* v = m.valorEm(i); }
+    // A ordem não é a de inserção. Não use def nem rm no meio da volta.
+
+    // primeira posição ocupada a partir de i, ou -1
+    int proximo(int i) {
+        por(int k = i; k < este.cap; k++) {
+            se(este.estados[k] == 1) retorne k;
+        }
+        retorne -1;
+    }
+
+    K* chaveEm(int i) {
+        se(i < 0 || i >= este.cap) retorne (K*)0;
+        se(este.estados[i] != 1) retorne (K*)0;
+        retorne (K*)este.slotChave(i);
+    }
+
+    V* valorEm(int i) {
+        se(i < 0 || i >= este.cap) retorne (V*)0;
+        se(este.estados[i] != 1) retorne (V*)0;
+        retorne (V*)este.slotValor(i);
+    }
+
+    // esvazia mantendo a memória
+    nulo limpar() {
+        se(este.copiaTexto) {
+            por(int k = 0; k < este.cap; k++) {
+                se(este.estados[k] == 1) mapaLiberarChaveTexto(este.slotChave(k));
+            }
+        }
+        por(int k = 0; k < este.cap; k++) {
+            este.estados[k] = 0;
+        }
+        este.tam = 0;
+        este.usados = 0;
+    }
+
+    // devolve a memória(e as cópias das chaves de texto) e volta ao estado inicial.
+    // O modo(padrão, texto ou funções próprias) é mantido: o mapa pode ser usado de novo
+    nulo liberar() {
+        se(este.cap != 0) {
+            este.limpar();
+            mliberar(este.chaves);
+            mliberar(este.valores);
+            mliberar(este.estados);
+        }
+        longo h = este.fhash;
+        longo i = este.figual;
+        bool t = este.copiaTexto;
+        este.iniciar();
+        este.fhash = h;
+        este.figual = i;
+        este.copiaTexto = t;
+    }
+}

@@ -69,6 +69,20 @@ inline ChamadaFuncao Analisador::analisarChamadaMetodo() {
     chamada.nome = lerNomeMetodo();
     consumir(TipoToken::ABRE_PARENTESE, "esperado '(' após nome do método");
     analisarArgumentos(chamada.argumentos);
+    // encadeamento em comando: a.m1(x).m2(y) vira ".m2" com a chamada anterior como receptor(argumentos[0]).
+    // Em expressão, quem encadeia é continuarCadeia(analise_primarias.h).
+    while(verificar(TipoToken::PONTO) && tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) == TipoToken::ABRE_PARENTESE) {
+        Expressao receptor = montarComArgumentos(Expressao::Tipo::CHAMADA_FUNCAO, chamada.nome.c_str());
+        receptor.argumentosFuncao = chamada.argumentos;
+        pos++; // '.'
+        const Token& metodo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do método após '.'");
+        consumir(TipoToken::ABRE_PARENTESE, "esperado '(' após nome do método");
+        ChamadaFuncao proxima;
+        proxima.nome = "." + metodo.valor;
+        proxima.argumentos.push_back(receptor);
+        analisarArgumentos(proxima.argumentos);
+        chamada = std::move(proxima);
+    }
     pularPontoVirgula();
     return chamada;
 }

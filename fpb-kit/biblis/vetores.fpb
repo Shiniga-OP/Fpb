@@ -46,4 +46,50 @@
         este.dados[i] = val;
         retorne verdade;
     }
+
+    bool vazio() {
+        retorne este.tam == 0;
+    }
+
+    // endereço do último elemento(nulo se vazio). Devolve T* e não T: serve para qualquer T, inclusive espaço por valor
+    T* ultimo() {
+        se(este.tam == 0) retorne (T*)0;
+        retorne (T*)((longo)este.dados + (este.tam - 1) * bytes(T));
+    }
+
+    // remove o último elemento(não faz nada se vazio)
+    nulo pop() {
+        este.rm(este.tam - 1);
+    }
+
+    // muda o tamanho. Ao crescer, os elementos novos ficam zerados; ao encolher, a memória é mantida
+    nulo redimensionar(int n) {
+        se(n < 0) retorne;
+        se(n > este.cap) {
+            este.cap = n;
+            este.dados = mrealocar(este.dados, este.cap * bytes(T));
+        }
+        se(n > este.tam) {
+            car* z = (car*)este.dados;
+            por(int i = este.tam * bytes(T); i < n * bytes(T); i++) z[i] = 0;
+        }
+        este.tam = n;
+    }
+
+    // insere "v" na posição i(0 a tam), deslocando os seguintes. Índice inválido é ignorado
+    nulo inserir(int i, T v) {
+        se(i < 0 || i > este.tam) retorne;
+        este.add(v);
+        por(int j = este.tam - 1; j > i; j--) {
+            este.dados[j] = este.dados[j - 1];
+        }
+        este.dados[i] = v;
+    }
+
+    // acrescenta n elementos de um array. Para copiar um vetor: b.addTodos(a.dados, a.tam)
+    nulo addTodos(T* origem, int n) {
+        por(int i = 0; i < n; i++) {
+            este.add(origem[i]);
+        }
+    }
 }

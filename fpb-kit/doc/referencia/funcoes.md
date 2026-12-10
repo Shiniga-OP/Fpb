@@ -30,8 +30,8 @@ Os nomes de função são únicos no programa inteiro, inclusive entre o arquivo
 
 `nulo inicio()` é o ponto de entrada do programa.
 
-- Se o corpo não termina com uma chamada de sistema de saída, o compilador acrescenta uma saída com código 0.
-- Um programa sem `inicio` (no arquivo principal ou nos incluídos) é compilado como **biblioteca** (`.so`), e todas as funções dela ficam exportadas.
+- Se o corpo não termina com uma chamada de sistema `SAIR` (id 2), o compilador acrescenta uma saída com código 0. Só o `SAIR` conta como saída explícita: a saída acrescentada usa `SAIR_GRUPO` (id 12), que encerra todas as linhas de execução.
+- Um programa sem `inicio` (no arquivo principal ou nos incluídos) é compilado como **biblioteca** (`.so`), e todas as funções dela ficam exportadas. Se não há nenhuma função raiz (`inicio` ou `@exportar`), o erro é "Nenhuma função raiz".
 - O ponto de entrada é o símbolo `inicio`, indicado ao ligador (`-e inicio`). Não há seção nem posição especial: com `-base`, o que define o endereço de carga é o início do `.text` (veja `inicio.md`).
 - Um `inicio` marcado com `@nua` recebe os registradores como estão na entrada, em vez de uma pilha pronta (veja `@nua`).
 
@@ -57,7 +57,7 @@ nulo inicio(int argc, car** argv, car** env) {
 
 - `argv[0]` é o nome do programa, e `argv[i]` é um `car*`. O vetor `argv` termina em `0`.
 - `env` é um vetor de textos `nome=valor`, terminado em `0`. Para procurar uma variável pelo nome, use `ambobter` (veja `texs.md`).
-- Outras combinações (um parâmetro, tipos diferentes de `int` e `car**`) são erro.
+- Só a **quantidade** de parâmetros é conferida (0, 2 ou 3): qualquer outra, como um parâmetro só, é erro. Os tipos não são conferidos, então use sempre `int` e `car**` para o programa receber os valores certos.
 
 ## Parâmetros
 
@@ -101,7 +101,7 @@ int dobrar(int x) {
 }
 ```
 
-- Em função tipada, o **último comando do corpo** precisa ser `retorne valor;`. Senão é erro: "precisa terminar com 'retorne <valor>;'".
+- Em função tipada, o **último comando do corpo** precisa ser `retorne valor;` ou `lancar`. Senão é erro: "precisa terminar com 'retorne <valor>;'".
 - Um `retorne` no meio do corpo (dentro de `se` ou de um laço) é permitido.
 - O valor é convertido para o tipo declarado.
 - Antes de sair, os destrutores das variáveis de classe ainda vivas rodam (veja `classes.md`).
@@ -173,7 +173,7 @@ Aqui `F` vale 120 e `S` vale 5050.
 Os erros abaixo são de compilação, e apontam o comando da declaração.
 
 - **Parâmetros e retorno:** só escalares (`int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro`). Não vale ponteiro, espaço, variádica, `nulo`, `@nua`, `@excecao` nem função sem corpo.
-- **Comandos do corpo:** declaração de variável escalar, atribuição (inclusive `+=` e `++` como comando), `se`, `enquanto`, `por`, `pare` e `retorne`.
+- **Comandos do corpo:** declaração de variável escalar, atribuição (inclusive `+=` e `++` como comando), `se`, `escolher`, `enquanto`, `por`, `pare`, `continue` e `retorne`.
 - **Expressões:** literais, identificadores, aritmética e bits, conversão, `bytes()`, ternário, chamada a outra função `final` e globais `estatico final`.
 - **Proibido:** texto, ponteiro, indexação, campo (inclusive campo estático de classe), `#chamada_sistema`, `#ler_reg`, `novo`, atribuição como valor, chamada de método, `tentar` e `lancar`.
 - **Métodos:** métodos de `#classe` não podem ser `final`.
@@ -268,7 +268,14 @@ nulo tratar() {
 
 ## Só o que é usado é gerado
 
-O compilador gera código apenas para as funções alcançáveis a partir de `inicio`, das funções `@exportar` e das funções `@excecao`. Uma função do arquivo principal que ninguém chama não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
+O compilador gera código apenas para as funções alcançáveis a partir das raízes: `inicio`, as funções `@exportar` e as funções `@excecao`. A partir delas, entra no código toda função que:
+
+- é chamada, direto ou por outra função alcançável;
+- é referenciada por `@funcao`;
+- aparece nas tabelas de métodos (de uma hierarquia com `@sobrepor` ou de uma classe `@exportar`);
+- é chamada pela inicialização de uma variável global (por exemplo, o construtor em `estatico No* n = novo No(1);`).
+
+Uma função do arquivo principal que ninguém alcança não vai para o assembly, mas é conferida do mesmo jeito: erros nela continuam sendo reportados.
 
 Uma função `final` que só aparece em chamadas dobradas na compilação também não vai para o assembly.
 
@@ -300,7 +307,7 @@ nulo contar() {
 
 ## Armadilhas
 
-- Função tipada sem `retorne` no fim do corpo é erro, mesmo que todos os caminhos já retornem antes.
+- Função tipada cujo último comando não é `retorne` (nem `lancar`) é erro, mesmo que todos os caminhos já retornem antes.
 - `nulo` sozinho só serve como retorno ou em `nulo*`. Parâmetro `nulo x` é erro.
 - `longo... nome` só aceita `longo`. Para outro tipo, use `longo` e converta.
 - Passar um objeto por valor a uma função de classe com destrutor exige o método `copiar` (veja `classes.md`).
@@ -311,4 +318,5 @@ nulo contar() {
 - Uma função `final` com laço sem fim, ou com recursão profunda demais, só dá erro quando é chamada com argumentos constantes. A declaração em si só confere as restrições de sintaxe.
 - Uma chamada `final` com argumento constante é dobrada na compilação e não passa por `bl`: não há como colocar um ponto de parada nela.
 - `final` em função não vale para tamanho de array (`int[quadrado(4)] v;` ainda é erro: o tamanho precisa ser um número) nem para métodos de classe.
-- `inicio(int argc, car** argv)` sem usar os parâmetros é aceito, mas um `inicio` com outra lista de parâmetros é erro.
+- `inicio` com 1 parâmetro, ou com mais de 3, é erro. Com 2 ou 3 os tipos não são conferidos: use `int argc, car** argv` (e `car** env`).
+- Um programa sem `inicio` e sem nenhuma função `@exportar` dá o erro "Nenhuma função raiz".

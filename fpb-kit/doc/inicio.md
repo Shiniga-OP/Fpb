@@ -70,7 +70,13 @@ erro semântico: Variável 'x' não foi declarada
  --> [arquivo principal] ola.fpb:4:5
 ```
 
-O compilador tenta seguir depois de um erro, então vários podem aparecer de uma vez. Com `-diag`, cada erro sai em uma linha `linha:colunaInicial:colunaFinal:E:mensagem`, com posições começando em 0, pensado para editores.
+O compilador tenta seguir depois de um erro, então vários podem aparecer de uma vez.
+
+Com `-diag`, cada erro sai em uma linha `linha:colunaInicial:colunaFinal:E:mensagem`, com posições começando em 0, pensado para editores. Detalhes dessa saída:
+
+- Só saem os erros do arquivo principal: os de arquivos incluídos não aparecem.
+- Uma nota que acompanha o erro vem entre parênteses, no fim da mensagem.
+- Um erro sem posição (que não aponta para um ponto do código) sai na linha 0.
 
 ## Estrutura de um arquivo
 
@@ -82,7 +88,7 @@ Um arquivo `.fpb` é uma sequência de:
 - variáveis globais: `estatico int x = 0;`;
 - funções (veja `referencia/funcoes.md`).
 
-Um programa precisa de `inicio`. Sem ele, o arquivo é compilado como biblioteca (`.so`).
+Um programa precisa de `inicio`. Sem ele, o arquivo é compilado como biblioteca (`.so`). Se não há nenhuma função raiz (`inicio` ou `@exportar`), o compilador dá o erro "Nenhuma função raiz".
 
 Comentários: `// até o fim da linha` e `/* em bloco */`.
 
@@ -92,7 +98,7 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 |---|---|
 | `referencia/tipos.md` | tipos, literais, conversões, arrays, constantes e `enum` |
 | `referencia/operadores.md` | operadores e precedência |
-| `referencia/comandos.md` | `se`, `enquanto`, `por`, `pare`, `continue`, atribuição, `retorne`, `tentar` e `lancar` |
+| `referencia/comandos.md` | `se`, `escolher`, `enquanto`, `por`, `pare`, `continue`, atribuição, `retorne`, `tentar` e `lancar` |
 | `referencia/funcoes.md` | funções, parâmetros, retorno, globais, `@nua` e `@excecao` |
 | `referencia/espacos.md` | tipos compostos |
 | `referencia/classes.md` | classes, construtores, herança, interfaces |
@@ -105,8 +111,8 @@ Comentários: `// até o fim da linha` e `/* em bloco */`.
 |---|---|
 | Tipos | `nulo` `int` `longo` `curto` `byte` `car` `bool` `flu` `dobro` |
 | Valores | `verdade` `falso` |
-| Controle | `se` `senao` (ou `senão`) `enquanto` (ou `enq`) `por` `pare` `continue` `retorne` |
-| Exceções | `tentar` `pegar` `lancar` (ou `lançar`) |
+| Controle | `se` `senao` (ou `senão`) `escolher` `caso` `enquanto` (ou `enq`) `por` `pare` `continue` `retorne` |
+| Exceções | `tentar` `pegar` `lancar` |
 | Memória | `novo` `apagar` |
 | Declaração | `final` `estatico` `enum` `herda` `representante` |
 | Reservada, sem uso hoje | `sem_sinal` |

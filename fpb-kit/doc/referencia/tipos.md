@@ -36,7 +36,7 @@ Todo ponteiro ocupa 8 bytes (um endereço). Escreva `*` depois do tipo:
 | `nulo*` | endereço genérico, sem tipo de elemento |
 | `Nome*` | um espaço (ou classe) chamado `Nome` |
 
-Indexar um ponteiro com `p[i]` anda de `i` em `i` elementos, o endereço é `p + i * tamanho do elemento`. Por isso `nulo*` não pode ser indexado sem uma conversão antes.
+Indexar um ponteiro com `p[i]` anda de `i` em `i` elementos, o endereço é `p + i * tamanho do elemento`. Em `nulo*` não há tamanho de elemento: `p[i]` lê **1 byte** por elemento, como um `car`. Para ler outro tipo, converta antes (`(int*)p`).
 
 ```
 car* texto = "ola";
@@ -196,10 +196,15 @@ bool buscar(PalavraReservada* tabela, car* t, int* saida) {
 
 - Só vale como global (`estatico`). Dentro de funções, `tipo[N]` continua aceitando só tipos de valor.
 - Os valores são números constantes, constantes de `enum` (`TipoToken.SE`, trocadas pelo número antes da análise) e textos literais nos campos `car*`.
+- Campos `longo` aceitam `@funcao` (o endereço da função), e campos `flu` e `dobro` aceitam valores decimais.
 - O tamanho pode ficar de fora quando há lista, e a lista não pode ser vazia. Os elementos que faltam ficam zerados.
 - Use `nome[i].campo` para ler. O nome da tabela também serve como `Nome*`: `buscar(PALAVRAS, "se", r)`.
 - Terminar a lista com um elemento zerado (`{0, 0}`) é um jeito simples de saber onde a tabela acaba, como no exemplo.
-- Ainda não conferido: `@funcao` e campos `flu`/`dobro` dentro dessas listas.
+
+Dois casos são erro de compilação em uma tabela de espaços:
+
+- uma `#classe` cuja hierarquia tem tabela de métodos (`@sobrepor` ou `@exportar`): o objeto precisaria do cabeçalho de 8 bytes, que a lista não preenche;
+- um espaço que tem um campo de outro espaço por valor: a lista dá um valor por campo e não cobre o espaço interno.
 
 ## Constantes
 
@@ -229,7 +234,7 @@ nulo inicio() {
 - Os valores começam em 0 e crescem de 1 em 1. Com `= numero`, o valor é aquele, e os seguintes continuam a partir dele (`CORRENDO` vale 6).
 - Só valem literais numéricos não negativos como valor (`= 5`, `= 0x10`). Uma conta, uma constante ou um número negativo é erro.
 - Cada nome vira uma constante, como um `final int`: não ocupa memória, e cada uso é trocado pelo número. O tipo é `int`.
-- `Nome.A` funciona em qualquer arquivo, depois de incluído o arquivo onde o `enum` foi declarado: a troca é feita antes da análise, pelo pré-processador.
+- `Nome.A` funciona em qualquer arquivo, depois de incluído o arquivo onde o `enum` foi declarado: a troca é feita antes da análise, pelo pré-processador. Só vale **depois da declaração**, também no mesmo arquivo: usar `Cor.VERDE` acima do `enum Cor` não troca o nome.
 - O nome solto (`A`, sem `Nome.`) só vale **no mesmo arquivo**, depois da declaração. Em outro arquivo, use sempre `Nome.A`.
 - O `enum` não é um tipo: não existe variável do tipo `Cor`, use `int`.
 - Nomes repetidos entre `enum`s do mesmo arquivo, ou iguais a uma função ou variável global, são erro.
@@ -335,7 +340,9 @@ O método precisa ter exatamente um parâmetro além de `este` e não pode ser `
 - `1 << 40` não dá o valor esperado, porque o deslocamento usa a largura do lado esquerdo (4 bytes). Escreva `1L << 40`.
 - Uma conta entre dois literais `int` é feita em 4 bytes, mesmo que o destino seja `longo`: `longo x = 2147483647 + 1;` estoura. Use `2147483647L + 1`.
 - `@alinhado(n)` com `n` que não é potência de 2 é erro.
-- `@funcao` na lista de um array global só vale em array de `longo`: em outro tipo de elemento não cabe um endereço de 8 bytes.
+- `@funcao` na lista de um array global só vale em array de `longo` (ou em campo `longo` de uma tabela de espaços): em outro tipo de elemento não cabe um endereço de 8 bytes.
+- Uma tabela global de espaços não aceita classe com tabela de métodos nem espaço com campo de espaço por valor.
 - `int**` e outros ponteiros duplos não existem: só `car**`.
 - `tipo[] x;` sem lista é erro: o tamanho vem da lista.
 - Em um `enum`, o valor não pode ser negativo nem uma conta; e `Cor` não é tipo de variável.
+- `Cor.VERDE` usado antes da declaração do `enum`, mesmo no mesmo arquivo, não é trocado.

@@ -350,4 +350,104 @@ nulo longotex(longo numero, car* buffer) {
         }
         retorne resultado * sinal;
     }
+
+    // inteiro de 64 bits na base dada(2 a 36). Com base 0, decide pelo prefixo: "0x" é hexadecimal, "0" é octal, senão decimal.
+    // Pula espaços, aceita + ou -, e para no primeiro caractere que não é dígito da base. Não confere estouro
+    estatico longo valorlongo(car* txt, int base) {
+        int i = 0;
+        enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
+            i++;
+        }
+        bool negativo = falso;
+        se(txt[i] == '-') {
+            negativo = verdade;
+            i++;
+        } senao se(txt[i] == '+') {
+            i++;
+        }
+        se((base == 0 || base == 16) && txt[i] == '0' && (txt[i + 1] == 'x' || txt[i + 1] == 'X')) {
+            base = 16;
+            i += 2;
+        } senao se(base == 0 && txt[i] == '0') {
+            base = 8;
+        } senao se(base == 0) {
+            base = 10;
+        }
+        longo r = 0;
+        enq(verdade) {
+            car c = txt[i];
+            int d = 99;
+            se(c >= '0' && c <= '9') d = c - '0';
+            senao se(c >= 'a' && c <= 'z') d = c - 'a' + 10;
+            senao se(c >= 'A' && c <= 'Z') d = c - 'A' + 10;
+            se(d >= base) pare;
+            r = r * base + d;
+            i++;
+        }
+        se(negativo) r = 0 - r;
+        retorne r;
+    }
+}
+
+// Classificação de caracteres, só ASCII. Todos os métodos são estaticos: Car.ehLetra(c)
+#classe Car {
+    estatico bool ehDigito(car c) {
+        se(c >= '0' && c <= '9') retorne verdade;
+        retorne falso;
+    }
+
+    estatico bool ehMaiuscula(car c) {
+        se(c >= 'A' && c <= 'Z') retorne verdade;
+        retorne falso;
+    }
+
+    estatico bool ehMinuscula(car c) {
+        se(c >= 'a' && c <= 'z') retorne verdade;
+        retorne falso;
+    }
+
+    // letra ASCII(não conta acentos)
+    estatico bool ehLetra(car c) {
+        se(c >= 'a' && c <= 'z') retorne verdade;
+        se(c >= 'A' && c <= 'Z') retorne verdade;
+        retorne falso;
+    }
+
+    estatico bool ehLetraOuDigito(car c) {
+        se(Car.ehLetra(c)) retorne verdade;
+        retorne Car.ehDigito(c);
+    }
+
+    // dígito hexadecimal: 0-9, a-f, A-F
+    estatico bool ehHex(car c) {
+        se(c >= '0' && c <= '9') retorne verdade;
+        se(c >= 'a' && c <= 'f') retorne verdade;
+        se(c >= 'A' && c <= 'F') retorne verdade;
+        retorne falso;
+    }
+
+    // espaço, tabulação, quebras de linha(códigos 32 e 9 a 13)
+    estatico bool ehEspaco(car c) {
+        se(c == 32) retorne verdade;
+        se(c >= 9 && c <= 13) retorne verdade;
+        retorne falso;
+    }
+
+    estatico car minuscula(car c) {
+        se(c >= 'A' && c <= 'Z') retorne (car)(c + 32);
+        retorne c;
+    }
+
+    estatico car maiuscula(car c) {
+        se(c >= 'a' && c <= 'z') retorne (car)(c - 32);
+        retorne c;
+    }
+
+    // valor de um dígito hexadecimal(0 a 15), ou -1 se não for
+    estatico int valorHex(car c) {
+        se(c >= '0' && c <= '9') retorne c - '0';
+        se(c >= 'a' && c <= 'f') retorne c - 'a' + 10;
+        se(c >= 'A' && c <= 'F') retorne c - 'A' + 10;
+        retorne -1;
+    }
 }

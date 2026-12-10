@@ -1,5 +1,6 @@
 // ~arquivos.fpb
 #incluir "mem.fpb"
+#incluir "texs.fpb"
 #incluir "sischamada.fpb"
 
 #classe Arquivo {
@@ -20,9 +21,28 @@
         a.caminho = caminho;
         retorne a;
     }
+
+    // cria (ou zera) o arquivo para escrita. Devolve nulo em erro.
+    // flags 577 = O_WRONLY(1) | O_CREAT(64) | O_TRUNC(512); permissão 420 = 0644(antes do umask)
+    estatico Arquivo* criar(car* caminho) {
+        int ad = #chamada_sistema ABRIR, -100, caminho, 577, 420;
+        se(ad < 0) retorne nulo;
+        Arquivo* a = malocar(bytes(Arquivo));
+        a.ad = ad;
+        a.caminho = caminho;
+        retorne a;
+    }
     
     estatico bool existe(car* caminho) {
         int ad = #chamada_sistema ABRIR, -100, caminho, 0, 0;
+        se(ad < 0) retorne falso;
+        #chamada_sistema FECHAR, ad;
+        retorne verdade;
+    }
+
+    // verdade se o caminho é uma pasta: O_DIRECTORY(16384 no ARM64) só abre pastas
+    estatico bool ehPasta(car* caminho) {
+        int ad = #chamada_sistema ABRIR, -100, caminho, 16384, 0;
         se(ad < 0) retorne falso;
         #chamada_sistema FECHAR, ad;
         retorne verdade;
@@ -54,8 +74,82 @@
         retorne #chamada_sistema LER_LINK, -100, caminho, buffer, tam;
     }
 
+    // lê o descritor até o fim(serve para arquivo, pipe e stdin, que não têm tamanho conhecido).
+    // Devolve um texto novo terminado em 0(libere com mliberar), ou nulo em erro.
+    // Se tamSaida não for nulo, recebe a quantidade de bytes lidos(sem o 0).
+    estatico car* lerAd(int ad, longo* tamSaida) {
+        longo cap = 4096;
+        longo n = 0;
+        car* buf = (car*)malocar(cap);
+        se(buf == nulo) retorne nulo;
+        enq(verdade) {
+            se(n + 1 >= cap) {
+                longo nova = cap * 2;
+                car* maior = (car*)mrealocar(buf, nova);
+                se(maior == nulo) {
+                    mliberar(buf);
+                    retorne nulo;
+                }
+                buf = maior;
+                cap = nova;
+            }
+            longo ender = (longo)buf + n;
+            longo l = #chamada_sistema LER, ad, ender, cap - n - 1;
+            se(l < 0) {
+                mliberar(buf);
+                retorne nulo;
+            }
+            se(l == 0) pare;
+            n += l;
+        }
+        buf[n] = 0;
+        se(tamSaida != nulo) tamSaida[0] = n;
+        retorne buf;
+    }
+
+    // conteúdo inteiro de um arquivo. Mesmas regras de lerAd. Devolve nulo se não abrir
+    estatico car* lerTudo(car* caminho, longo* tamSaida) {
+        int ad = #chamada_sistema ABRIR, -100, caminho, 0, 0;
+        se(ad < 0) retorne nulo;
+        car* r = Arquivo.lerAd(ad, tamSaida);
+        #chamada_sistema FECHAR, ad;
+        retorne r;
+    }
+
+    // tudo o que vier na entrada padrão. Mesmas regras de lerAd
+    estatico car* lerEntrada(longo* tamSaida) {
+        retorne Arquivo.lerAd(0, tamSaida);
+    }
+
+    // cria o arquivo, grava os bytes e fecha. Devolve falso em erro
+    estatico bool escreverTudo(car* caminho, nulo* dados, longo tam) {
+        Arquivo* a = Arquivo.criar(caminho);
+        se(a == nulo) retorne falso;
+        bool ok = a.escrever(dados, tam);
+        a.fechar();
+        apagar a;
+        retorne ok;
+    }
+
     longo ler(nulo* buffer, longo tam) {
         retorne #chamada_sistema LER, este.ad, buffer, tam;
+    }
+
+    // grava os tam bytes(repete se o sistema gravar só uma parte). Falso em erro
+    bool escrever(nulo* buffer, longo tam) {
+        longo feito = 0;
+        enq(feito < tam) {
+            longo ender = (longo)buffer + feito;
+            longo r = #chamada_sistema ESCREVER, este.ad, ender, tam - feito;
+            se(r <= 0) retorne falso;
+            feito += r;
+        }
+        retorne verdade;
+    }
+
+    // grava um texto terminado em 0, sem o 0
+    bool escreverTex(car* txt) {
+        retorne este.escrever(txt, textam(txt));
     }
 
     nulo fechar() {

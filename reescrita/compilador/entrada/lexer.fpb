@@ -1,0 +1,28 @@
+// compilador/entrada/lexer.fpb
+#incluir "~vetores.fpb"
+#incluir "~texs.fpb"
+#incluir "diagnostico.fpb"
+
+enum TipoToken { ALVO, TEXTO, IDENTIFICADOR, NUMERO, FIM_ARQUIVO }
+
+#espaco Token {
+    int tipo;
+    car* valor;
+    int arquivo, linha, coluna, tam;
+}
+
+#classe Lexer {
+    car* fonte;
+    int idArquivo;
+
+    Lexer(car* texto, int id) {
+        fonte = texto;
+        idArquivo = id;
+    }
+
+    // carcaça: devolve a lista de tokens
+    Vetor<Token>* tokenizar() {
+        Vetor<Token>* tokens = novo Vetor<Token>();
+        retorne tokens;
+    }
+}

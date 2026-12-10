@@ -324,20 +324,58 @@ public:
         return t;
     }
 
+    // lê o que vem depois de '\' (a barra já foi consumida) e devolve o byte.
+    // Aceita: \n \t \r \a \b \f \v \e(27), \xNN(1 ou 2 dígitos hexadecimais) e octal \N, \NN, \NNN (\0 vale 0, \033 vale 27).
+    // Qualquer outro caractere vale ele mesmo (\\ \' \" ...).
+    unsigned char lerEscape(int linhaAtual) {
+        char e = avancar();
+        switch(e) {
+            case 'n': return '\n';
+            case 't': return '\t';
+            case 'r': return '\r';
+            case 'a': return 7;
+            case 'b': return 8;
+            case 'f': return 12;
+            case 'v': return 11;
+            case 'e': return 27;
+            default: break;
+        }
+        if(e == 'x') {
+            int valor = 0;
+            int digitos = 0;
+            while(digitos < 2 && !fimDoArquivo()) {
+                char h = atual();
+                int d;
+                if(h >= '0' && h <= '9') d = h - '0';
+                else if(h >= 'a' && h <= 'f') d = h - 'a' + 10;
+                else if(h >= 'A' && h <= 'F') d = h - 'A' + 10;
+                else break;
+                avancar();
+                valor = valor * 16 + d;
+                digitos++;
+            }
+            if(digitos == 0) erro("esperado ao menos um dígito hexadecimal depois de '\\x'", linhaAtual, colunaToken, 1);
+            return (unsigned char)valor;
+        }
+        if(e >= '0' && e <= '7') {
+            int valor = e - '0';
+            int digitos = 1;
+            while(digitos < 3 && !fimDoArquivo() && atual() >= '0' && atual() <= '7') {
+                valor = valor * 8 + (avancar() - '0');
+                digitos++;
+            }
+            return (unsigned char)valor;
+        }
+        return (unsigned char)e;
+    }
+
     Token lerTexto(int linhaAtual) {
         avancar(); // abre aspas
         std::string texto;
         while(!fimDoArquivo() && atual() != '"') {
             char c = avancar();
             if(c == '\\' && !fimDoArquivo()) {
-                char escapado = avancar();
-                switch(escapado) {
-                    case 'n': texto.push_back('\n'); break;
-                    case 't': texto.push_back('\t'); break;
-                    case '"': texto.push_back('"'); break;
-                    case '\\': texto.push_back('\\'); break;
-                    default: texto.push_back(escapado); break;
-                }
+                texto.push_back((char)lerEscape(linhaAtual));
             } else {
                 texto.push_back(c);
             }
@@ -353,7 +391,7 @@ public:
         return t;
     }
 
-    // le um literal de caractere: 'x' ou '\n', '\t', '\\', '\''. Vira um
+    // le um literal de caractere: 'x' ou um escape('\n', '\r', '\e', '\x1b', '\033'...: ver lerEscape). Vira um
     // token NUMERO com o valor numerico do byte como texto(ex: 'A' -> "65"),
     // assim o parser/AST nao precisam de um tipo de expressao novo: um
     // literal de caractere e so um jeito mais legivel de escrever um
@@ -366,16 +404,7 @@ public:
         unsigned char valor;
         char c = avancar();
         if(c == '\\' && !fimDoArquivo()) {
-            char escapado = avancar();
-            switch(escapado) {
-                case 'n': valor = '\n'; break;
-                case 't': valor = '\t'; break;
-                case '0': valor = '\0'; break;
-                case '\'': valor = '\''; break;
-                case '"': valor = '"'; break;
-                case '\\': valor = '\\'; break;
-                default: valor = (unsigned char)escapado; break;
-            }
+            valor = lerEscape(linhaAtual);
         } else {
             valor = (unsigned char)c;
         }

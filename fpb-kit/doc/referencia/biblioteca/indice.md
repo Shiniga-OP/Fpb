@@ -12,12 +12,13 @@ As bibliotecas que vêm com o `fpbc`. Todas ficam na pasta apontada por `FPB_RAI
 | `impressao.md` | `impressao.fpb` | escrever na tela e na saída de erro, `escreverf`, sair do programa |
 | `formato.md` | `formato.fpb` | o formatador (`%i`, `%t`...) usado por `escreverf` e `Acumulador.addf` |
 | `mem.md` | `mem.fpb` | `malocar`, `mliberar`, `mrealocar`, `mzerar`, `mcopiar`, `mmover`, `mcomparar`, modo arena (`__ARENA`), depuração com `__MEMDEBUG` |
-| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto e conversão, `ler_car` |
+| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto, busca (`texacha`, `texcontem`) e conversão, `ler_car` |
 | `acumulador.md` | `acumulador.fpb` | a classe `Acumulador`: buffer de texto que cresce sozinho, com chamadas encadeáveis e busca |
 | `vetores.md` | `vetores.fpb` | o modelo `Vetor<T>` |
 | `mapa.md` | `mapa.fpb` | o modelo `Mapa<K, V>`: tabela de espalhamento (chave genérica, modo texto) |
 | `mat.md` | `mat.fpb` | a classe `Mat`: aleatórios, exponencial, raiz, seno, ativações, bits de flutuantes |
 | `arquivos.md` | `arquivos.fpb` | a classe `Arquivo`: abrir, ler, escrever e operações de pasta |
+| `caminho.md` | `caminho.fpb` | a classe `Caminho`: operações sobre o texto de um caminho (pasta, nome sem extensão) |
 | `threads.md` | `threads.fpb` | linhas de execução e armazenamento local |
 | `sischamada.md` | `sischamada.fpb` | os nomes das chamadas de sistema |
 | `sistema.md` | `sistema.fpb` | relógio, `dormir`, `pid`, `tid`, pasta atual, `ioctl`, escrita bruta, `executar` (roda um comando) |
@@ -40,6 +41,8 @@ sistema -> sischamada
 arquivos -> mem
 arquivos -> texs
 arquivos -> sischamada
+caminho -> arquivos
+caminho -> acumulador
 mapa -> mem
 mapa -> texs
 ```
@@ -55,5 +58,5 @@ Inclua sempre explicitamente o que você usa: o código fica mais claro e não d
 
 - Nomes em português, sem acento nas funções (`escreverl`, `malocar`).
 - Funções soltas usam prefixos curtos: `escrever...`, `m...` (memória), `tex...` (texto), `th...` (threads).
-- Classes só com métodos `estatico` (`Mat`, `EGL`, `GL20`, `Sistema`, `Numeros`, `Car`) servem como espaço de nomes: não se cria objeto delas.
+- Classes só com métodos `estatico` (`Mat`, `EGL`, `GL20`, `Sistema`, `Numeros`, `Car`, `Caminho`) servem como espaço de nomes: não se cria objeto delas.
 - Só `malocar` avisa falta de memória (devolve `0`). Nenhuma outra biblioteca confere isso, nem os limites de vetor. Quem chama é responsável.

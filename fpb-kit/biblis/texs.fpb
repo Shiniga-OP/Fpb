@@ -1,6 +1,6 @@
 // ~texs.fpb
 #classe Texto {
-    representante car* txt;
+    representante car* dados;
     longo tam;
 
     Texto(car* lit) {
@@ -8,13 +8,13 @@
     }
 
     nulo copiar(Texto* origem) {
-        se(este.txt != 0) mliberar(este.txt);
-        este.preencher(origem.txt);
+        se(este.dados != 0) mliberar(este.dados);
+        este.preencher(origem.dados);
     }
 
     ~Texto() {
-        se(este.txt != 0) mliberar(este.txt);
-        este.txt = 0;
+        se(este.dados != 0) mliberar(este.dados);
+        este.dados = 0;
         este.tam = 0;
     }
 
@@ -22,7 +22,7 @@
         longo n = textam(lit);
         car* buf = malocar(n + 1);
         por(longo i = 0; i <= n; i++) buf[i] = lit[i];
-        este.txt = buf;
+        este.dados = buf;
         este.tam = n;
     }
 
@@ -30,8 +30,8 @@
         longo total = este.tam + outro.tam;
         Texto* r = malocar(bytes(Texto));
         car* buf = malocar(total + 1);
-        car* a = este.txt;
-        car* b = outro.txt;
+        car* a = este.dados;
+        car* b = outro.dados;
         longo i = 0;
         enq(i < este.tam) {
             buf[i] = a[i];
@@ -43,13 +43,13 @@
             j++;
         }
         buf[total] = 0;
-        r.txt = buf;
+        r.dados = buf;
         r.tam = total;
         retorne r;
     }
 
     bool igual(Texto* outro) {
-        retorne texcomp(este.txt, outro.txt);
+        retorne texcomp(este.dados, outro.dados);
     }
 }
 
@@ -112,6 +112,23 @@ bool texcomp(car* txt1, car* txt2) {
     se(txt2[i] != 0) retorne falso;
     
     retorne verdade;
+}
+
+// posição da primeira ocorrência de trecho em txt, ou -1. Um trecho vazio acha na posição 0
+int texacha(car* txt, car* trecho) {
+    int m = textam(trecho);
+    se(m == 0) retorne 0;
+    int n = textam(txt);
+    por(int i = 0; i + m <= n; i++) {
+        int j = 0;
+        enq(j < m && txt[i + j] == trecho[j]) j++;
+        se(j == m) retorne i;
+    }
+    retorne -1;
+}
+
+bool texcontem(car* txt, car* trecho) {
+    retorne texacha(txt, trecho) >= 0;
 }
 
 nulo inttex(int numero, car* buffer) {

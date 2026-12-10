@@ -1,0 +1,11 @@
+// compilador/otimi/otimizador.fpb
+#incluir "../ir/ir.fpb"
+
+#classe Otimizador {
+    int nivel;
+    bool verboso;
+
+    // carcaça
+    nulo executar(ProgramaIR* programa) {
+    }
+}

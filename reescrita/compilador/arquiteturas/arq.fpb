@@ -1,0 +1,14 @@
+// compilador/arquiteturas/arq.fpb
+#incluir "../ir/ir.fpb"
+
+// para adicionar uma nova arquitetura: crie uma classe que herde desta, sobreponha os métodos
+// e registre-a em obterArquitetura (fpbc.fpb).
+#classe Arquitetura {
+    car* nome() {
+        retorne "";
+    }
+
+    car* gerarAssembly(ProgramaIR* programa) {
+        retorne "";
+    }
+}

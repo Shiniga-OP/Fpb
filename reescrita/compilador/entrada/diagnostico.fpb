@@ -1,0 +1,69 @@
+// compilador/entrada/diagnostico.fpb
+#incluir "~impressao.fpb"
+#incluir "~acumulador.fpb"
+#incluir "~mem.fpb"
+
+estatico car* ERRO_LEXICO = "erro léxico";
+estatico car* ERRO_SINTAXE = "erro de sintaxe";
+estatico car* ERRO_PRE = "erro de pré-processamento";
+estatico car* ERRO_INCLUSAO = "erro de inclusão";
+estatico car* ERRO_SEMANTICO = "erro semântico";
+
+// o que se lança com "lancar": com posição (comPosicao) ou simples (só a mensagem).
+// "coluna" é em bytes, base 1; "tam" é o tamanho do trecho em bytes.
+#espaco ErroCompilacao {
+    bool comPosicao;
+    car* tipo;
+    car* mensagem;
+    int arquivo, linha, coluna, tam;
+    car* nota;
+}
+
+estatico int totalDiag = 0;
+
+int totalDiagnosticos() {
+    retorne totalDiag;
+}
+
+// carcaça: só conta
+nulo registrarDiagnostico(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam) {
+    totalDiag++;
+}
+
+nulo registrarDiagnosticoErro(ErroCompilacao* e) {
+    registrarDiagnostico(e.tipo, e.mensagem, e.arquivo, e.linha, e.coluna, e.tam);
+}
+
+// carcaça
+nulo imprimirDiagnosticos() {
+}
+
+// carcaça: formato "linha:colIni:colFim:E:mensagem", base 0
+nulo imprimirDiagnosticosEditor(int arquivoPrincipal) {
+}
+
+nulo imprimirErroSimples(car* mensagem) {
+    escreverfErro("erro: %t\n", mensagem);
+}
+
+nulo falhar(car* mensagem) {
+    ErroCompilacao* e = novo ErroCompilacao;
+    e.mensagem = mensagem;
+    lancar e;
+}
+
+nulo falhar2(car* parte1, car* parte2) {
+    Acumulador* a = novo Acumulador;
+    a.add_tex(parte1).add_tex(parte2);
+    ErroCompilacao* e = novo ErroCompilacao;
+    e.mensagem = a.texto();
+    lancar e;
+}
+
+// guarda o texto de cada arquivo lido, pra mostrar o trecho do erro depois.
+#classe RegistroFontes {
+    // carcaça: devolve o id do arquivo
+    estatico int registrar(car* caminho, car* conteudo, bool ehBiblioteca) {
+        retorne 0;
+    }
+}

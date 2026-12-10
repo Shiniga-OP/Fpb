@@ -1,0 +1,11 @@
+// compilador/ir/ir.fpb
+#incluir "~vetores.fpb"
+
+#espaco FuncaoIR {
+    bool ehExportada;
+}
+
+#espaco ProgramaIR {
+    bool ehBibli;
+    Vetor<FuncaoIR> funcoes;
+}

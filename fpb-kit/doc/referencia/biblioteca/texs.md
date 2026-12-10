@@ -16,6 +16,8 @@ A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*`
 | `bool texcomp(car* txt1, car* txt2)` | `verdade` se os dois textos são iguais |
 | `int caridcs(car* txt, car c)` | quantas vezes `c` aparece |
 | `int caridc(car* txt, car c)` | posição da primeira ocorrência de `c`, ou `-1` se não existe |
+| `int texacha(car* txt, car* trecho)` | posição da primeira ocorrência de `trecho` em `txt`, ou `-1`; um `trecho` vazio acha na posição 0 |
+| `bool texcontem(car* txt, car* trecho)` | `verdade` se `trecho` aparece em `txt` |
 | `nulo inttex(int numero, car* buffer)` | escreve o número, em decimal, em `buffer` |
 | `nulo longotex(longo numero, car* buffer)` | escreve o número de 64 bits, em decimal, em `buffer` |
 | `nulo dobrotex(dobro numero, int casas, car* buffer)` | escreve o decimal com `casas` casas |
@@ -26,6 +28,8 @@ A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*`
 int n = textam("ola");         // 3
 int p = caridc("ola", 'l');    // 1
 bool ok = texcomp("a", "a");   // verdade
+int q = texacha("bananas", "nas"); // 4
+se(texcontem("bananas", "ana")) { }  // verdade
 car[24] saida;
 inttex(-305, saida);           // "-305"
 longotex(8100000000, saida);   // "8100000000"
@@ -90,7 +94,7 @@ Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao 
 
 ```
 #classe Texto {
-    representante car* txt;
+    representante car* dados;
     longo tam;
 }
 ```
@@ -112,9 +116,10 @@ escreverl(completo);
 se(nome.igual(sobrenome)) { escreverl("iguais"); }
 ```
 
-- Por ser `representante`, `t[i]` lê o caractere `i`, e passar `t` onde se espera `car*` entrega `t.txt` (veja `classes.md`).
+- Por ser `representante`, `t[i]` lê o caractere `i`, e passar `t` onde se espera `car*` entrega `t.dados` (veja `classes.md`).
 - `Texto t = "abc";` funciona pela conversão do construtor de 1 parâmetro.
 - O campo `tam` é a quantidade de caracteres, sem o 0 final.
+- Como tem `dados` e `tam`, um `Texto` pode ser percorrido com `por(car c : t) { ... }` (veja `comandos.md`).
 - `nome + sobrenome` usa `somar`: o resultado é um temporário que passa para quem recebe, sem cópia.
 
 Para montar um texto em partes, veja `acumulador.md`.
@@ -143,8 +148,9 @@ car m = Car.minuscula('Q');   // 'q'
 
 - `caridc` e `caridcs` não enxergam o 0 final: `caridc(txt, 0)` dá `-1`. Para o tamanho, use `textam`.
 - `texcomp` só diz se são iguais; não ordena.
+- `texacha` e `texcontem` buscam em textos terminados em 0: não enxergam bytes 0 no meio. Para buscar em um `Acumulador`, use `acha` e `contem` dele.
 - `ambobter` compara o nome inteiro, até o `=`: `"HOM"` não acha `HOME`.
-- `Texto c;` (sem valor) deixa `txt` e `tam` em zero: pode ser destruído com segurança, mas não pode ser lido.
+- `Texto c;` (sem valor) deixa `dados` e `tam` em zero: pode ser destruído com segurança, mas não pode ser lido.
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
 - `somar` e `igual` recebem `Texto*`; comparar um `Texto` com um `car*` exige criar antes um `Texto`.
 - `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.

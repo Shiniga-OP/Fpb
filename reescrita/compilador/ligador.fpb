@@ -1,0 +1,88 @@
+// compilador/ligador.fpb
+#incluir "~acumulador.fpb"
+#incluir "~arquivos.fpb"
+#incluir "~sistema.fpb"
+#incluir "~texs.fpb"
+#incluir "~vetores.fpb"
+
+estatico car* montador = "as";
+estatico car* ligador = "ld";
+
+#espaco ParametrosLigacao {
+    bool ehBibli;
+    bool temExportada;
+    bool alvoAndroid;
+    bool usarPie;
+    // nulo = descobre sozinho
+    car* interprete;
+    // "-L<pasta> -rpath <pasta> " do "-rota"
+    car* pastasExtras;
+    // nulo = padrão do ld. Senão vira "-Ttext=" no executável
+    car* enderecoBase;
+    // só biblioteca: pasta com os lib<nome>.so vazios (ver criarStubsBibliotecas)
+    car* pastaStubs;
+    // nomes das "#ligar"
+    Vetor<car*>* ligacoes;
+}
+
+// carcaça: lê o PT_INTERP de um ELF 64 bits. Devolve "" se o binário for estático ou não for ELF 64 bits.
+car* descobrirInterprete(car* caminhoElf) {
+    retorne "";
+}
+
+// carcaça: "-L<pasta>" pra cada pasta do LD_LIBRARY_PATH e pra "<pasta do ld>/../lib".
+car* descobrirPastasBiblis() {
+    retorne "";
+}
+
+// biblioteca (.so): cada "#ligar" vira um lib<nome>.so vazio em "pasta", só pra o ld resolver os "-l" no link.
+nulo criarStubsBibliotecas(car* pasta, Vetor<car*>* ligacoes) {
+    Arquivo.criarPasta(pasta);
+    Acumulador* caminho = novo Acumulador;
+    caminho.add_tex(pasta).add_tex("/vazio.s");
+    Arquivo.escreverTudo(caminho.texto(), "", 0);
+    Acumulador* cmd = novo Acumulador;
+    cmd.add_tex(montador).add_tex(" ").add_tex(pasta).add_tex("/vazio.s -o ").add_tex(pasta).add_tex("/vazio.o");
+    Sistema.executar(cmd.texto());
+    por(int i = 0; i < ligacoes.tam; i++) {
+        car* nome = ligacoes.dados[i];
+        cmd.limpar();
+        cmd.add_tex(ligador).add_tex(" -shared -soname lib").add_tex(nome).add_tex(".so ");
+        cmd.add_tex(pasta).add_tex("/vazio.o -o ").add_tex(pasta).add_tex("/lib").add_tex(nome).add_tex(".so");
+        Sistema.executar(cmd.texto());
+    }
+}
+
+// comando completo do ld: executável (-e inicio, linker dinâmico, PIE, rotas) ou biblioteca (-shared contra os stubs).
+// quem chama libera o resultado com apagar.
+Acumulador* montarComandoLigar(ParametrosLigacao* p, car* caminhoObjeto, car* caminhoSaida) {
+    Acumulador* c = novo Acumulador;
+    c.add_tex(ligador).add_tex(" ");
+    se(p.ehBibli) {
+        c.add_tex("-shared -z max-page-size=16384 -L").add_tex(p.pastaStubs).add_tex(" --no-as-needed ");
+    } senao {
+        c.add_tex("-e inicio -z max-page-size=16384 ");
+        se(p.enderecoBase != nulo) {
+            c.add_tex("-Ttext=").add_tex(p.enderecoBase).add_tex(" ");
+        }
+        se(p.ligacoes != nulo && p.ligacoes.tam > 0) {
+            c.add_tex("--no-as-needed ");
+            se(p.alvoAndroid) p.usarPie = verdade;
+            se(p.interprete == nulo) p.interprete = descobrirInterprete("/proc/self/exe");
+            se(textam(p.interprete) > 0) {
+                c.add_tex("-dynamic-linker ").add_tex(p.interprete).add_tex(" ");
+                se(texcontem(p.interprete, "linker")) p.usarPie = verdade;
+            }
+            c.add_tex(descobrirPastasBiblis()).add_tex(p.pastasExtras);
+        }
+        se(p.usarPie) c.add_tex("-pie ");
+        se(p.temExportada) c.add_tex("--export-dynamic ");
+    }
+    se(p.ligacoes != nulo) {
+        por(int i = 0; i < p.ligacoes.tam; i++) {
+            c.add_tex("-l").add_tex(p.ligacoes.dados[i]).add_tex(" ");
+        }
+    }
+    c.add_tex(caminhoObjeto).add_tex(" -o ").add_tex(caminhoSaida);
+    retorne c;
+}

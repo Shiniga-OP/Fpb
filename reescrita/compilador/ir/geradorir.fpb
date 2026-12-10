@@ -1,0 +1,31 @@
+// compilador/ir/geradorir.fpb
+#incluir "~vetores.fpb"
+#incluir "../entrada/diagnostico.fpb"
+#incluir "../entrada/lexer.fpb"
+#incluir "../entrada/ast.fpb"
+#incluir "../analise/preprocessador.fpb"
+#incluir "ir.fpb"
+
+#classe CarregadorBiblis {
+    Preprocessador* preprocessador;
+
+    // carcaça: lê as bibliotecas e expande os modelos antes do parse do principal
+    nulo prepararPrincipal(Vetor<Token>* tokens, car* diretorioBase) {
+    }
+}
+
+#classe GeradorIR {
+    CarregadorBiblis carregador;
+    // nomes das "#ligar"
+    Vetor<car*> ligacoes;
+
+    GeradorIR(Preprocessador* pre) {
+        carregador.preprocessador = pre;
+    }
+
+    // carcaça
+    ProgramaIR* gerar(Programa* programa) {
+        ProgramaIR* ir = novo ProgramaIR;
+        retorne ir;
+    }
+}

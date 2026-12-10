@@ -1,0 +1,20 @@
+// compilador/analise/analisador.fpb
+#incluir "~vetores.fpb"
+#incluir "../entrada/diagnostico.fpb"
+#incluir "../entrada/lexer.fpb"
+#incluir "../entrada/ast.fpb"
+
+#classe Analisador {
+    Vetor<Token>* tokens;
+    int pos;
+
+    Analisador(Vetor<Token>* lista) {
+        tokens = lista;
+    }
+
+    // carcaça
+    Programa* analisar() {
+        Programa* programa = novo Programa;
+        retorne programa;
+    }
+}

@@ -78,7 +78,116 @@ inline void Analisador::analisarPartePor(std::vector<Comando>& destino, bool ehI
 }
 
 // analisa: por(inicio; condicao; passo) BLOCO. Inicio e passo podem ser vazios.
+//
+// Também aceita a forma sobre um objeto: por(Tipo x : objeto) { ... }. Ela é reescrita em tokens, antes da análise,
+// para o "por" comum(o gerador não sabe que ela existe). O objeto precisa ter os campos "dados" e "tam"(como Vetor e
+// Acumulador) e ser uma variável ou uma cadeia de campos(a, a.b, a.b.c): é repetido no teste e no corpo, então não
+// pode ter efeito colateral.
+//   por(int x : v) { ... }    vira  por(longo $iN = 0; $iN < v.tam; $iN++) { int x = v.dados[$iN]; ... }
+//   por(Foo f : v) { ... }    vira  por(longo $iN = 0; $iN < v.tam; $iN++) { Foo* f = v.dados + $iN; ... }
+// Quando o tipo é um nome de espaço sem '*'(Foo), "f" é o endereço do elemento dentro do vetor(sem cópia, e
+// f.campo = ... altera o elemento). Nos outros tipos(int, car*, Foo*...) "x" é uma cópia do valor do elemento.
 inline ComandoPor Analisador::analisarPor() {
+    if(pos + 1 < tokens.size() && tokens[pos + 1].tipo == TipoToken::ABRE_PARENTESE) {
+        size_t abre = pos + 1;
+        size_t fecha = 0;
+        size_t doisPontos = 0;
+        bool achouDoisPontos = false;
+        bool temPontoVirgula = false;
+        int profundidade = 0;
+        for(size_t j = abre; j < tokens.size() && tokens[j].tipo != TipoToken::FIM_ARQUIVO; j++) {
+            TipoToken t = tokens[j].tipo;
+            if(t == TipoToken::ABRE_PARENTESE) {
+                profundidade++;
+            } else if(t == TipoToken::FECHA_PARENTESE) {
+                profundidade--;
+                if(profundidade == 0) {
+                    fecha = j;
+                    break;
+                }
+            } else if(profundidade == 1 && t == TipoToken::PONTO_VIRGULA) {
+                temPontoVirgula = true;
+            } else if(profundidade == 1 && t == TipoToken::DOIS_PONTOS && !achouDoisPontos) {
+                achouDoisPontos = true;
+                doisPontos = j;
+            }
+        }
+        // sem ';' no cabeçalho e com ':' no nível de cima: forma sobre objeto(um ternário do "por" comum sempre tem ';')
+        if(fecha != 0 && !temPontoVirgula && achouDoisPontos) {
+            size_t inicioTipo = abre + 1;
+            size_t idxNome = doisPontos - 1;
+            if(idxNome <= inicioTipo || tokens[idxNome].tipo != TipoToken::IDENTIFICADOR) erro("esperado 'Tipo nome : objeto' no 'por'");
+            size_t quantosObjeto = fecha - doisPontos - 1;
+            if(quantosObjeto == 0 || quantosObjeto % 2 == 0) erro("o objeto do 'por ... :' precisa ser uma variável ou campos encadeados (v, a.b, a.b.c)");
+            for(size_t j = doisPontos + 1; j < fecha; j++) {
+                bool deveSerNome = ((j - doisPontos - 1) % 2) == 0;
+                if(tokens[j].tipo != (deveSerNome ? TipoToken::IDENTIFICADOR : TipoToken::PONTO)) {
+                    erro("o objeto do 'por ... :' precisa ser uma variável ou campos encadeados (v, a.b, a.b.c)");
+                }
+            }
+            if(fecha + 1 >= tokens.size() || tokens[fecha + 1].tipo != TipoToken::ABRE_CHAVE) erro("o corpo do 'por ... :' precisa estar entre chaves");
+
+            bool elementoEspaco = tokens[inicioTipo].tipo == TipoToken::IDENTIFICADOR && tokens[idxNome - 1].tipo != TipoToken::VEZES;
+            std::vector<Token> tipoTokens(tokens.begin() + inicioTipo, tokens.begin() + idxNome);
+            std::vector<Token> objetoTokens(tokens.begin() + doisPontos + 1, tokens.begin() + fecha);
+            Token nomeToken = tokens[idxNome];
+            Token molde = tokens[pos];
+            std::string indice = "$i" + std::to_string(pos);
+            auto tk = [&](TipoToken tipo, const std::string& valor) {
+                Token novo = molde;
+                novo.tipo = tipo;
+                novo.valor = valor;
+                return novo;
+            };
+            auto objeto = [&](std::vector<Token>& destino) {
+                destino.insert(destino.end(), objetoTokens.begin(), objetoTokens.end());
+            };
+
+            // por(longo $iN = 0; $iN < objeto.tam; $iN++)
+            std::vector<Token> cabecalho;
+            cabecalho.push_back(tk(TipoToken::POR, "por"));
+            cabecalho.push_back(tk(TipoToken::ABRE_PARENTESE, "("));
+            cabecalho.push_back(tk(TipoToken::LONGO, "longo"));
+            cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, indice));
+            cabecalho.push_back(tk(TipoToken::IGUAL, "="));
+            cabecalho.push_back(tk(TipoToken::NUMERO, "0"));
+            cabecalho.push_back(tk(TipoToken::PONTO_VIRGULA, ";"));
+            cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, indice));
+            cabecalho.push_back(tk(TipoToken::MENOR, "<"));
+            objeto(cabecalho);
+            cabecalho.push_back(tk(TipoToken::PONTO, "."));
+            cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, "tam"));
+            cabecalho.push_back(tk(TipoToken::PONTO_VIRGULA, ";"));
+            cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, indice));
+            cabecalho.push_back(tk(TipoToken::MAIS_MAIS, "++"));
+            cabecalho.push_back(tk(TipoToken::FECHA_PARENTESE, ")"));
+
+            // Tipo x = objeto.dados[$iN];     ou, para espaço por valor,     Tipo* x = objeto.dados + $iN;
+            std::vector<Token> declaracao;
+            declaracao.insert(declaracao.end(), tipoTokens.begin(), tipoTokens.end());
+            if(elementoEspaco) declaracao.push_back(tk(TipoToken::VEZES, "*"));
+            declaracao.push_back(nomeToken);
+            declaracao.push_back(tk(TipoToken::IGUAL, "="));
+            objeto(declaracao);
+            declaracao.push_back(tk(TipoToken::PONTO, "."));
+            declaracao.push_back(tk(TipoToken::IDENTIFICADOR, "dados"));
+            if(elementoEspaco) {
+                declaracao.push_back(tk(TipoToken::MAIS, "+"));
+                declaracao.push_back(tk(TipoToken::IDENTIFICADOR, indice));
+            } else {
+                declaracao.push_back(tk(TipoToken::ABRE_COLCHETE, "["));
+                declaracao.push_back(tk(TipoToken::IDENTIFICADOR, indice));
+                declaracao.push_back(tk(TipoToken::FECHA_COLCHETE, "]"));
+            }
+            declaracao.push_back(tk(TipoToken::PONTO_VIRGULA, ";"));
+
+            // primeiro o que vem depois do '{'(índice maior), depois troca o cabeçalho antigo pelo novo
+            tokens.insert(tokens.begin() + fecha + 2, declaracao.begin(), declaracao.end());
+            tokens.erase(tokens.begin() + pos, tokens.begin() + fecha + 1);
+            tokens.insert(tokens.begin() + pos, cabecalho.begin(), cabecalho.end());
+        }
+    }
+
     consumir(TipoToken::POR, "esperado 'por'");
     consumir(TipoToken::ABRE_PARENTESE, "esperado '(' após 'por'");
 

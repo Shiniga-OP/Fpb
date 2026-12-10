@@ -1,0 +1,19 @@
+// compilador/arquiteturas/arm64/arm64.fpb
+#incluir "../arq.fpb"
+
+// traduz a IR genérica para assembly ARM64
+#classe ARM64 herda Arquitetura {
+    // usado pra gerar labels únicos (ex: desvios de se/enquanto)
+    int contadorRotulos;
+
+    @sobrepor
+    car* nome() {
+        retorne "arm64";
+    }
+
+    // carcaça
+    @sobrepor
+    car* gerarAssembly(ProgramaIR* programa) {
+        retorne "";
+    }
+}

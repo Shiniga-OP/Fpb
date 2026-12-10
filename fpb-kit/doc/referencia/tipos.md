@@ -64,7 +64,18 @@ car primeira = texto[0];
 | booleano | `verdade`, `falso` | número 1 e 0 |
 | texto | `"ola\n"` | `car*` (aponta para dado estático) |
 
-Escapes aceitos em texto: `\n`, `\t`, `\"` e `\\`. Em caractere: `\n`, `\t`, `\0`, `\'`, `\"` e `\\`.
+Escapes aceitos, iguais em texto e em caractere:
+
+| Escape | Vale |
+|---|---|
+| `\n` `\t` `\r` | quebra de linha (10), tabulação (9), retorno de carro (13) |
+| `\a` `\b` `\f` `\v` | 7, 8, 12 e 11 |
+| `\e` | 27 (ESC): `"\e[1m"` liga o negrito em um terminal |
+| `\xNN` | o byte `NN` em hexadecimal, com 1 ou 2 dígitos: `\x1b` vale 27 |
+| `\N`, `\NN`, `\NNN` | o byte em octal, com 1 a 3 dígitos: `\0` vale 0 e `\033` vale 27 |
+| `\\` `\'` `\"` | a própria barra, a aspa simples e a aspa dupla |
+
+Qualquer outro caractere depois da barra vale ele mesmo. `\x` sem nenhum dígito hexadecimal depois é erro. Um `\0` dentro de um texto grava mesmo o byte 0 no meio dele: funções que leem até o 0 final (`textam`, `escrever`) param ali.
 
 O sufixo `L` força um literal inteiro a ter 8 bytes. Sem ele, o literal é `int`, a não ser que não caiba em 32 bits com sinal.
 

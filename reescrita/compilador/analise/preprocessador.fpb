@@ -1,0 +1,19 @@
+// compilador/analise/preprocessador.fpb
+#incluir "~vetores.fpb"
+#incluir "../entrada/diagnostico.fpb"
+#incluir "../entrada/lexer.fpb"
+
+// roda entre o Lexer e o Analisador: macros, #se/#senaose/#senao/#sefim, enum e junção de textos.
+#classe Preprocessador {
+    // raiz das bibliotecas, usada nos "~caminho"
+    car* raizBiblis;
+
+    // carcaça: devolve "entrada" já expandida. "diretorio" resolve os "#incluir" relativos.
+    Vetor<Token>* processar(Vetor<Token>* entrada, car* diretorio) {
+        retorne entrada;
+    }
+
+    // macro do compilador: corpo é só o número "valor"
+    nulo defPredefinida(car* nome, longo valor) {
+    }
+}

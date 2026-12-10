@@ -1,0 +1,41 @@
+// ~caminho.fpb
+#incluir "arquivos.fpb"
+#incluir "acumulador.fpb"
+
+// operações sobre o texto de um caminho (não abrem nada no disco).
+// O separador é Arquivo.separador. Todos os métodos são estaticos: Caminho.pasta(c)
+#classe Caminho {
+    // a pasta do caminho: "a/b/c.fpb" vira "a/b"; sem pasta vira "."; "/x" vira "/".
+    // Devolve um Acumulador novo: quem recebe libera com apagar
+    estatico Acumulador* pasta(car* caminho) {
+        int n = textam(caminho);
+        int ult = -1;
+        por(int i = 0; i < n; i++) {
+            se(caminho[i] == Arquivo.separador) ult = i;
+        }
+        Acumulador* r = novo Acumulador;
+        se(ult < 0) {
+            r.add_tex(".");
+        } senao se(ult == 0) {
+            r.add(caminho, 1);
+        } senao {
+            r.add(caminho, ult);
+        }
+        retorne r;
+    }
+
+    // acrescenta o nome do arquivo sem a pasta e sem a última extensão: "a/b/c.fpb" vira "c".
+    // Um ponto no começo do nome não conta como extensão: ".bashrc" fica ".bashrc"
+    estatico nulo addNomeBase(Acumulador* destino, car* caminho) {
+        int n = textam(caminho);
+        int ini = 0;
+        por(int i = 0; i < n; i++) {
+            se(caminho[i] == Arquivo.separador) ini = i + 1;
+        }
+        int fim = n;
+        por(int i = ini + 1; i < n; i++) {
+            se(caminho[i] == '.') fim = i;
+        }
+        destino.add(caminho + ini, fim - ini);
+    }
+}

@@ -131,6 +131,34 @@ Forma: `por(inicio; condicao; passo) bloco`.
 
 O `por` é uma forma curta de `inicio; enquanto(condicao) { corpo; passo; }`.
 
+### `por` sobre um objeto
+
+```
+Vetor<int> v = { 3, 5, 8 };
+por(int x : v) {
+    soma += x;
+}
+
+Vetor<Ponto> pontos;
+por(Ponto p : pontos) {
+    p.x += 1;
+}
+```
+
+Forma: `por(Tipo nome : objeto) { corpo }`. Percorre os elementos do primeiro ao último, e funciona em qualquer objeto que tenha os campos `dados` (o endereço dos elementos) e `tam` (quantos são), como `Vetor<T>`, `Acumulador` e `Texto`. Por dentro é reescrito para um `por` comum:
+
+```
+por(longo $iN = 0; $iN < v.tam; $iN++) { int x = v.dados[$iN]; corpo }
+```
+
+- Quando o tipo é o nome de um espaço sem `*` (`Ponto p`), `p` não é uma cópia: é o endereço do elemento dentro do vetor (por dentro vira `Ponto* p = v.dados + $iN`). `p.x = 1` altera o elemento, e não há `copiar` nem destrutor envolvidos.
+- Em qualquer outro tipo (`int x`, `car* s`, `Ponto* q`...), `x` é uma cópia do valor do elemento. Alterá-lo não muda o vetor.
+- `pare` e `continue` valem como em qualquer `por`.
+- O objeto precisa ser uma variável ou campos encadeados (`v`, `a.b`, `a.b.c`), porque aparece no teste e no corpo a cada volta. Uma chamada (`f()`) é erro.
+- O corpo precisa estar entre chaves.
+- Não adicione nem remova elementos do vetor dentro da volta: `tam` é lido a cada passo, mas `add` pode mover os `dados`.
+- `Vetor`, `Acumulador` e `Texto` servem. O `Mapa` não tem `dados` e `tam` com esse sentido: use `proximo`/`chaveEm`/`valorEm` (veja `mapa.md`).
+
 ## `pare`
 
 ```

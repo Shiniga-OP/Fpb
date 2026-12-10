@@ -1,0 +1,6 @@
+// compilador/otimi/registro.fpb
+#incluir "otimizador.fpb"
+
+// registro das otimizações disponíveis. Para adicionar uma nova, basta incluir o arquivo dela e registrar aqui.
+nulo registrarOtimizacoes(Otimizador* otimizador) {
+}

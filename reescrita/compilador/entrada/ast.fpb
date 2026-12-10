@@ -1,0 +1,6 @@
+// compilador/entrada/ast.fpb
+#incluir "~vetores.fpb"
+
+#espaco Programa {
+    int totalFuncoes;
+}

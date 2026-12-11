@@ -12,7 +12,7 @@ inline void GeradorIR::marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tip
 
 // "ponteiro" é o valor já lido do campo "campo" de "base"(um espaço): confere que o campo é ponteiro e devolve o que "base.campo[i]" indexa.
 // Se o campo é o próprio representante("xs.dados[i]"), ele já é o array cru; senão, passa por indexarRepresentante.
-inline ArgumentoIR GeradorIR::ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+inline ArgumentoIR GeradorIR::ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
@@ -22,7 +22,7 @@ inline ArgumentoIR GeradorIR::ponteiroDoCampo(const ArgumentoIR& base, const cha
     marcarComoPonteiroDe(ponteiro, tipoCampo);
     const CampoEspaco* representante = campoRepresentante(base.idEspaco);
     if(representante && representante->nome == campo) return ponteiro;
-    return indexarRepresentante(ponteiro, saida, ctx);
+    return indexarRepresentante(ponteiro, saida, ctx, idEspacoEsperado);
 }
 
 // endereço da global no .data, com o sinal e o flutuante do tipo dela como os do elemento: "nome[i]" anda de largura em largura do tipo.
@@ -34,8 +34,11 @@ inline ArgumentoIR GeradorIR::enderecoDeGlobalIndexavel(const std::string& simbo
 }
 
 // "xs[i]" com "xs" de uma classe que tem campo "representante": indexa esse campo(vira "xs.dados[i]"). Sem representante devolve o ponteiro intacto.
-inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+// "idEspacoEsperado" >= 0: a situação pede um corpo desse espaço por valor("Nome v = xs[i]", argumento de parâmetro "Nome"...). Se "xs" aponta pra esse mesmo
+// espaço, "xs[i]" é o i-ésimo corpo e não o i-ésimo elemento do representante: devolve o ponteiro intacto. Pra outra classe, segue o representante.
+inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
     if(ponteiro.idEspaco < 0) return ponteiro;
+    if(idEspacoEsperado >= 0 && ponteiro.idEspaco == idEspacoEsperado) return ponteiro;
     const CampoEspaco* representante = campoRepresentante(ponteiro.idEspaco);
     if(!representante) return ponteiro;
     ArgumentoIR resultado = lerCampoDeBase(ponteiro, representante->nome.c_str(), saida, ctx);
@@ -45,14 +48,14 @@ inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, 
 
 // devolve o ponteiro sendo indexado: a variável "nome" ou, se "campo" não é vazio, o valor do campo ponteiro "nome.campo".
 // Pro campo, a largura do elemento vem do tipo declarado do campo.
-inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
     bool temCampo = campo && campo[0] != '\0';
     // "dados[i]" dentro de um método, com "dados" campo de "este": vale "este.dados[i]"
     if(!temCampo) {
         ArgumentoIR local;
         ArgumentoIR este;
         if(!ctx.variaveisLocais.buscar(nome, &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, nome)) {
-            return resolverPonteiroIndexado("este", nome, saida, ctx);
+            return resolverPonteiroIndexado("este", nome, saida, ctx, idEspacoEsperado);
         }
     }
     if(temCampo) {
@@ -65,10 +68,10 @@ inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const c
             }
             ArgumentoIR leitura = resolverAcessoEstatico(simbolo, *estatico, saida, ctx);
             if(estatico->tipo == TipoVariavel::ESPACO_PONTEIRO && !estatico->nome.empty()) leitura.idEspaco = idEspacoDaGlobal(estatico->nome.c_str());
-            return indexarRepresentante(leitura, saida, ctx);
+            return indexarRepresentante(leitura, saida, ctx, idEspacoEsperado);
         }
         ArgumentoIR globalDaClasse;
-        if(localizarGlobalDeClasse(nome, campo, ctx, &globalDaClasse)) return indexarRepresentante(globalDaClasse, saida, ctx);
+        if(localizarGlobalDeClasse(nome, campo, ctx, &globalDaClasse)) return indexarRepresentante(globalDaClasse, saida, ctx, idEspacoEsperado);
     }
     ArgumentoIR base;
     if(!ctx.variaveisLocais.buscar(nome, &base)) {
@@ -78,28 +81,28 @@ inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const c
         if(!temCampo && buscarGlobalEscalar(nome, global, simbolo)) {
             ArgumentoIR leitura = resolverAcessoEstatico(simbolo, global, saida, ctx);
             leitura.idEspaco = idEspacoDaGlobal(nome);
-            return indexarRepresentante(leitura, saida, ctx);
+            return indexarRepresentante(leitura, saida, ctx, idEspacoEsperado);
         }
         // "g.campo[i]" com "g" global "Nome*"
         if(!(temCampo && baseGlobalDeEspaco(nome, base, saida, ctx))) {
             falhar("Variável '", nome, "' não foi declarada");
         }
     }
-    if(!temCampo) return indexarRepresentante(base, saida, ctx);
+    if(!temCampo) return indexarRepresentante(base, saida, ctx, idEspacoEsperado);
     if(base.idEspaco < 0) {
         falhar("Variável '", nome, "' não é um espaço, não tem campos");
     }
     Expressao acesso = criarAcessoCampo(nome, campo);
-    return ponteiroDoCampo(base, campo, resolverExpressao(acesso, saida, ctx), saida, ctx);
+    return ponteiroDoCampo(base, campo, resolverExpressao(acesso, saida, ctx), saida, ctx, idEspacoEsperado);
 }
 
 // ponteiro sendo indexado em "alvo[i]": variável, "nome.campo" ou "qualquer.coisa.campo".
-inline ArgumentoIR GeradorIR::resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(e.tipo == Expressao::Tipo::IDENTIFICADOR) return resolverPonteiroIndexado(e.valor.c_str(), nullptr, saida, ctx);
-    if(e.tipo != Expressao::Tipo::ACESSO_CAMPO) return indexarRepresentante(resolverExpressao(e, saida, ctx), saida, ctx);
-    if(e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) return resolverPonteiroIndexado(e.esquerda->valor.c_str(), e.valor.c_str(), saida, ctx);
+inline ArgumentoIR GeradorIR::resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
+    if(e.tipo == Expressao::Tipo::IDENTIFICADOR) return resolverPonteiroIndexado(e.valor.c_str(), nullptr, saida, ctx, idEspacoEsperado);
+    if(e.tipo != Expressao::Tipo::ACESSO_CAMPO) return indexarRepresentante(resolverExpressao(e, saida, ctx), saida, ctx, idEspacoEsperado);
+    if(e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) return resolverPonteiroIndexado(e.esquerda->valor.c_str(), e.valor.c_str(), saida, ctx, idEspacoEsperado);
     ArgumentoIR base = resolverExpressao(*e.esquerda, saida, ctx);
-    return ponteiroDoCampo(base, e.valor.c_str(), lerCampoDeBase(base, e.valor.c_str(), saida, ctx), saida, ctx);
+    return ponteiroDoCampo(base, e.valor.c_str(), lerCampoDeBase(base, e.valor.c_str(), saida, ctx), saida, ctx, idEspacoEsperado);
 }
 
 // "p[i]" com "p" apontando pra espaço(Nome*): os corpos ficam um depois do outro, então o elemento "i" mora em p + i * tamDoEspaco.
@@ -133,8 +136,9 @@ inline ArgumentoIR GeradorIR::enderecoDoElementoEspaco(const ArgumentoIR& pontei
 // num slot temporario novo, e devolve uma referencia REGISTRADOR pra esse
 // slot(mesmo padrao de resolverExpressao pra BINARIA/chamada de funcao).
 // "ponteiro" precisa ser uma variavel já declarada(parâmetro ou local); indice pode ser qualquer expressão.
-inline ArgumentoIR GeradorIR::resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*expressao.esquerda, saida, ctx);
+// "idEspacoEsperado" >= 0: a situação pede um corpo desse espaço por valor(ver indexarRepresentante).
+inline ArgumentoIR GeradorIR::resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
+    ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*expressao.esquerda, saida, ctx, idEspacoEsperado);
     ArgumentoIR indice = resolverExpressao(*expressao.direita, saida, ctx);
     if(ponteiro.idEspaco >= 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx); // ponteiro pra espaço: o elemento é o corpo inteiro, não um valor de 8 bytes
 

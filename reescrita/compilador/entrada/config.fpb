@@ -1,14 +1,9 @@
-// util/config.fpb
-#incluir "~mem.fpb"
-#incluir "~texs.fpb"
-#incluir "~vetores.fpb"
-#incluir "~acumulador.fpb"
-
+// compilador/entrada/config.fpb
 enum TipoToken {
     // pré processadores:
     INCLUIR, CHAMADA_SISTEMA, MACRO, MACROFIM, ESPACO,
-    CLASSE, INTERFACE, LIGAR, ALVO, PRE_SE, PRE_SENAOSE,
-    PRE_SENAO, PRE_FIM,
+    CLASSE, INTERFACE, LIGAR, ALVO, PRE_SE, PRE_SENAOSE, PRE_SENAO,
+    PRE_FIM,
     // tipagem:
     NULO, INT, LONGO, CAR,
     BOOL, BYTE, CURTO, FLUTUANTE, DOBRO,
@@ -33,10 +28,10 @@ enum TipoToken {
     // condição:
     SE, SENAO, IGUAL_IGUAL, EXCLAMACAO, DIFERENTE,
     OU_OU, TAMBEM_TAMBEM, MAIOR, MENOR, MAIOR_IGUAL,
-    MENOR_IGUAL,
+    MENOR_IGUAL, ESCOLHER, CASO,
     // laço:
-    ENQUANTO, POR, APAGAR, PARE, CONTINUE, TENTAR,
-    PEGAR, LANCAR,
+    ENQUANTO, POR, APAGAR, PARE, TENTAR, PEGAR, LANCAR,
+    CONTINUE,
     // definição:
     RETORNE, SEM_SINAL, HERDA, ESTATICO, FINAL, ENUM,
     NOVO, REPRESENTANTE,
@@ -46,108 +41,28 @@ enum TipoToken {
     FIM_ARQUIVO
 }
 
-// "tipo" guarda um TipoToken. "valor" é dono de si: token_liberar() quando descartar.
 #espaco Token {
     int tipo;
     car* valor;
-    int linha;
-    int coluna;
-    int tam;
-    int arquivo;
+    int arquivo, linha, coluna, tam;
 }
 
-nulo token_liberar(Token* t) {
-    se(t.valor != 0) mliberar(t.valor);
-    t.valor = 0;
+// índice de "nome" em "nomes", ou -1 se não existir.
+int buscarNome(Vetor<Texto>* nomes, Texto* nome) {
+    por(int i = 0; i < nomes.tam; i++) {
+        se(nomes[i].igual(nome)) retorne i;
+    }
+    retorne -1;
 }
 
-car* texdupn(car* s, longo n) {
-    car* r = malocar(n + 1);
-    por(longo i = 0; i < n; i++) r[i] = s[i];
-    r[n] = 0;
-    retorne r;
-}
-
-car* texdup(car* s) {
-    retorne texdupn(s, textam(s));
-}
-
-bool bytesiguais(car* a, car* b, int n) {
-    por(int i = 0; i < n; i++) {
-        se(a[i] != b[i]) retorne falso;
-    }
-    retorne verdade;
-}
-
-// buffer plano de textos: um bloco de bytes e duas tabelas (pos e tams)
-#classe VetorStr {
-    representante car* buf;
-    int* pos;
-    int* tams;
-    int tam;
-    int capE;
-    int capB;
-
-    nulo iniciar() {
-        este.buf = (car*)0;
-        este.pos = (int*)0;
-        este.tams = (int*)0;
-        este.tam = 0;
-        este.capE = 0;
-        este.capB = 0;
-    }
-    nulo liberar() {
-        se(este.buf != (car*)0) mliberar(este.buf);
-        se(este.pos != (int*)0) mliberar(este.pos);
-        se(este.tams != (int*)0) mliberar(este.tams);
-        este.iniciar();
-    }
-    nulo limpar() {
-        este.tam = 0;
-    }
-
-    car* obter(int i, int* saidaTam) {
-        saidaTam[0] = este.tams[i];
-        retorne este.buf + este.pos[i];
-    }
-
-    int buscar(car* s, int sTam) {
-        por(int i = 0; i < este.tam; i++) {
-            se(este.tams[i] == sTam && bytesiguais(este.buf + este.pos[i], s, sTam)) retorne i;
-        }
-        retorne -1;
-    }
-    int buscar_tex(car* s) {
-        retorne este.buscar(s, textam(s));
-    }
-    int buscar_ultimo_tex(car* s) {
-        int sTam = textam(s);
-        por(int i = este.tam - 1; i >= 0; i--) {
-            se(este.tams[i] == sTam && bytesiguais(este.buf + este.pos[i], s, sTam)) retorne i;
-        }
-        retorne -1;
-    }
-
-    nulo add(car* s, int n) {
-        se(este.tam == este.capE) {
-            este.capE = este.capE ? este.capE * 2 : 8;
-            este.pos = (int*)mrealocar(este.pos, este.capE * bytes(int));
-            este.tams = (int*)mrealocar(este.tams, este.capE * bytes(int));
-        }
-        int usado = 0;
-        se(este.tam > 0) usado = este.pos[este.tam - 1] + este.tams[este.tam - 1];
-        enq(usado + n > este.capB) {
-            este.capB = este.capB ? este.capB * 2 : 64;
-            este.buf = (car*)mrealocar(este.buf, este.capB);
-        }
-        por(int i = 0; i < n; i++) {
-            este.buf[usado + i] = s[i];
-        }
-        este.pos[este.tam] = usado;
-        este.tams[este.tam] = n;
-        este.tam++;
-    }
-    nulo add_tex(car* s) {
-        este.add(s, textam(s));
-    }
+// verdade pra int, longo, car, bool, byte, curto, flu e dobro(o "*" opcional vem depois, em quem chama)
+bool ehTokenTipoValor(TipoToken tipo) {
+    retorne tipo == TipoToken.INT ||
+    tipo == TipoToken.LONGO ||
+    tipo == TipoToken.CAR ||
+    tipo == TipoToken.BOOL ||
+    tipo == TipoToken.BYTE ||
+    tipo == TipoToken.CURTO ||
+    tipo == TipoToken.FLUTUANTE ||
+    tipo == TipoToken.DOBRO;
 }

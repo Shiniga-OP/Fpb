@@ -12,6 +12,17 @@ inline bool GeradorIR::receptorEhCampoDeEste(const char* nome, std::string& base
     return !ctx.variaveisLocais.buscar(base, &local) && ctx.variaveisLocais.buscar("este", &este) && este.idEspaco >= 0 && existeCampo(este.idEspaco, base.c_str());
 }
 
+// "metodo()" sem receptor, dentro de um método: se "metodo" não é variável local e existe na classe de "este"(ou nas bases), vira "este.metodo()".
+inline bool GeradorIR::metodoImplicitoDeEste(const char* nome, ContextoFuncao& ctx) {
+    if(strchr(nome, '.')) return false;
+    ArgumentoIR local;
+    ArgumentoIR este;
+    if(ctx.variaveisLocais.buscar(nome, &local)) return false;
+    if(!ctx.variaveisLocais.buscar("este", &este) || este.idEspaco < 0) return false;
+    std::string nomeFuncao;
+    return buscarMetodo(este.idEspaco, nome, nomeFuncao);
+}
+
 inline void GeradorIR::resolverChamada(const char* nome, const std::vector<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(nome[0] == '.') {
         std::string nomeOculto = ocultarReceptor(nome, argumentos[0], saida, ctx);
@@ -27,6 +38,11 @@ inline void GeradorIR::resolverChamada(const char* nome, const std::vector<Expre
         reescritos.push_back(receptor);
         for(size_t i = 0; i < argumentos.size(); i++) reescritos.push_back(argumentos[i]);
         resolverChamada(strchr(nome, '.'), reescritos, comoValor, resultado, saida, ctx);
+        return;
+    }
+    if(metodoImplicitoDeEste(nome, ctx)) {
+        std::string nomeComEste = juntar("este.", nome);
+        resolverChamada(nomeComEste.c_str(), argumentos, comoValor, resultado, saida, ctx);
         return;
     }
     ArgumentoIR viaTabela;
@@ -63,6 +79,13 @@ inline void GeradorIR::resolverChamada(const char* nome, const std::vector<Expre
     ComandoIR comandoIR = montarChamada(nome, {});
     resolverArgumentosChamada(nome, argumentos, comandoIR.chamadaFuncaoUsuario.argumentos, saida, ctx);
     if(comoValor && tentarAvaliarFinal(nome, comandoIR.chamadaFuncaoUsuario.argumentos, resultado)) {
+        return;
+    }
+    if(retornaEspacoPorValor(tipoRetorno)) {
+        ArgumentoIR retornoEspaco = reservarRetornoEspaco(tipoRetorno, saida, ctx);
+        comandoIR.chamadaFuncaoUsuario.argumentos.insert(comandoIR.chamadaFuncaoUsuario.argumentos.begin(), retornoEspaco);
+        saida.push_back(std::move(comandoIR));
+        if(comoValor) *resultado = retornoEspaco;
         return;
     }
     if(comoValor) {
@@ -167,6 +190,12 @@ inline bool GeradorIR::emitirChamadaTabela(const std::string& base, const std::v
     preencherChamadaTabela(objeto, pos, comando.chamadaFuncaoUsuario, saida, ctx);
     resolverArgumentosChamada(nomeFuncao.c_str(), args, comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
 
+    ArgumentoIR retornoEspaco;
+    bool devolveEspaco = retornaEspacoPorValor(tipoRetorno);
+    if(devolveEspaco) {
+        retornoEspaco = reservarRetornoEspaco(tipoRetorno, saida, ctx);
+        comando.chamadaFuncaoUsuario.argumentos.insert(comando.chamadaFuncaoUsuario.argumentos.begin(), retornoEspaco);
+    }
     int totalInteiros = 0;
     int totalFlutuantes = 0;
     for(size_t i = 0; i < comando.chamadaFuncaoUsuario.argumentos.size(); i++) {
@@ -176,7 +205,10 @@ inline bool GeradorIR::emitirChamadaTabela(const std::string& base, const std::v
     if(totalInteiros > 8 || totalFlutuantes > 8) {
         falhar("Chamada por '", nomeFuncao, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
-    if(comoValor) {
+    if(devolveEspaco) {
+        if(comoValor) *resultado = retornoEspaco;
+        saida.push_back(std::move(comando));
+    } else if(comoValor) {
         *resultado = capturarChamada(comando, tipoRetorno.tipo, saida, ctx);
         if(!tipoRetorno.nomeEspaco.empty() && resultado->idEspaco < 0) resultado->idEspaco = obterIdEspaco(tipoRetorno.nomeEspaco.c_str());
     } else saida.push_back(std::move(comando));
@@ -262,13 +294,14 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const std::ve
     const DeclaracaoFuncao* declaracao = nullptr;
     corposFuncoesUsuario.buscar(nome, &declaracao);
     for(int j = 0; j < fixos; j++) {
-        ArgumentoIR arg = resolverExpressao(argumentos[j], saida, ctx);
+        int idParametro = -1;
+        if(declaracao && declaracao->parametros[j].tipo == TipoVariavel::ESPACO) idParametro = obterIdEspaco(declaracao->parametros[j].nomeEspaco.c_str());
+        ArgumentoIR arg = resolverExpressaoDeEspaco(argumentos[j], idParametro, saida, ctx);
         if(declaracao) {
             arg = valorRepresentante(arg, declaracao->parametros[j].tipo, saida, ctx);
             arg = converterParaTipo(arg, tipoEhFlutuante(declaracao->parametros[j].tipo), larguraDoTipo(declaracao->parametros[j].tipo), saida, ctx);
         }
-        if(declaracao && declaracao->parametros[j].tipo == TipoVariavel::ESPACO) {
-            int idParametro = obterIdEspaco(declaracao->parametros[j].nomeEspaco.c_str());
+        if(idParametro >= 0) {
             if(arg.tipo != ArgumentoIR::Tipo::REGISTRADOR || arg.idEspaco != idParametro) {
                 falhar("Função '", nome, "': o argumento ", j + 1, " precisa ser um espaço do tipo esperado");
             }
@@ -318,6 +351,22 @@ inline bool GeradorIR::prepararChamadaIndireta(const char* nome, const std::vect
         falhar("Chamada por '", nome, "' aceita no máximo 8 argumentos inteiros e 8 flutuantes");
     }
     return true;
+}
+
+// função que devolve espaço por valor: reserva o corpo do resultado no frame de quem chama, deixa-o pronto(tabela e campos internos zerados, que a cópia
+// do "retorne" sobrescreve) e agenda o "liberar" dele pro fim do comando. O endereço vai como primeiro argumento da chamada.
+inline ArgumentoIR GeradorIR::reservarRetornoEspaco(const TipoRetorno& tipoRetorno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int id = obterIdEspaco(tipoRetorno.nomeEspaco.c_str());
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(tamDoEspaco(id), slot, saida);
+    ArgumentoIR retorno = argumentoEspaco(slot, id);
+    retorno.espacoPorValor = true;
+    bool zeradosAntes = iniciarInternosZerados;
+    iniciarInternosZerados = true;
+    emitirGravarTabela(retorno, id, saida, ctx);
+    iniciarInternosZerados = zeradosAntes;
+    registrarTemporario(slot, id, false, ctx);
+    return retorno;
 }
 
 inline ArgumentoIR GeradorIR::resolverChamadaFuncaoComoValor(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {

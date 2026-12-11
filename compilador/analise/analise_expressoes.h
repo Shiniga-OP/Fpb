@@ -127,7 +127,7 @@ inline Expressao Analisador::analisarExpressaoParentesizada() {
     return e;
 }
 
-// analisa "bytes(int|car|car*|variavel)": tamanho em tempo de compilação,
+// analisa "bytes(int|car|car*|variavel)" e "bytes(variavel[indice])"(tamanho de UM elemento do array; o índice fica em "esquerda"): tamanho em tempo de compilação,
 // resolvido de verdade no GeradorIR(que ja sabe o tipo de cada variável).
 // aqui só monta o no da AST guardando se veio de um tipo literal ou de
 // um identificador.
@@ -145,6 +145,11 @@ inline Expressao Analisador::analisarBytes() {
         const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado tipo(int/longo/car/car*/longo*), espaço ou variavel dentro de 'bytes(...)'");
         e.bytesEhTipoLiteral = false;
         e.bytesNomeVariavel = nome.valor;
+        if(verificar(TipoToken::ABRE_COLCHETE)) {
+            pos++;
+            e.esquerda = new Expressao(analisarExpressaoAditiva());
+            consumir(TipoToken::FECHA_COLCHETE, "esperado ']' depois do índice em 'bytes(nome[indice])'");
+        }
     }
     consumir(TipoToken::FECHA_PARENTESE, "esperado ')' apos argumento de 'bytes'");
     return e;

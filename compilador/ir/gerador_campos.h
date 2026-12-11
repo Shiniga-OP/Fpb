@@ -98,6 +98,18 @@ inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, const Argume
     return lerCampoDeBase(valor, representante->nome.c_str(), saida, ctx);
 }
 
+// grava o valor padrão("int x = 5;") de cada campo que tem um, na ordem do layout(os da base primeiro), no objeto recém-criado em "objeto".
+// Roda depois de zerar e antes do construtor: o construtor enxerga os padrões e pode sobrescrevê-los.
+inline void GeradorIR::aplicarPadroes(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
+        const CampoEspaco& campo = campoDoIndice(idEspaco, i);
+        if(!campo.temPadrao) continue;
+        ArgumentoIR valor = resolverExpressao(campo.valorPadrao, saida, ctx);
+        gravarEmCampoBase(objeto, campo.nome.c_str(), valor, saida, ctx);
+    }
+}
+
 // bytes que o campo ocupa no objeto: a largura do tipo, ou o tamanho do espaço inteiro se o campo é um espaço por valor("Nome campo;").
 inline int GeradorIR::tamDoCampo(const CampoEspaco& campo) {
     if(campo.tipo != TipoVariavel::ESPACO) return larguraDoTipo(campo.tipo);

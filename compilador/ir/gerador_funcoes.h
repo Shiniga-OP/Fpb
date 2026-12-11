@@ -196,6 +196,10 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, std::vect
         if(total != 0 && total != 2 && total != 3) falhar("Função 'inicio' deve ter 0 parâmetros, 2 ('int argc, car** argv') ou 3 ('int argc, car** argv, car** env')");
         if(funcao.ehVariadica) falhar("Função 'inicio' não pode ser variádica");
     }
+    bool devolveEspaco = retornaEspacoPorValor(funcao.tipoRetorno);
+    int deslocamento = devolveEspaco ? 1 : 0; // o endereço do resultado ocupa o slot 0: os parâmetros declarados começam no 1
+    if(devolveEspaco && funcao.nome == "inicio") falhar("Função 'inicio' não pode devolver espaço");
+    if(devolveEspaco && funcao.ehFinal) falhar("Função 'final' '", funcao.nome, "' não pode devolver espaço por valor");
     if(funcao.ehFinal) conferirFuncaoFinal(funcao);
     FuncaoIR funcaoIR;
     bytesArraysAtual = 0;
@@ -203,11 +207,11 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, std::vect
     usaExcecaoAtual = false;
     funcaoIR.nome = funcao.nome;
     funcaoIR.ehExportada = funcao.ehExportada;
-    funcaoIR.totalParametros = (int)funcao.parametros.size();
+    funcaoIR.totalParametros = (int)funcao.parametros.size() + deslocamento;
     funcaoIR.ehInicio = (funcao.nome == "inicio");
     funcaoIR.ehNua = funcao.ehNua;
     funcaoIR.ehExcecao = funcao.ehExcecao;
-    funcaoIR.temRetornoTipado = !funcao.tipoRetorno.ehNulo;
+    funcaoIR.temRetornoTipado = !funcao.tipoRetorno.ehNulo && !devolveEspaco; // com espaço por valor não sobra nada em x0: o resultado já foi copiado pro endereço oculto
 
     // tabela de variaveis locais: vale so durante a geracao desta funcao.
     // parametros ja chegam prontos em x0..x5(convencao AAPCS64), entao
@@ -217,13 +221,18 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, std::vect
     ContextoFuncao* contextoAnterior = contextoAtual;
     contextoAtual = &ctx;
     iniciarInternosZerados = false;
-    ctx.variaveisLocais.iniciar((int)funcao.parametros.size());
+    ctx.variaveisLocais.iniciar((int)funcao.parametros.size() + deslocamento);
+    if(devolveEspaco) {
+        funcaoIR.parametrosLargura.push_back(8);
+        funcaoIR.parametrosFlutuante.push_back(false);
+    }
     for(size_t i = 0; i < funcao.parametros.size(); i++) {
-        ArgumentoIR arg = argumentoSlot((int)i, funcao.parametros[i].tipo);
+        int slotParametro = (int)i + deslocamento;
+        ArgumentoIR arg = argumentoSlot(slotParametro, funcao.parametros[i].tipo);
         if(!funcao.parametros[i].nomeEspaco.empty()) arg.idEspaco = obterIdEspaco(funcao.parametros[i].nomeEspaco.c_str());
         if(funcao.parametros[i].tipo == TipoVariavel::ESPACO) arg.espacoPorValor = true; // "Nome x" por valor: o chamador passa o endereço de uma cópia, então "x = y" aqui copia campo a campo
-        ctx.variaveisLocais.definirComSlot(funcao.parametros[i].nome, arg, (int)i);
-        if(funcao.parametros[i].tipo == TipoVariavel::ESPACO) registrarLiberacaoAutomatica((int)i, arg.idEspaco, ctx);
+        ctx.variaveisLocais.definirComSlot(funcao.parametros[i].nome, arg, slotParametro);
+        if(funcao.parametros[i].tipo == TipoVariavel::ESPACO) registrarLiberacaoAutomatica(slotParametro, arg.idEspaco, ctx);
         funcaoIR.parametrosLargura.push_back(arg.larguraBytes);
         funcaoIR.parametrosFlutuante.push_back(arg.ehFlutuante);
     }
@@ -251,7 +260,7 @@ inline FuncaoIR GeradorIR::gerarFuncao(const DeclaracaoFuncao& funcao, std::vect
     // x0. "retorne" no meio do corpo(dentro de "se"/"enquanto") e
     // permitido e não passa por essa checagem, mas o ÚLTIMO comando do
     // corpo precisa ser "retorne" explicito.
-    if(funcaoIR.temRetornoTipado && !terminaComRetorne) {
+    if(!funcao.tipoRetorno.ehNulo && !terminaComRetorne) {
         throw std::runtime_error("Função '" + funcao.nome + "' precisa terminar com 'retorne <valor>;'");
     }
     funcaoIR.usaTentar = usaTentarAtual;

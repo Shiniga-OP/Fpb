@@ -64,7 +64,7 @@ c.somar(5);
 Limites.contar();
 ```
 
-Uma função só pode ser chamada se foi declarada ou veio de uma biblioteca incluída com `#incluir`. Senão é erro: "Função 'nome' não foi declarada (faltou #incluir a biblioteca correta?)". Chamadas de método estão em `classes.md`.
+Uma função só pode ser chamada se foi declarada ou veio de uma biblioteca incluída com `#incluir`. Senão é erro: "Função 'nome' não foi declarada (faltou #incluir a biblioteca correta?)". Chamadas de método estão em `classes.md`. Dentro de um método, `metodo()` sem receptor chama o método de `este`.
 
 ## `se` e `senao`
 

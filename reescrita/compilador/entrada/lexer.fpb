@@ -1,28 +1,490 @@
 // compilador/entrada/lexer.fpb
+#incluir "~mem.fpb"
 #incluir "~vetores.fpb"
 #incluir "~texs.fpb"
+#incluir "~acumulador.fpb"
 #incluir "diagnostico.fpb"
+#incluir "config.fpb"
 
-enum TipoToken { ALVO, TEXTO, IDENTIFICADOR, NUMERO, FIM_ARQUIVO }
-
-#espaco Token {
+// texto -> tipo de token, pras tabelas abaixo. Cada tabela termina com {0, 0}. Busca linear: são poucas.
+#espaco PalavraReservada {
+    car* texto;
     int tipo;
-    car* valor;
-    int arquivo, linha, coluna, tam;
+}
+
+estatico PalavraReservada[] DIRETIVAS = {
+    {"#incluir", TipoToken.INCLUIR},
+    {"#macro", TipoToken.MACRO},
+    {"#macrofim", TipoToken.MACROFIM},
+    {"#se", TipoToken.PRE_SE},
+    {"#senaose", TipoToken.PRE_SENAOSE},
+    {"#senao", TipoToken.PRE_SENAO},
+    {"#sefim", TipoToken.PRE_FIM},
+    {"#espaco", TipoToken.ESPACO},
+    {"#classe", TipoToken.CLASSE},
+    {"#interface", TipoToken.INTERFACE},
+    {"#chamada_sistema", TipoToken.CHAMADA_SISTEMA},
+    {"#ligar", TipoToken.LIGAR},
+    {"#alvo", TipoToken.ALVO},
+    {"#ler_reg", TipoToken.LER_REG},
+    {"#escrever_reg", TipoToken.ESCREVER_REG},
+    {"#instrucao", TipoToken.INSTRUCAO},
+    {0, 0}
+};
+
+// "verdade"/"falso" não estão aqui: viram NUMERO(1/0) direto em lerIdentificadorOuPalavraChave.
+estatico PalavraReservada[] PALAVRAS_CHAVE = {
+    {"nulo", TipoToken.NULO},
+    {"int", TipoToken.INT},
+    {"longo", TipoToken.LONGO},
+    {"car", TipoToken.CAR},
+    {"bool", TipoToken.BOOL},
+    {"byte", TipoToken.BYTE},
+    {"curto", TipoToken.CURTO},
+    {"flu", TipoToken.FLUTUANTE},
+    {"dobro", TipoToken.DOBRO},
+    {"se", TipoToken.SE},
+    {"senao", TipoToken.SENAO},
+    {"senão", TipoToken.SENAO},
+    {"enq", TipoToken.ENQUANTO},
+    {"enquanto", TipoToken.ENQUANTO},
+    {"por", TipoToken.POR},
+    {"pare", TipoToken.PARE},
+    {"retorne", TipoToken.RETORNE},
+    {"sem_sinal", TipoToken.SEM_SINAL},
+    {"apagar", TipoToken.APAGAR},
+    {"herda", TipoToken.HERDA},
+    {"novo", TipoToken.NOVO},
+    {"estatico", TipoToken.ESTATICO},
+    {"final", TipoToken.FINAL},
+    {"enum", TipoToken.ENUM},
+    {"representante", TipoToken.REPRESENTANTE},
+    {"tentar", TipoToken.TENTAR},
+    {"pegar", TipoToken.PEGAR},
+    {"lancar", TipoToken.LANCAR},
+    {"continue", TipoToken.CONTINUE},
+    {"escolher", TipoToken.ESCOLHER},
+    {"caso", TipoToken.CASO},
+    {0, 0}
+};
+
+// símbolos de 1 a 3 caracteres, do mais longo pro mais curto: o primeiro que casar com o fonte vence.
+estatico PalavraReservada[] SIMBOLOS = {
+    {"<<=", TipoToken.MENOR_MENOR_IGUAL}, {">>=", TipoToken.MAIOR_MAIOR_IGUAL}, {"...", TipoToken.RETICENCIAS},
+    {"==", TipoToken.IGUAL_IGUAL}, {"!=", TipoToken.DIFERENTE}, {"++", TipoToken.MAIS_MAIS}, {"--", TipoToken.MENOS_MENOS},
+    {"+=", TipoToken.MAIS_IGUAL}, {"-=", TipoToken.MENOS_IGUAL}, {"*=", TipoToken.VEZES_IGUAL}, {"/=", TipoToken.DIVIDIR_IGUAL},
+    {"%=", TipoToken.PORCENTAGEM_IGUAL}, {"&=", TipoToken.TAMBEM_IGUAL}, {"|=", TipoToken.OU_IGUAL}, {"^=", TipoToken.CIRCUNFLEXO_IGUAL},
+    {"&&", TipoToken.TAMBEM_TAMBEM}, {"||", TipoToken.OU_OU}, {">=", TipoToken.MAIOR_IGUAL}, {"<=", TipoToken.MENOR_IGUAL},
+    {">>", TipoToken.MAIOR_MAIOR}, {"<<", TipoToken.MENOR_MENOR},
+    {"(", TipoToken.ABRE_PARENTESE}, {")", TipoToken.FECHA_PARENTESE}, {"{", TipoToken.ABRE_CHAVE}, {"}", TipoToken.FECHA_CHAVE},
+    {"[", TipoToken.ABRE_COLCHETE}, {"]", TipoToken.FECHA_COLCHETE}, {",", TipoToken.VIRGULA}, {";", TipoToken.PONTO_VIRGULA},
+    {"=", TipoToken.IGUAL}, {"+", TipoToken.MAIS}, {"-", TipoToken.MENOS}, {"*", TipoToken.VEZES}, {"/", TipoToken.DIVIDIR},
+    {"%", TipoToken.PORCENTAGEM}, {"!", TipoToken.EXCLAMACAO}, {"&", TipoToken.TAMBEM}, {"|", TipoToken.OU}, {">", TipoToken.MAIOR},
+    {"<", TipoToken.MENOR}, {"^", TipoToken.CIRCUNFLEXO}, {".", TipoToken.PONTO}, {"~", TipoToken.TIL}, {"@", TipoToken.ARROBA},
+    {"?", TipoToken.INTERROGACAO}, {":", TipoToken.DOIS_PONTOS},
+    {0, 0}
+};
+
+bool ehInicioIdentificador(car c) {
+    retorne Car.ehLetra(c) || c == '_' || c >= 128;
+}
+
+bool ehCorpoIdentificador(car c) {
+    retorne Car.ehLetraOuDigito(c) || c == '_' || c >= 128;
+}
+
+// procura "texto" em "tabela". Devolve o tipo, ou -1 se não achar.
+int buscarTipo(PalavraReservada* tabela, car* texto) {
+    por(int i = 0; tabela[i].texto != 0; i++) {
+        se(texcomp(texto, tabela[i].texto)) {
+            retorne tabela[i].tipo;
+        }
+    }
+    retorne -1;
 }
 
 #classe Lexer {
-    car* fonte;
+    car* fonte; // não possui: apenas lê, quem chamou é dono
+    longo tamFonte;
+    longo pos;
+    int linha;
+    longo inicioLinha;
+    int colunaToken;
     int idArquivo;
+    Acumulador buf;
 
     Lexer(car* texto, int id) {
         fonte = texto;
+        tamFonte = textam(texto);
+        pos = 0;
+        linha = 1;
+        inicioLinha = 0;
+        colunaToken = 1;
         idArquivo = id;
     }
 
-    // carcaça: devolve a lista de tokens
+    int colunaAtual() {
+        retorne (int)(pos - inicioLinha) + 1;
+    }
+
+    nulo erro(car* mensagem, int linhaErro, int colunaErro, int tamTrecho) {
+        ErroCompilacao* e = novo ErroCompilacao;
+        e.comPosicao = verdade;
+        e.tipo = ERRO_LEXICO;
+        e.mensagem = mensagem;
+        e.arquivo = idArquivo;
+        e.linha = linhaErro;
+        e.coluna = colunaErro;
+        e.tam = tamTrecho;
+        lancar e;
+    }
+
     Vetor<Token>* tokenizar() {
         Vetor<Token>* tokens = novo Vetor<Token>();
+
+        enquanto(!fimDoArquivo()) {
+            pularEspacosEComentarios();
+            se(fimDoArquivo()) pare;
+
+            car c = atual();
+            int linhaAtual = linha;
+            colunaToken = colunaAtual();
+            longo posInicio = pos;
+            Token t;
+            se(c == '#') {
+                lerDiretiva(@t, linhaAtual);
+            } senao se(ehInicioIdentificador(c)) {
+                lerIdentificadorOuPalavraChave(@t, linhaAtual);
+            } senao se(Car.ehDigito(c)) {
+                lerNumero(@t, linhaAtual);
+            } senao se(c == '"') {
+                lerTexto(@t, linhaAtual);
+            } senao se(c == '\'') {
+                lerCaractere(@t, linhaAtual);
+            } senao {
+                lerSimbolo(@t, linhaAtual);
+            }
+            t.coluna = colunaToken;
+            t.tam = (int)(pos - posInicio);
+            t.arquivo = idArquivo;
+            tokens.add(t);
+        }
+        Token fim;
+        fim.tipo = TipoToken.FIM_ARQUIVO;
+        fim.arquivo = idArquivo;
+        fim.tam = 1;
+        se(tokens.tam > 0) {
+            // aponta pro fim do último token real, onde o que faltava deveria estar
+            Token* ultimo = tokens.ultimo();
+            fim.linha = ultimo.linha;
+            fim.coluna = ultimo.coluna + ultimo.tam;
+        } senao {
+            fim.linha = linha;
+            fim.coluna = 1;
+        }
+        tokens.add(fim);
         retorne tokens;
+    }
+
+    bool fimDoArquivo() {
+        retorne pos >= tamFonte;
+    }
+
+    car atual() {
+        retorne fonte[pos];
+    }
+
+    car avancar() {
+        car c = fonte[pos];
+        pos++;
+        se(c == '\n') {
+            linha++;
+            inicioLinha = pos;
+        }
+        retorne c;
+    }
+
+    // copia fonte[de, ate) pra uma área nova terminada em 0
+    car* copiarFonte(longo de, longo ate) {
+        longo n = ate - de;
+        car* r = malocar(n + 1);
+        por(longo i = 0; i < n; i++) {
+            r[i] = fonte[de + i];
+        }
+        retorne r;
+    }
+
+    // copia o conteúdo de "buf" pra uma área nova terminada em 0
+    car* copiarBuf() {
+        car* r = malocar(buf.tam + 1);
+        mcopiar(r, buf.dados, buf.tam);
+        retorne r;
+    }
+
+    // o fonte, a partir de "pos", começa com os "tam" caracteres de "s"?
+    bool casaFonte(car* s, int tam) {
+        se(pos + tam > tamFonte) retorne falso;
+        por(int k = 0; k < tam; k++) {
+            se(fonte[pos + k] != s[k]) retorne falso;
+        }
+        retorne verdade;
+    }
+
+    nulo pularEspacosEComentarios() {
+        enquanto(!fimDoArquivo()) {
+            car c = atual();
+            se(c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                avancar();
+            } senao se(c == '/' && pos + 1 < tamFonte && fonte[pos + 1] == '/') {
+                enquanto(!fimDoArquivo() && atual() != '\n') avancar();
+            } senao se(c == '/' && pos + 1 < tamFonte && fonte[pos + 1] == '*') {
+                int linhaAbertura = linha;
+                int colunaAbertura = colunaAtual();
+                avancar(); // '/'
+                avancar(); // '*'
+                bool fechou = falso;
+                enquanto(!fimDoArquivo()) {
+                    se(atual() == '*' && pos + 1 < tamFonte && fonte[pos + 1] == '/') {
+                        avancar(); // '*'
+                        avancar(); // '/'
+                        fechou = verdade;
+                        pare;
+                    }
+                    avancar(); // usa avancar() pra manter "linha" correta mesmo atravessando '\n' dentro do comentário
+                }
+                se(!fechou) {
+                    erro("comentário de bloco não fechado", linhaAbertura, colunaAbertura, 2);
+                }
+            } senao {
+                pare;
+            }
+        }
+    }
+
+    nulo lerDiretiva(Token* t, int linhaAtual) {
+        longo comeco = pos;
+        avancar(); // '#'
+        enquanto(!fimDoArquivo() && (Car.ehLetraOuDigito(atual()) || atual() == '_')) {
+            avancar();
+        }
+        car* texto = copiarFonte(comeco, pos);
+        t.linha = linhaAtual;
+        int tipo = buscarTipo(DIRETIVAS, texto);
+        se(tipo < 0) {
+            Acumulador* a = novo Acumulador;
+            a.add_tex("diretiva desconhecida '").add_tex(texto).add_tex("'");
+            erro(a.texto(), linhaAtual, colunaToken, textam(texto));
+        }
+        t.tipo = tipo;
+        t.valor = texto;
+        se(tipo == TipoToken.INSTRUCAO) {
+            t.valor = lerCorpoInstrucao(linhaAtual);
+        }
+    }
+
+    // "#instrucao<NOME>": o nome vira o valor do próprio token da diretiva (sem passar pelos SIMBOLOS)
+    car* lerCorpoInstrucao(int linhaAtual) {
+        enquanto(!fimDoArquivo() && (atual() == ' ' || atual() == '\t')) avancar();
+        se(fimDoArquivo() || atual() != '<') {
+            erro("esperado '<' depois de #instrucao", linhaAtual, colunaToken, 10);
+        }
+        avancar();
+        longo comeco = pos;
+        enquanto(!fimDoArquivo() && atual() != '>' && atual() != '\n') avancar();
+        se(fimDoArquivo() || atual() != '>') {
+            erro("#instrucao não fechada: faltou '>'", linhaAtual, colunaToken, 10);
+        }
+        car* texto = copiarFonte(comeco, pos);
+        avancar(); // '>'
+        retorne texto;
+    }
+
+    nulo lerIdentificadorOuPalavraChave(Token* t, int linhaAtual) {
+        longo comeco = pos;
+        enquanto(!fimDoArquivo() && ehCorpoIdentificador(atual())) avancar();
+        car* texto = copiarFonte(comeco, pos);
+        t.linha = linhaAtual;
+        // literais booleanos viram número na hora: verdade = 1, falso = 0
+        se(texcomp(texto, "verdade")) {
+            t.tipo = TipoToken.NUMERO;
+            t.valor = "1";
+            mliberar(texto);
+            retorne;
+        }
+        se(texcomp(texto, "falso")) {
+            t.tipo = TipoToken.NUMERO;
+            t.valor = "0";
+            mliberar(texto);
+            retorne;
+        }
+        int tipo = buscarTipo(PALAVRAS_CHAVE, texto);
+        se(tipo < 0) tipo = TipoToken.IDENTIFICADOR;
+        t.tipo = tipo;
+        t.valor = texto;
+    }
+
+    nulo lerNumero(Token* t, int linhaAtual) {
+        t.linha = linhaAtual;
+        se(atual() == '0' && pos + 1 < tamFonte && (fonte[pos + 1] == 'x' || fonte[pos + 1] == 'X')) {
+            // hexadecimal (ex: 0x1F00): vira o número decimal equivalente, pra o resto do compilador só enxergar NUMERO decimal
+            avancar();
+            avancar();
+            longo valor = 0;
+            int digitos = 0;
+            enquanto(!fimDoArquivo() && Car.ehHex(atual())) {
+                valor = valor * 16 + Car.valorHex(atual());
+                avancar();
+                digitos++;
+            }
+            se(digitos == 0) {
+                erro("número hexadecimal sem dígitos", linhaAtual, colunaToken, 2);
+            }
+            bool sufixoLongo = falso;
+            se(!fimDoArquivo() && atual() == 'L') {
+                avancar();
+                sufixoLongo = verdade;
+            }
+            buf.limpar();
+            buf.add_longo(valor);
+            se(sufixoLongo) buf.add_car('L');
+            t.tipo = TipoToken.NUMERO;
+            t.valor = copiarBuf();
+            retorne;
+        }
+        longo comeco = pos;
+        enquanto(!fimDoArquivo() && Car.ehDigito(atual())) avancar();
+        bool decimal = falso;
+        se(!fimDoArquivo() && atual() == '.' && pos + 1 < tamFonte && Car.ehDigito(fonte[pos + 1])) {
+            decimal = verdade;
+            avancar();
+            enquanto(!fimDoArquivo() && Car.ehDigito(atual())) avancar();
+        }
+        se(!fimDoArquivo() && atual() == 'f') {
+            decimal = verdade;
+            avancar();
+        }
+        se(!fimDoArquivo() && atual() == 'L') {
+            se(decimal) {
+                erro("o sufixo 'L' só vale para números inteiros", linhaAtual, colunaToken, (int)(pos - comeco) + 1);
+            }
+            avancar();
+        }
+        se(decimal) {
+            t.tipo = TipoToken.DECIMAL;
+        } senao {
+            t.tipo = TipoToken.NUMERO;
+        }
+        t.valor = copiarFonte(comeco, pos);
+    }
+
+    // lê o que vem depois de '\' (a barra já foi consumida) e devolve o byte.
+    // Aceita: \n \t \r \a \b \f \v \e(27), \xNN (1 ou 2 dígitos hexadecimais) e octal \N, \NN, \NNN (\0 vale 0, \033 vale 27).
+    // Qualquer outro caractere vale ele mesmo (\\ \' \" ...).
+    car lerEscape(int linhaAtual) {
+        car e = avancar();
+        escolher(e) {
+            caso 'n':
+                retorne '\n';
+            caso 't':
+                retorne '\t';
+            caso 'r':
+                retorne '\r';
+            caso 'a':
+                retorne 7;
+            caso 'b':
+                retorne 8;
+            caso 'f':
+                retorne 12;
+            caso 'v':
+                retorne 11;
+            caso 'e':
+                retorne 27;
+        }
+        se(e == 'x') {
+            int valor = 0;
+            int digitos = 0;
+            enquanto(digitos < 2 && !fimDoArquivo() && Car.ehHex(atual())) {
+                valor = valor * 16 + Car.valorHex(atual());
+                avancar();
+                digitos++;
+            }
+            se(digitos == 0) {
+                erro("esperado ao menos um dígito hexadecimal depois de '\\x'", linhaAtual, colunaToken, 1);
+            }
+            retorne (car)valor;
+        }
+        se(e >= '0' && e <= '7') {
+            int valor = e - '0';
+            int digitos = 1;
+            enquanto(digitos < 3 && !fimDoArquivo() && atual() >= '0' && atual() <= '7') {
+                valor = valor * 8 + (avancar() - '0');
+                digitos++;
+            }
+            retorne (car)valor;
+        }
+        retorne e;
+    }
+
+    nulo lerTexto(Token* t, int linhaAtual) {
+        avancar(); // abre aspas
+        buf.limpar();
+        enquanto(!fimDoArquivo() && atual() != '"') {
+            car c = avancar();
+            se(c == '\\' && !fimDoArquivo()) {
+                buf.add_car(lerEscape(linhaAtual));
+            } senao {
+                buf.add_car(c);
+            }
+        }
+        se(fimDoArquivo()) {
+            erro("texto não fechado: faltou '\"' para fechar", linhaAtual, colunaToken, 1);
+        }
+        avancar(); // fecha aspas
+        t.tipo = TipoToken.TEXTO;
+        t.valor = copiarBuf();
+        t.linha = linhaAtual;
+    }
+
+    // lê um literal de caractere: 'x' ou um escape ('\n', '\r', '\e', '\x1b', '\033'...: ver lerEscape). Vira um
+    // token NUMERO com o valor numérico do byte como texto (ex: 'A' -> "65"),
+    // assim o parser/AST não precisam de um tipo de expressão novo: um
+    // literal de caractere é só um jeito mais legível de escrever um
+    // número, igual (car)65 e 'A' produzem o mesmo IMEDIATO.
+    nulo lerCaractere(Token* t, int linhaAtual) {
+        avancar(); // abre aspas simples
+        se(fimDoArquivo()) {
+            erro("literal de caractere não fechado", linhaAtual, colunaToken, 1);
+        }
+        car c = avancar();
+        car valor = c;
+        se(c == '\\' && !fimDoArquivo()) {
+            valor = lerEscape(linhaAtual);
+        }
+        se(fimDoArquivo() || atual() != '\'') {
+            erro("esperado apenas um caractere entre aspas simples", linhaAtual, colunaToken, 1);
+        }
+        avancar(); // fecha aspas simples
+        buf.limpar();
+        buf.add_int((int)valor);
+        t.tipo = TipoToken.NUMERO;
+        t.valor = copiarBuf();
+        t.linha = linhaAtual;
+    }
+
+    nulo lerSimbolo(Token* t, int linhaAtual) {
+        t.linha = linhaAtual;
+        por(int i = 0; SIMBOLOS[i].texto != 0; i++) {
+            car* simbolo = SIMBOLOS[i].texto;
+            int tamSimbolo = textam(simbolo);
+            se(!casaFonte(simbolo, tamSimbolo)) continue;
+            por(int k = 0; k < tamSimbolo; k++) avancar();
+            t.tipo = SIMBOLOS[i].tipo;
+            t.valor = simbolo;
+            retorne;
+        }
+        car c = avancar();
+        Acumulador* a = novo Acumulador;
+        a.add_tex("caractere inesperado '").add_car(c).add_tex("'");
+        erro(a.texto(), linhaAtual, colunaToken, 1);
     }
 }

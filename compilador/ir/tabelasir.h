@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include "../entrada/config.h"
 #include "../entrada/ast.h"
 #include "ir.h"
@@ -14,34 +15,47 @@ inline int buscarUltimoNome(const std::vector<std::string>& nomes, const std::st
     return -1;
 }
 
-// tabela simples nome->total de parâmetros de funcoes de usuario(definidas com corpo normal, não #chamada_sistema). busca linear, mesmo raciocínio
-// das outras tabelas deste arquivo: poucas funções por programa.
+// índice nome->posição da PRIMEIRA ocorrência(mesma regra de buscarNome). As tabelas de funções e de espaços crescem com todas as bibliotecas incluídas
+// e são consultadas a cada chamada e a cada acesso a campo, então a busca linear virou o gargalo da compilação.
+inline void indexarNome(std::unordered_map<std::string, int>& indice, const std::string& nome, int posicao) {
+    indice.emplace(nome, posicao); // emplace não sobrescreve: nome repetido continua apontando pra primeira
+}
+
+inline int buscarNomeIndexado(const std::unordered_map<std::string, int>& indice, const std::string& nome) {
+    std::unordered_map<std::string, int>::const_iterator achado = indice.find(nome);
+    return achado == indice.end() ? -1 : achado->second;
+}
+
+// tabela nome->total de parâmetros de funcoes de usuario(definidas com corpo normal, não #chamada_sistema). Busca pelo índice "indice":
+// quem escreve em "nomes" fora de definir() deixa o índice errado.
 struct TabelaFuncoesUsuario {
     std::vector<std::string> nomes;
     std::vector<int> totaisParametros;
     std::vector<TipoRetorno> tiposRetorno;
     std::vector<bool> variadicas; // paralelo a nomes: true se o último parâmetro é "longo... nome"(totaisParametros conta ele)
+    std::unordered_map<std::string, int> indice;
 
     void definir(const std::string& nome, int totalParametros, TipoRetorno tipoRetorno, bool ehVariadica = false) {
+        indexarNome(indice, nome, (int)nomes.size());
         nomes.push_back(nome);
         totaisParametros.push_back(totalParametros);
         tiposRetorno.push_back(tipoRetorno);
         variadicas.push_back(ehVariadica);
     }
     bool ehVariadica(const std::string& nome) const {
-        int i = buscarNome(nomes, nome);
+        int i = buscarNomeIndexado(indice, nome);
         return i >= 0 && variadicas[i];
     }
 
     bool buscar(const std::string& nome, int* saida) const {
-        int i = buscarNome(nomes, nome);
+        int i = buscarNomeIndexado(indice, nome);
         if(i < 0) return false;
         *saida = totaisParametros[i];
         return true;
     }
     // retorna true e preenche *saida com o tipo de retorno se encontrar; false caso contrario.
     bool buscarTipoRetorno(const std::string& nome, TipoRetorno* saida) const {
-        int i = buscarNome(nomes, nome);
+        int i = buscarNomeIndexado(indice, nome);
         if(i < 0) return false;
         *saida = tiposRetorno[i];
         return true;
@@ -55,14 +69,16 @@ struct TabelaFuncoesUsuario {
 struct TabelaCorposFuncoesUsuario {
     std::vector<std::string> nomes;
     std::vector<const DeclaracaoFuncao*> corpos; // não possuí: dono é quem chamou definir()
+    std::unordered_map<std::string, int> indice;
 
     void definir(const std::string& nome, const DeclaracaoFuncao* corpo) {
+        indexarNome(indice, nome, (int)nomes.size());
         nomes.push_back(nome);
         corpos.push_back(corpo);
     }
 
     bool buscar(const std::string& nome, const DeclaracaoFuncao** saida) const {
-        int i = buscarNome(nomes, nome);
+        int i = buscarNomeIndexado(indice, nome);
         if(i < 0) return false;
         *saida = corpos[i];
         return true;
@@ -115,17 +131,19 @@ struct TabelaVariaveisLocais {
 };
 
 // tabela nome->declaracao de #espaco(struct), incluindo as vindas de bibliotecas. O indice devolvido por buscar() e o "id" do espaco
-// (ArgumentoIR::idEspaco). Busca linear: poucos espacos por programa.
+// (ArgumentoIR::idEspaco). Busca pelo índice "indice"(baseDoEspaco, obterIdEspaco e ehSubespaco passam por aqui o tempo todo).
 struct TabelaEspacos {
     std::vector<std::string> nomes;
     std::vector<const DeclaracaoEspaco*> declaracoes; // não possui: dono é o Programa que contem a declaracao
+    std::unordered_map<std::string, int> indice;
 
     void definir(const std::string& nome, const DeclaracaoEspaco* declaracao) {
+        indexarNome(indice, nome, (int)nomes.size());
         nomes.push_back(nome);
         declaracoes.push_back(declaracao);
     }
     // devolve o id(indice) do espaco, ou -1 se nao existir.
     int buscar(const std::string& nome) const {
-        return buscarNome(nomes, nome);
+        return buscarNomeIndexado(indice, nome);
     }
 };

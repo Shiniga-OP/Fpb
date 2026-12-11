@@ -26,6 +26,8 @@ Uma `#classe` é um `#espaco` (os campos) mais funções associadas (os métodos
 
 Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou parâmetro, campo de instância de `este`, campo estático da classe. O nome solto só vale para campo estático escalar (`int`, `longo`, `flu`, `dobro`, `car*`...); para ponteiro de espaço, array e espaço por valor, use `Classe.campo`.
 
+Uma chamada sem receptor, como `somar(1)`, também é resolvida pela classe: se `somar` não é variável local nem parâmetro e existe como método de instância da classe (ou de uma base), a chamada vale `este.somar(1)`. Um método chamado assim segue as regras de qualquer chamada de método, inclusive a tabela de métodos quando ele é sobreposto. Método `estatico` não entra: use `Classe.metodo()`.
+
 ## Campos
 
 - Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`).
@@ -70,6 +72,7 @@ Limites.contar();
 ```
 
 - `x.metodo(args)` chama `Classe_metodo(x, args)`.
+- Dentro de um método de instância, `metodo(args)` equivale a `este.metodo(args)`.
 - `Classe.metodo(args)` chama um método `estatico`, que não recebe `este`.
 - Métodos `estatico` não recebem `este` e nunca passam pela tabela de métodos.
 - O receptor pode ser qualquer expressão que resulte em um objeto: `a.b.metodo()` e `lista[i].metodo()`.
@@ -349,6 +352,7 @@ Essa forma só vale quando há **um único argumento**, que é um identificador,
 - Método estático com `@sobrepor` é erro.
 - `@lista` não vale em estático, construtor nem destrutor.
 - Chamar um método em algo que não é um objeto dá erro ("não é um espaço, não tem métodos").
+- Dentro de uma classe, `nome()` procura nesta ordem: variável local (ponteiro de função), método da classe ou das bases, função global. Um método com o mesmo nome de uma função global esconde a global dentro da classe: para chamar a global, só renomeando uma das duas.
 - Em `#interface`, a ordem dos métodos é a posição na tabela de funções: reordenar a declaração quebra a compatibilidade com quem criou o objeto.
 - Sem `@sobrepor` na hierarquia e sem `@exportar`, os métodos **não** são virtuais: chamar pelo tipo declarado da variável chama o método desse tipo.
 - Construtor e destrutor nunca são virtuais, nem quando a hierarquia tem tabela. `apagar` em um `Base*` que aponta para uma `Derivada` roda só o destrutor de `Base`: o da `Derivada` não roda.

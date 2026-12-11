@@ -2,6 +2,9 @@
 #incluir "~impressao.fpb"
 #incluir "~acumulador.fpb"
 #incluir "~mem.fpb"
+#incluir "~vetores.fpb"
+#incluir "~sistema.fpb"
+#incluir "~arquivos.fpb"
 
 estatico car* ERRO_LEXICO = "erro léxico";
 estatico car* ERRO_SINTAXE = "erro de sintaxe";
@@ -9,8 +12,15 @@ estatico car* ERRO_PRE = "erro de pré-processamento";
 estatico car* ERRO_INCLUSAO = "erro de inclusão";
 estatico car* ERRO_SEMANTICO = "erro semântico";
 
+estatico car* COR_RESET = "\e[0m";
+estatico car* COR_NEGRITO = "\e[1m";
+estatico car* COR_VERMELHO = "\e[1;31m";
+estatico car* COR_AZUL = "\e[1;34m";
+estatico car* COR_CIANO = "\e[1;36m";
+estatico car* COR_MAGENTA = "\e[1;35m";
+
 // o que se lança com "lancar": com posição (comPosicao) ou simples (só a mensagem).
-// "coluna" é em bytes, base 1; "tam" é o tamanho do trecho em bytes.
+// "coluna" é em bytes, base 1; "tam" é o tamanho do trecho em bytes; "nota" vai ao lado do sublinhado.
 #espaco ErroCompilacao {
     bool comPosicao;
     car* tipo;
@@ -19,31 +29,95 @@ estatico car* ERRO_SEMANTICO = "erro semântico";
     car* nota;
 }
 
-estatico int totalDiag = 0;
-
-int totalDiagnosticos() {
-    retorne totalDiag;
+#espaco ArquivoFonte {
+    car* caminho;
+    car* conteudo;
+    bool ehBiblioteca;
 }
 
-// carcaça: só conta
-nulo registrarDiagnostico(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam) {
-    totalDiag++;
+#espaco Diagnostico {
+    car* tipo;
+    int arquivo, linha, coluna, tam;
+    car severidade;
+    car* mensagem;
+    car* nota;
 }
 
-nulo registrarDiagnosticoErro(ErroCompilacao* e) {
-    registrarDiagnostico(e.tipo, e.mensagem, e.arquivo, e.linha, e.coluna, e.tam);
+estatico Vetor<ArquivoFonte>* fontesRegistradas;
+estatico Vetor<Diagnostico>* listaDiag;
+estatico int terminalCor = -1;
+estatico int semCor = 0;
+
+// copia o texto pra uma área nova. Nulo vira texto vazio.
+car* diagCopiar(car* origem) {
+    se(origem == nulo) retorne malocar(1);
+    longo n = textam(origem);
+    car* r = malocar(n + 1);
+    mcopiar(r, origem, n);
+    retorne r;
 }
 
-// carcaça
-nulo imprimirDiagnosticos() {
+Vetor<ArquivoFonte>* diagFontes() {
+    se(fontesRegistradas == nulo) fontesRegistradas = novo Vetor<ArquivoFonte>();
+    retorne fontesRegistradas;
 }
 
-// carcaça: formato "linha:colIni:colFim:E:mensagem", base 0
-nulo imprimirDiagnosticosEditor(int arquivoPrincipal) {
+Vetor<Diagnostico>* diagnosticos() {
+    se(listaDiag == nulo) listaDiag = novo Vetor<Diagnostico>();
+    retorne listaDiag;
 }
 
-nulo imprimirErroSimples(car* mensagem) {
-    escreverfErro("erro: %t\n", mensagem);
+// guarda o texto de cada arquivo lido, pra mostrar o trecho do erro depois. Cada Token carrega só o id do arquivo de onde veio.
+#classe RegistroFontes {
+    // registrar o mesmo caminho duas vezes devolve o mesmo id.
+    estatico int registrar(car* caminho, car* conteudo, bool ehBiblioteca) {
+        Vetor<ArquivoFonte>* lista = diagFontes();
+        por(int i = 0; i < lista.tam; i++) {
+            se(texcomp(lista.dados[i].caminho, caminho)) retorne i;
+        }
+        ArquivoFonte f;
+        f.caminho = diagCopiar(caminho);
+        f.conteudo = diagCopiar(conteudo);
+        f.ehBiblioteca = ehBiblioteca;
+        lista.add(f);
+        retorne lista.tam - 1;
+    }
+
+    // nulo se o id não existe
+    estatico ArquivoFonte* obter(int id) {
+        Vetor<ArquivoFonte>* lista = diagFontes();
+        se(id < 0 || id >= lista.tam) retorne nulo;
+        retorne lista.dados + id;
+    }
+}
+
+// guarda o vetor de ambiente pra checar NO_COLOR. Chame no começo de inicio.
+nulo diagDefAmbiente(car** env) {
+    se(ambobter(env, "NO_COLOR") != nulo) semCor = 1;
+}
+
+// devolve o código de cor só se o stderr for um terminal (ioctl TCGETS) e NO_COLOR não existir. Senão devolve "".
+car* cor(car* codigo) {
+    se(terminalCor < 0) {
+        terminalCor = 0;
+        longo[8] termios;
+        se(Sistema.controlar(2, 0x5401, termios) == 0) terminalCor = 1;
+    }
+    se(terminalCor == 1 && semCor == 0) retorne codigo;
+    retorne "";
+}
+
+ErroCompilacao* novoErroPos(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam, car* nota) {
+    ErroCompilacao* e = novo ErroCompilacao;
+    e.comPosicao = verdade;
+    e.tipo = tipo;
+    e.mensagem = mensagem;
+    e.arquivo = arquivo;
+    e.linha = linha;
+    e.coluna = coluna;
+    e.tam = tam;
+    e.nota = nota;
+    retorne e;
 }
 
 nulo falhar(car* mensagem) {
@@ -60,10 +134,248 @@ nulo falhar2(car* parte1, car* parte2) {
     lancar e;
 }
 
-// guarda o texto de cada arquivo lido, pra mostrar o trecho do erro depois.
-#classe RegistroFontes {
-    // carcaça: devolve o id do arquivo
-    estatico int registrar(car* caminho, car* conteudo, bool ehBiblioteca) {
-        retorne 0;
+int totalDiagnosticos() {
+    Vetor<Diagnostico>* lista = diagnosticos();
+    retorne lista.tam;
+}
+
+// ignora repetido na mesma posição: os níveis de recuperação aninhados podem ver o mesmo erro.
+nulo registrarDiagnosticoCompleto(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam, car* nota, car severidade) {
+    Vetor<Diagnostico>* lista = diagnosticos();
+    por(Diagnostico d : lista) {
+        se(d.arquivo == arquivo && d.linha == linha && d.coluna == coluna) retorne;
     }
+    Diagnostico novo1;
+    novo1.tipo = diagCopiar(tipo);
+    novo1.arquivo = arquivo;
+    novo1.linha = linha;
+    novo1.coluna = coluna;
+    novo1.tam = tam;
+    novo1.severidade = severidade;
+    novo1.mensagem = diagCopiar(mensagem);
+    novo1.nota = diagCopiar(nota);
+    lista.add(novo1);
+}
+
+nulo registrarDiagnostico(car* tipo, car* mensagem, int arquivo, int linha, int coluna, int tam) {
+    registrarDiagnosticoCompleto(tipo, mensagem, arquivo, linha, coluna, tam, "", 'E');
+}
+
+nulo registrarDiagnosticoErro(ErroCompilacao* e) {
+    registrarDiagnosticoCompleto(e.tipo, e.mensagem, e.arquivo, e.linha, e.coluna, e.tam, e.nota, 'E');
+}
+
+// erro sem posição do gerador, registrado na posição de quem o capturou: o comando ou a função.
+nulo registrarErroSemantico(car* mensagem, int arquivo, int linha, int coluna, int tam) {
+    registrarDiagnostico(ERRO_SEMANTICO, mensagem, arquivo, linha, coluna, tam);
+}
+
+// a linha "numero" (base 1) do fonte, sem o \r final, num Acumulador novo (libere com apagar). Linha que não existe dá vazio.
+Acumulador* linhaDoFonte(car* fonte, int numero) {
+    longo n = textam(fonte);
+    longo pos = 0;
+    por(int l = 1; l < numero; l++) {
+        enquanto(pos < n && fonte[pos] != '\n') pos++;
+        se(pos >= n) retorne novo Acumulador;
+        pos++;
+    }
+    Acumulador* r = novo Acumulador;
+    enquanto(pos < n && fonte[pos] != '\n') {
+        r.add_car(fonte[pos]);
+        pos++;
+    }
+    se(r.tam > 0 && r.dados[r.tam - 1] == '\r') r.tirarUltimo();
+    retorne r;
+}
+
+// largura em colunas do terminal dos bytes [de, ate): tab vale 4 e byte de continuação UTF-8 vale 0.
+int larguraVisual(car* linha, int de, int ate) {
+    int largura = 0;
+    int n = textam(linha);
+    por(int i = de; i < ate && i < n; i++) {
+        car c = linha[i];
+        se(c == '\t') largura += 4;
+        senao se((c & 0xC0) != 0x80) largura++;
+    }
+    retorne largura;
+}
+
+// tira a pasta atual do começo do caminho, se ele estiver dentro dela.
+car* caminhoCurto(car* caminho) {
+    car[4096] atual;
+    longo n = Sistema.pastaAtual(atual, 4096);
+    se(n <= 1) retorne caminho;
+    int tamAtual = (int)n - 1;
+    por(int i = 0; i < tamAtual; i++) {
+        se(caminho[i] != atual[i]) retorne caminho;
+    }
+    se(caminho[tamAtual] != Arquivo.separador) retorne caminho;
+    car* relativo = (car*)(caminho + tamAtual + 1);
+    se(relativo[0] == 0) retorne caminho;
+    retorne relativo;
+}
+
+int diagDigitos(int n) {
+    int r = 1;
+    enquanto(n >= 10) {
+        n /= 10;
+        r++;
+    }
+    retorne r;
+}
+
+nulo diagEspacos(Acumulador* s, int n) {
+    por(int i = 0; i < n; i++) s.add_car(' ');
+}
+
+bool diagTemConteudo(car* texto) {
+    int n = textam(texto);
+    por(int i = 0; i < n; i++) {
+        se(texto[i] != ' ' && texto[i] != '\t') retorne verdade;
+    }
+    retorne falso;
+}
+
+// "  12 | texto da linha", com tab virando 4 espaços
+nulo diagAddLinha(Acumulador* s, int largura, int numero, car* texto) {
+    s.add_tex(cor(COR_AZUL));
+    por(int i = diagDigitos(numero); i < largura; i++) s.add_car(' ');
+    s.add_int(numero).add_tex(" | ").add_tex(cor(COR_RESET));
+    int n = textam(texto);
+    por(int i = 0; i < n; i++) {
+        se(texto[i] == '\t') s.add_tex("    ");
+        senao s.add_car(texto[i]);
+    }
+    s.add_car('\n');
+}
+
+nulo diagAddLimpo(Acumulador* s, car* texto) {
+    int n = textam(texto);
+    por(int i = 0; i < n; i++) {
+        car c = texto[i];
+        se(c == '\n' || c == '\r') c = ' ';
+        s.add_car(c);
+    }
+}
+
+nulo imprimirDiag(Diagnostico* d) {
+    Acumulador s;
+    s.add_tex(cor(COR_VERMELHO)).add_tex(d.tipo).add_tex(cor(COR_RESET)).add_tex(cor(COR_NEGRITO)).add_tex(": ").add_tex(d.mensagem).add_tex(cor(COR_RESET)).add_car('\n');
+    ArquivoFonte* fonte = RegistroFontes.obter(d.arquivo);
+    se(fonte == nulo || d.linha < 1) {
+        se(d.linha > 0) {
+            s.add_tex(cor(COR_AZUL)).add_tex("--> ").add_tex(cor(COR_RESET)).add_tex("linha ").add_int(d.linha).add_car('\n');
+        }
+        escreverErro(s.texto());
+        retorne;
+    }
+    int largura = diagDigitos(d.linha);
+    car* rotulo = "arquivo principal";
+    car* corRotulo = COR_CIANO;
+    se(fonte.ehBiblioteca) {
+        rotulo = "biblioteca";
+        corRotulo = COR_MAGENTA;
+    }
+    diagEspacos(@s, largura);
+    s.add_tex(cor(COR_AZUL)).add_tex("--> ").add_tex(cor(COR_RESET)).add_tex(cor(corRotulo)).add_car('[').add_tex(rotulo).add_car(']').add_tex(cor(COR_RESET)).add_car(' ').add_tex(caminhoCurto(fonte.caminho)).add_car(':').add_int(d.linha).add_car(':').add_int(d.coluna).add_car('\n');
+    diagEspacos(@s, largura);
+    s.add_tex(cor(COR_AZUL)).add_tex(" |").add_tex(cor(COR_RESET)).add_car('\n');
+
+    se(d.linha > 1) {
+        Acumulador* anterior = linhaDoFonte(fonte.conteudo, d.linha - 1);
+        se(diagTemConteudo(anterior.texto())) diagAddLinha(@s, largura, d.linha - 1, anterior.texto());
+        apagar anterior;
+    }
+    Acumulador* lin = linhaDoFonte(fonte.conteudo, d.linha);
+    diagAddLinha(@s, largura, d.linha, lin.texto());
+    se(d.coluna >= 1) {
+        int recuo = larguraVisual(lin.texto(), 0, d.coluna - 1);
+        int tamanho = larguraVisual(lin.texto(), d.coluna - 1, d.coluna - 1 + d.tam);
+        se(tamanho < 1) tamanho = 1;
+        diagEspacos(@s, largura);
+        s.add_tex(cor(COR_AZUL)).add_tex(" | ").add_tex(cor(COR_RESET));
+        diagEspacos(@s, recuo);
+        s.add_tex(cor(COR_VERMELHO));
+        por(int i = 0; i < tamanho; i++) s.add_car('^');
+        se(d.nota[0] != 0) s.add_car(' ').add_tex(d.nota);
+        s.add_tex(cor(COR_RESET)).add_car('\n');
+    }
+    apagar lin;
+    escreverErro(s.texto());
+}
+
+// saída normal: todos os diagnósticos, no formato bonito.
+nulo imprimirDiagnosticos() {
+    Vetor<Diagnostico>* lista = diagnosticos();
+    por(Diagnostico d : lista) {
+        imprimirDiag(d);
+    }
+}
+
+// saída do -diag: "linha:colIni:colFim:E:mensagem", base 0, só do arquivo principal.
+// erro sem arquivo sai na linha 0: senão o editor veria o código de saída 1 sem mensagem nenhuma.
+nulo imprimirDiagnosticosEditor(int arquivoPrincipal) {
+    Vetor<Diagnostico>* lista = diagnosticos();
+    Acumulador s;
+    por(Diagnostico d : lista) {
+        bool semArquivo = d.arquivo < 0;
+        se(!semArquivo && (d.arquivo != arquivoPrincipal || d.linha < 1)) continue;
+        int linha = 0;
+        int colIni = 0;
+        int tamTrecho = 1;
+        se(!semArquivo) {
+            linha = d.linha - 1;
+            se(d.coluna > 0) colIni = d.coluna - 1;
+            se(d.tam > 0) tamTrecho = d.tam;
+        }
+        s.limpar();
+        s.add_int(linha).add_car(':').add_int(colIni).add_car(':').add_int(colIni + tamTrecho).add_car(':').add_car(d.severidade).add_car(':');
+        diagAddLimpo(@s, d.mensagem);
+        se(d.nota[0] != 0) {
+            s.add_tex(" (");
+            diagAddLimpo(@s, d.nota);
+            s.add_car(')');
+        }
+        s.add_car('\n');
+        escrever(s.texto());
+    }
+}
+
+// erros sem posição (ex: os do GeradorIR por enquanto).
+nulo imprimirErroSimples(car* mensagem) {
+    escreverfErro("%terro%t%t: %t%t\n", cor(COR_VERMELHO), cor(COR_RESET), cor(COR_NEGRITO), mensagem, cor(COR_RESET));
+}
+
+// "encontrado 'x'" pro token dado, com texto longo cortado e quebras de linha escapadas.
+// O texto devolvido fica alocado: não precisa liberar.
+car* notaEncontrado(Token* t) {
+    se(t.tipo == TipoToken.FIM_ARQUIVO) retorne "fim do arquivo";
+    car* valor = t.valor;
+    se(valor == nulo) valor = "";
+    int n = textam(valor);
+    bool cortou = falso;
+    se(n > 24) {
+        int corte = 24;
+        enquanto(corte > 0 && (valor[corte] & 0xC0) == 0x80) corte--;
+        n = corte;
+        cortou = verdade;
+    }
+    Acumulador* r = novo Acumulador;
+    se(t.tipo == TipoToken.TEXTO) r.add_tex("encontrado \"");
+    senao r.add_tex("encontrado '");
+    por(int i = 0; i < n; i++) {
+        car c = valor[i];
+        se(c == '\n') r.add_tex("\\n");
+        senao se(c == '\t') r.add_tex("\\t");
+        senao r.add_car(c);
+    }
+    se(cortou) r.add_tex("...");
+    se(t.tipo == TipoToken.TEXTO) r.add_car('"');
+    senao r.add_car('\'');
+    retorne r.texto();
+}
+
+// uso: lancar erroNoToken(ERRO_SINTAXE, "esperado ';'", @tokens.dados[i], notaEncontrado(@tokens.dados[i]));
+ErroCompilacao* erroNoToken(car* tipo, car* mensagem, Token* t, car* nota) {
+    retorne novoErroPos(tipo, mensagem, t.arquivo, t.linha, t.coluna, t.tam, nota);
 }

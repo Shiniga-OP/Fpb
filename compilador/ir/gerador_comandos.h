@@ -24,7 +24,19 @@ inline void GeradorIR::gerarRetorne(const ComandoRetorne& comandoRetorne, std::v
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR::Tipo::RETORNE;
     comandoIR.instrucaoRetorne.temValor = comandoRetorne.temValor;
-    if(comandoRetorne.temValor) {
+    if(comandoRetorne.temValor && retornaEspacoPorValor(ctx.funcao.tipoRetorno)) {
+        // o resultado vai pro corpo do chamador(endereço no slot 0). A cópia sai antes das liberações abaixo: o valor pode ser uma variável local
+        int id = obterIdEspaco(ctx.funcao.tipoRetorno.nomeEspaco.c_str());
+        ArgumentoIR valorRetorno = resolverExpressaoDeEspaco(comandoRetorne.valor, id, saida, ctx);
+        if(valorRetorno.tipo != ArgumentoIR::Tipo::REGISTRADOR || valorRetorno.idEspaco != id) {
+            falhar("Função '", nomeStr, "' devolve '", nomeDoEspaco(id), "': o valor de 'retorne' precisa ser desse espaço");
+        }
+        ArgumentoIR destino = argumentoSlot(0, TipoVariavel::ESPACO);
+        destino.idEspaco = id;
+        destino.espacoPorValor = true;
+        moverOuCopiarEspaco(valorRetorno, destino, id, saida, ctx);
+        comandoIR.instrucaoRetorne.temValor = false;
+    } else if(comandoRetorne.temValor) {
         ArgumentoIR valorRetorno = resolverExpressao(comandoRetorne.valor, saida, ctx);
         if(valorRetorno.ehTemporario) removerTemporario(valorRetorno.registrador, ctx);
         valorRetorno = valorRepresentante(valorRetorno, ctx.funcao.tipoRetorno.tipo, saida, ctx);
@@ -89,7 +101,7 @@ inline void GeradorIR::gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, s
             return;
         }
         if(!decl.temLista && decl.listaInicial.size() == 1) {
-            atribuirEspaco(referenciaSlot, resolverExpressao(decl.listaInicial[0], saida, ctx), id, saida, ctx);
+            atribuirEspaco(referenciaSlot, resolverExpressaoDeEspaco(decl.listaInicial[0], id, saida, ctx), id, saida, ctx);
             return;
         }
         if(!decl.temLista) {
@@ -220,7 +232,10 @@ inline ArgumentoIR GeradorIR::gravarEmVariavel(const char* nome, ArgumentoIR val
 }
 
 inline void GeradorIR::gerarReatribuicao(const Reatribuicao& reat, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    ArgumentoIR valor = resolverExpressao(reat.valor, saida, ctx);
+    ArgumentoIR existente;
+    int idEsperado = -1;
+    if(ctx.variaveisLocais.buscar(reat.nome, &existente) && existente.espacoPorValor) idEsperado = existente.idEspaco;
+    ArgumentoIR valor = resolverExpressaoDeEspaco(reat.valor, idEsperado, saida, ctx);
     gravarEmVariavel(reat.nome.c_str(), valor, saida, ctx);
 }
 

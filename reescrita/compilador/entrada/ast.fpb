@@ -1,6 +1,374 @@
 // compilador/entrada/ast.fpb
+#incluir "~texs.fpb"
+#incluir "~mem.fpb"
 #incluir "~vetores.fpb"
+#incluir "~ponteiros.fpb"
+
+enum TipoVariavel {
+    INT, CAR, CAR_PONTEIRO, LONGO, LONGO_PONTEIRO,
+    INT_PONTEIRO, NULO_PONTEIRO, BOOL, BOOL_PONTEIRO,
+    BYTE, BYTE_PONTEIRO, CURTO, CURTO_PONTEIRO, ESPACO,
+    ESPACO_PONTEIRO, FLUTUANTE, FLUTUANTE_PONTEIRO,
+    DOBRO, DOBRO_PONTEIRO, CAR_PONTEIRO2
+}
+
+enum OperadorAritmetico {
+    SOMA, SUBTRACAO, MULTIPLICACAO, DIVISAO, MODULO,
+    E_BIT, OU_BIT, XOU, DESL_ESQ, DESL_DIR
+}
+
+// operador de comparação de "se"/"enquanto"
+enum OperadorComparacao {
+    IGUAL, DIFERENTE, MAIOR, MENOR, MAIOR_IGUAL,
+    MENOR_IGUAL
+}
+
+// tudo que o compilador sabe de cada TipoVariavel, numa linha por tipo. Ponto ÚNICO de verdade: tipo novo = linha nova aqui(na mesma ordem do enum).
+// largura: bytes que o próprio VALOR ocupa(qualquer ponteiro = 8; ESPACO = 8, só por compatibilidade).
+// sinalizado: só importa pra largura 1 e 2(car e bool zero-estendem, o resto estende o sinal).
+// ponteiro: o ponteiro desse tipo de valor(INT -> INT_PONTEIRO); quem não tem(ou já é ponteiro) aponta pra si mesmo.
+// elemento: o que um ponteiro tipado aponta(INT_PONTEIRO -> INT); quem não aponta nada tipado aponta pra si mesmo.
+#espaco InfoTipo {
+    TipoVariavel tipo;
+    int largura;
+    bool sinalizado;
+    bool flutuante;
+    bool ehPonteiro;
+    TipoVariavel ponteiro;
+    TipoVariavel elemento;
+}
+
+estatico final InfoTipo[] TABELA_TIPOS = {
+    {TipoVariavel.INT, 4, verdade, falso, falso, TipoVariavel.INT_PONTEIRO, TipoVariavel.INT},
+    {TipoVariavel.CAR, 1, falso, falso, falso, TipoVariavel.CAR_PONTEIRO, TipoVariavel.CAR},
+    {TipoVariavel.CAR_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.CAR_PONTEIRO, TipoVariavel.CAR},
+    {TipoVariavel.LONGO, 8, verdade, falso, falso, TipoVariavel.LONGO_PONTEIRO, TipoVariavel.LONGO},
+    {TipoVariavel.LONGO_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.LONGO_PONTEIRO, TipoVariavel.LONGO},
+    {TipoVariavel.INT_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.INT_PONTEIRO, TipoVariavel.INT},
+    {TipoVariavel.NULO_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.NULO_PONTEIRO, TipoVariavel.NULO_PONTEIRO},
+    {TipoVariavel.BOOL, 1, falso, falso, falso, TipoVariavel.BOOL_PONTEIRO, TipoVariavel.BOOL},
+    {TipoVariavel.BOOL_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.BOOL_PONTEIRO, TipoVariavel.BOOL},
+    {TipoVariavel.BYTE, 1, verdade, falso, falso, TipoVariavel.BYTE_PONTEIRO, TipoVariavel.BYTE},
+    {TipoVariavel.BYTE_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.BYTE_PONTEIRO, TipoVariavel.BYTE},
+    {TipoVariavel.CURTO, 2, verdade, falso, falso, TipoVariavel.CURTO_PONTEIRO, TipoVariavel.CURTO},
+    {TipoVariavel.CURTO_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.CURTO_PONTEIRO, TipoVariavel.CURTO},
+    {TipoVariavel.ESPACO, 8, verdade, falso, falso, TipoVariavel.ESPACO, TipoVariavel.ESPACO},
+    {TipoVariavel.ESPACO_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.ESPACO_PONTEIRO, TipoVariavel.ESPACO_PONTEIRO},
+    {TipoVariavel.FLUTUANTE, 4, verdade, verdade, falso, TipoVariavel.FLUTUANTE_PONTEIRO, TipoVariavel.FLUTUANTE},
+    {TipoVariavel.FLUTUANTE_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.FLUTUANTE_PONTEIRO, TipoVariavel.FLUTUANTE},
+    {TipoVariavel.DOBRO, 8, verdade, verdade, falso, TipoVariavel.DOBRO_PONTEIRO, TipoVariavel.DOBRO},
+    {TipoVariavel.DOBRO_PONTEIRO, 8, verdade, falso, verdade, TipoVariavel.DOBRO_PONTEIRO, TipoVariavel.DOBRO},
+    {TipoVariavel.CAR_PONTEIRO2, 8, verdade, falso, verdade, TipoVariavel.CAR_PONTEIRO2, TipoVariavel.CAR_PONTEIRO},
+};
+
+estatico final int TOTAL_TIPOS = bytes(TABELA_TIPOS) / bytes(TABELA_TIPOS[0]);
+
+// cada linha precisa estar na posição do seu tipo no enum
+final bool tabelaTiposEmOrdem() {
+    se(TOTAL_TIPOS != (int)TipoVariavel.CAR_PONTEIRO2 + 1) retorne falso;
+    por(int i = 0; i < TOTAL_TIPOS; i++) {
+        se((int)TABELA_TIPOS[i].tipo != i) retorne falso;
+    }
+    retorne verdade;
+}
+
+// static_assert(tabelaTiposEmOrdem(), "TABELA_TIPOS fora da ordem do enum TipoVariavel");
+
+InfoTipo* infoTipo(TipoVariavel tipo) {
+    retorne TABELA_TIPOS[(int)tipo];
+}
+
+// verdade se "tipo" é um ponteiro com elemento tipado(car*, int*, ...): nulo* e Nome* não contam.
+bool temElementoTipado(TipoVariavel tipo) {
+    retorne infoTipo(tipo).elemento != tipo;
+}
+
+// ponteiro do tipo de valor dado(INT -> INT_PONTEIRO). Quem não tem ponteiro(ou já é ponteiro) volta igual.
+TipoVariavel ponteiroDoTipo(TipoVariavel tipo) {
+    retorne infoTipo(tipo).ponteiro;
+}
+
+bool tipoEhPonteiro(TipoVariavel tipo) {
+    retorne infoTipo(tipo).ehPonteiro;
+}
+
+// tipo de retorno de uma função: "nulo" = sem retorno, os demais reusam TipoVariavel.
+#espaco TipoRetorno {
+    bool ehNulo = verdade;
+    TipoVariavel tipo;
+    Texto nomeEspaco;
+}
+
+// Expressao, ChamadaSistemaCrua e Condicao se referenciam: os ponteiros(Ptr) quebram a recursão de tamanho.
+// só use Expressao por valor(copiar, destruir, criar) depois que as três estiverem completas: as funções auxiliares ficam no fim.
+#espaco Expressao {
+    enum Tipo {
+        TEXTO_LITERAL, IDENTIFICADOR,
+        NUMERO_LITERAL, DECIMAL_LITERAL,
+        BINARIA, CONVERSAO,
+        CHAMADA_FUNCAO, BYTES,
+        INDEXACAO, CHAMADA_SISTEMA,
+        ACESSO_CAMPO, ENDERECO,
+        TERNARIA, ATRIBUICAO,
+        NOVO, // "novo Nome(args)": nomeFuncao = nome da classe, argumentosFuncao = argumentos do construtor
+        REGISTRADOR_SISTEMA, // "#ler_reg<NOME>"(esquerda vazia) ou "#escrever_reg<NOME, valor>"(esquerda = valor). valor = nome do registrador
+        LISTA // "{ a, b, c }": argumentosFuncao = itens(cada item pode ser outra LISTA). Só vale na inicialização de variável de espaço com método "@lista"
+    }
+    int tipo = Expressao.Tipo.IDENTIFICADOR;
+    Texto valor;
+    OperadorAritmetico operadorAritmetico; // BINARIA
+    TipoVariavel tipoConversao; // CONVERSAO: tipo alvo
+    Ptr<Expressao> esquerda; // BINARIA(esquerdo), CONVERSAO(convertida), INDEXACAO(ponteiro indexado), ACESSO_CAMPO(base), ENDERECO, TERNARIA(valor se verdadeira), BYTES("bytes(nome[indice])": o índice; vazio em "bytes(nome)")
+    Ptr<Expressao> direita; // BINARIA, INDEXACAO(índice), TERNARIA(valor se falsa)
+    Texto nomeFuncao; // CHAMADA_FUNCAO, NOVO
+    Vetor<Expressao> argumentosFuncao; // CHAMADA_FUNCAO, NOVO, LISTA
+    bool bytesEhTipoLiteral; // BYTES: verdade se veio de bytes(int/car/car*), falso se veio de bytes(variavel)
+    TipoVariavel bytesTipoLiteral;
+    Texto bytesNomeVariavel;
+    bool enderecoDeValor; // ENDERECO: verdade em "@(expr)", falso em "@nome"
+    Ptr<ChamadaSistemaCrua> chamadaSistema; // CHAMADA_SISTEMA: "#chamada_sistema ..." embutida em outra expressão
+    Ptr<Condicao> condicaoTernaria; // TERNARIA
+}
+
+// "tipo nome = #chamada_sistema id, arg1, ...;" ou só "#chamada_sistema id, arg1, ...;"
+// identificadores[0] é o número da chamada, os demais são os argumentos em ordem.
+#espaco ChamadaSistemaCrua {
+    Vetor<Expressao> identificadores;
+    bool temDestino; // verdade se a forma "nome = #chamada_sistema ..." foi usada
+    Texto nomeDestino;
+}
+
+#espaco ChamadaFuncao {
+    Texto nome;
+    Vetor<Expressao> argumentos;
+}
+
+// condição de um "se"/"enquanto". COMPARACAO: esquerda OP direita. E / OU: combinação de duas condições("&&" / "||").
+#espaco Condicao {
+    enum Tipo { COMPARACAO, E, OU }
+    int tipo;
+    Expressao esquerda; // só COMPARACAO
+    OperadorComparacao operador; // só COMPARACAO
+    Expressao direita; // só COMPARACAO
+    Ptr<Condicao> condEsquerda; // só E/OU
+    Ptr<Condicao> condDireita; // só E/OU
+}
+
+Expressao criarIdentificador(Texto* nome) {
+    Expressao e;
+    e.tipo = Expressao.Tipo.IDENTIFICADOR;
+    e.valor = nome;
+    retorne e;
+}
+
+// "base.campo" como ACESSO_CAMPO(esquerda = IDENTIFICADOR base)
+Expressao criarAcessoCampo(Texto* base, Texto* campo) {
+    Expressao e;
+    e.tipo = Expressao.Tipo.ACESSO_CAMPO;
+    e.valor = campo;
+    e.esquerda = criarIdentificador(base);
+    retorne e;
+}
+
+// declaração de variável: int numero = 1; car* msg = "ola"; nulo* p = #chamada_sistema 3, ...;
+#espaco DeclaracaoVariavel {
+    TipoVariavel tipo;
+    Texto nome;
+    Expressao valorInicial; // válido só se !ehChamadaSistema e !ehArray
+    bool ehChamadaSistema; // valor inicial vem do retorno da syscall(x0)
+    ChamadaSistemaCrua chamadaSistemaInicial;
+    bool ehArray;
+    int tamArray;
+    Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO ou ESPACO_PONTEIRO
+    Vetor<Expressao> listaInicial; // "Nome var = { e1, e2 };"
+    bool ehFinal; // valor constante em tempo de compilação: a variável não ocupa slot
+    bool temLista;
+    int alinhamento; // "@alinhado(n)" antes de "estatico": alinhamento do array global em bytes(potência de 2). 0 = o da largura do elemento
+}
+
+// nome = expr;
+#espaco Reatribuicao {
+    Texto nome;
+    Expressao valor;
+}
+
+#espaco ComandoApagar {
+    Expressao alvo;
+}
+
+// "se(condicao) { entao } senao { senaoCorpo }". "senao se" é um senaoCorpo com um único Comando SE.
+#espaco ComandoSe {
+    Condicao condicao;
+    Vetor<Comando> entao;
+    Vetor<Comando> senaoCorpo;
+    bool temSenao;
+}
+
+#espaco ComandoEnquanto {
+    Condicao condicao;
+    Vetor<Comando> corpo;
+}
+
+// "por(inicio; condicao; passo) { corpo }". O GeradorIR desdobra em: inicio; enquanto(condicao) { corpo; passo; }
+#espaco ComandoPor {
+    Vetor<Comando> inicio;
+    Condicao condicao;
+    Vetor<Comando> passo;
+    Vetor<Comando> corpo;
+}
+
+#espaco ComandoRetorne {
+    bool temValor;
+    Expressao valor;
+}
+
+// "#instrucao<NOME>;": instrução crua da arquitetura
+#espaco ComandoInstrucao {
+    Texto texto;
+}
+
+// "tentar { corpo } pegar(Nome* var) { pegar }"
+#espaco ComandoTentar {
+    Vetor<Comando> corpo;
+    Vetor<Comando> corpoPegar;
+    Texto nomeEspaco;
+    Texto nomeVar;
+}
+
+// "lancar expr;": expr é um objeto(Nome*)
+#espaco ComandoLancar {
+    Expressao valor;
+}
+
+#espaco CasoEscolher {
+    Vetor<Expressao> valores;
+    Vetor<Comando> corpo;
+}
+
+// "escolher(valor) { caso a, b: ... senao: ... }": sem queda implícita entre casos
+#espaco ComandoEscolher {
+    Expressao valor;
+    Vetor<CasoEscolher> casos;
+    Vetor<Comando> padrao;
+    bool temPadrao;
+}
+
+#espaco Comando {
+    enum Tipo {
+        DECLARACAO_VARIAVEL, REATRIBUICAO,
+        CHAMADA_FUNCAO, CHAMADA_SISTEMA_CRUA,
+        SE, ENQUANTO, POR, APAGAR,
+        RETORNE, EXPRESSAO, INSTRUCAO_CRUA, PARE,
+        CONTINUE, TENTAR, LANCAR, ESCOLHER
+    }
+    int tipo;
+    DeclaracaoVariavel declaracaoVariavel;
+    Reatribuicao reatribuicao;
+    ChamadaFuncao chamadaFuncao;
+    ChamadaSistemaCrua chamadaSistemaCrua;
+    ComandoSe comandoSe;
+    ComandoEnquanto comandoEnquanto;
+    ComandoPor comandoPor;
+    ComandoRetorne comandoRetorne;
+    ComandoApagar comandoApagar;
+    Expressao expressao;
+    ComandoInstrucao instrucaoCrua;
+    ComandoTentar comandoTentar;
+    ComandoLancar comandoLancar;
+    ComandoEscolher comandoEscolher;
+    // posição no fonte, pro gerador apontar o erro. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo compilador)
+    int arquivo = -1;
+    int linha;
+    int coluna;
+    int tam;
+}
+
+// parâmetro formal: int nome, car* nome ou "longo... nome"
+#espaco Parametro {
+    TipoVariavel tipo;
+    Texto nome;
+    bool ehVariadico; // o tipo guardado já é longo*, e a chamada empacota os argumentos extras num array de longo
+    Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
+}
+
+#espaco DeclaracaoFuncao {
+    Texto nome;
+    Vetor<Parametro> parametros;
+    Vetor<Comando> corpo;
+    TipoRetorno tipoRetorno;
+    bool ehVariadica; // o último parâmetro é "longo... nome"
+    bool ehExterna;
+    bool ehExportada;
+    bool ehNua; // "@nua": sem prólogo, epílogo nem ret. Só registradores, sem parâmetros nem retorno
+    bool ehExcecao; // "@excecao": salva x0..x30/ELR/SPSR na entrada e restaura com eret. Sem parâmetros nem retorno
+    bool ehFinal; // "final": se todos os argumentos são constantes, o corpo roda na compilação
+    // posição do nome da função no fonte, pros erros da função inteira. arquivo -1 = sem posição
+    int arquivo = -1;
+    int linha;
+    int coluna;
+    int tam;
+}
+
+// campo de um #espaco: "int x;" ou "car* ptr;". A posição em bytes é calculada pelo GeradorIR.
+#espaco CampoEspaco {
+    TipoVariavel tipo;
+    Texto nome;
+    Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
+    bool ehRepresentante; // "representante": é o campo que "xs[i]" indexa
+    bool temPadrao; // "int x = 5;": o GeradorIR grava valorPadrao no objeto novo, antes do construtor
+    Expressao valorPadrao; // válido só se temPadrao
+}
+
+// campo "estatico" de uma #classe: variável global "Classe.campo". Não entra no layout do objeto.
+#espaco CampoEstatico {
+    TipoVariavel tipo;
+    Texto nome;
+    longo valorInicial; // se tipo é flu/dobro(só com final), guarda o padrão de bits
+    bool ehFinal; // "estatico final": vira constante inline
+}
+
+// método não estático de uma #classe. A função em si vai pra Programa.funcoes como "Classe_nome".
+#espaco MetodoDeclarado {
+    Texto nome;
+    bool ehSobrepor; // "@sobrepor"
+    bool ehConsulta; // "@consulta" numa #interface: "obj.metodo(Tipo)" passa o iid de Tipo e devolve o ponteiro(0 se falhou)
+    bool ehLista; // "@lista": recebe cada item de "Nome x = { a, b };"
+    bool ehUnico; // "@unico": nenhuma subclasse pode sobrepor
+    // posição do nome do método no fonte(no destrutor, "~Nome"), pros erros de validarHeranca. arquivo -1 = sem posição
+    int arquivo = -1;
+    int linha;
+    int coluna;
+    int tam;
+}
+
+// "#espaco Nome { int x; car* ptr; }": tipo composto. Uma #classe vira um destes.
+// "#classe Nome herda Base": "base" guarda o nome de Base e os campos de Base vêm primeiro no layout.
+#espaco DeclaracaoEspaco {
+    Texto nome;
+    Vetor<CampoEspaco> campos; // só os próprios
+    Texto base; // vazio se não herda
+    Vetor<CampoEstatico> estaticos;
+    Vetor<MetodoDeclarado> metodos; // só os não estáticos
+    bool temIid; // "#interface" com "iid n1, n2;"
+    longo iid0;
+    longo iid1;
+    bool ehInterface; // só métodos sem corpo, chamados pela tabela de funções do objeto(obj[0])
+    bool ehExportada; // "@exportar #classe": método sem "@unico" sempre vai pela tabela
+}
+
+#espaco Inclusao {
+    Texto caminho;
+    int linha; // posição do texto do caminho no #incluir
+    int coluna;
+    int tam;
+    int arquivo = -1;
+}
 
 #espaco Programa {
-    int totalFuncoes;
+    Vetor<Inclusao> inclusoes;
+    Vetor<DeclaracaoEspaco> espacos;
+    Vetor<DeclaracaoFuncao> funcoes;
+    Vetor<Inclusao> ligacoes;
+    Vetor<DeclaracaoVariavel> variaveisGlobais;
+    Texto alvo;
 }

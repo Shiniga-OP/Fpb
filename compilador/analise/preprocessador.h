@@ -41,6 +41,7 @@ public:
     std::vector<std::string> pilha; // macros sendo expandidas agora, pra barrar recursão
     std::vector<std::string> constantesEnum; // "Enum.CONST" de cada constante de enum já vista, em qualquer arquivo
     std::vector<long> valoresEnum; // paralelo a constantesEnum
+    std::vector<std::string> nomesEnum; // "Enum"(de topo) ou "Espaco.Enum"(aninhado) de cada enum já visto: usados como tipo, valem "int"
     std::string raizBiblis = raizBiblisPadrao(); // raiz das bibliotecas, usada nos "~caminho"
 
     Preprocessador() = default;
@@ -60,6 +61,12 @@ public:
         };
         std::vector<BlocoCond> conds;
         bool ativo = true;
+
+        // #espaco/#classe/#interface abertos agora e a profundidade de chaves em que cada um abriu: qualificam as constantes dos enums aninhados
+        std::vector<std::string> escopos;
+        std::vector<int> profEscopos;
+        std::string escopoPendente;
+        int profundidade = 0;
 
         while(pos < entrada.size()) {
             Token t = entrada[pos];
@@ -109,7 +116,26 @@ public:
             if(t.tipo == TipoToken::MACROFIM) {
                 throw erroNoToken(ERRO_PRE, "'#macrofim' sem '#macro'", t);
             }
-            if(t.tipo == TipoToken::ENUM) registrarEnum(entrada, pos); // só registra: os tokens seguem pro Analisador
+            if(t.tipo == TipoToken::ESPACO || t.tipo == TipoToken::CLASSE || t.tipo == TipoToken::INTERFACE) {
+                if(pos + 1 < entrada.size() && entrada[pos + 1].tipo == TipoToken::IDENTIFICADOR) escopoPendente = entrada[pos + 1].valor;
+            } else if(t.tipo == TipoToken::PONTO_VIRGULA) {
+                escopoPendente.clear();
+            } else if(t.tipo == TipoToken::ABRE_CHAVE) {
+                profundidade++;
+                if(!escopoPendente.empty()) {
+                    escopos.push_back(escopoPendente);
+                    profEscopos.push_back(profundidade);
+                    escopoPendente.clear();
+                }
+            } else if(t.tipo == TipoToken::FECHA_CHAVE) {
+                if(!profEscopos.empty() && profEscopos.back() == profundidade) {
+                    escopos.pop_back();
+                    profEscopos.pop_back();
+                }
+                profundidade--;
+            }
+            std::string escopo = escopos.empty() ? "" : escopos.back();
+            if(t.tipo == TipoToken::ENUM) registrarEnum(entrada, pos, escopo); // só registra: os tokens seguem pro Analisador
             if(t.tipo == TipoToken::INCLUIR && pos + 1 < entrada.size() && entrada[pos + 1].tipo == TipoToken::TEXTO) {
                 varrerInclusao(entrada[pos + 1].valor, diretorio);
                 saida.push_back(t);
@@ -119,12 +145,22 @@ public:
             }
             if(t.tipo == TipoToken::IDENTIFICADOR) {
                 long valorEnum;
-                if(buscarConstanteEnum(entrada, pos, valorEnum)) {
-                    // "Enum.CONST"(3 tokens) vira só o número, na posição de "Enum"
+                size_t consumidos = 0;
+                if(buscarConstanteEnum(entrada, pos, escopo, valorEnum, consumidos)) {
+                    // "Enum.CONST"(3 tokens) ou "Espaco.Enum.CONST"(5 tokens) vira só o número, na posição do primeiro
                     t.valor = std::to_string(valorEnum);
                     t.tipo = TipoToken::NUMERO;
                     saida.push_back(t);
-                    pos += 3;
+                    pos += consumidos;
+                    continue;
+                }
+                size_t consumidosTipo = 0;
+                if(ehEnumComoTipo(entrada, pos, escopo, consumidosTipo)) {
+                    // "TipoVariavel x", "Expressao.Tipo x", "Tipo x"(dentro do espaço): o enum é só um int com nomes, então o tipo dele é int
+                    t.valor = "int";
+                    t.tipo = TipoToken::INT;
+                    saida.push_back(t);
+                    pos += consumidosTipo;
                     continue;
                 }
                 int indice = buscar(t.valor);
@@ -163,17 +199,20 @@ public:
     }
 private:
     // "enum Nome { A, B = 5, C }" a partir de "pos"(no 'enum'): guarda "Nome.A", "Nome.B"... com o valor de cada um, sem consumir token. Enum sem nome ou mal formado fica pro Analisador.
-    void registrarEnum(const std::vector<Token>& e, size_t pos) {
+    // dentro de um #espaco/#classe("escopo" não vazio) a chave é "Escopo.Nome.A": enums aninhados de mesmo nome em espaços diferentes não colidem.
+    void registrarEnum(const std::vector<Token>& e, size_t pos, const std::string& escopo) {
         size_t i = pos + 1;
         if(i >= e.size() || e[i].tipo != TipoToken::IDENTIFICADOR) return;
         std::string nomeEnum = e[i].valor;
+        std::string prefixo = escopo.empty() ? nomeEnum : escopo + "." + nomeEnum;
+        if(buscarNome(nomesEnum, prefixo) < 0) nomesEnum.push_back(prefixo);
         i++;
         if(i >= e.size() || e[i].tipo != TipoToken::ABRE_CHAVE) return;
         i++;
         long proximo = 0;
         while(i < e.size() && e[i].tipo == TipoToken::IDENTIFICADOR) {
             const Token& nome = e[i];
-            std::string chave = nomeEnum + "." + nome.valor;
+            std::string chave = prefixo + "." + nome.valor;
             i++;
             if(i < e.size() && e[i].tipo == TipoToken::IGUAL) {
                 i++;
@@ -193,14 +232,45 @@ private:
         }
     }
 
-    // "Enum.CONST" a partir de "pos": true e o valor em "valor" se for uma constante de enum já registrada.
-    bool buscarConstanteEnum(const std::vector<Token>& e, size_t pos, long& valor) {
+    // nome de enum usado como tipo a partir de "pos": "Enum"(de topo), "Espaco.Enum"(3 tokens) ou o "Enum" curto dentro do próprio espaço.
+    // Não vale na declaração("enum Nome"), depois de '.', nem quando o nome é seguido de '.'("Enum.CONST" é uma constante, tratada antes).
+    bool ehEnumComoTipo(const std::vector<Token>& e, size_t pos, const std::string& escopo, size_t& consumidos) {
+        if(nomesEnum.empty()) return false;
+        if(pos > 0 && (e[pos - 1].tipo == TipoToken::ENUM || e[pos - 1].tipo == TipoToken::PONTO)) return false;
+        if(pos + 2 < e.size() && e[pos + 1].tipo == TipoToken::PONTO && e[pos + 2].tipo == TipoToken::IDENTIFICADOR) {
+            bool seguePonto = pos + 3 < e.size() && e[pos + 3].tipo == TipoToken::PONTO;
+            if(!seguePonto && buscarNome(nomesEnum, e[pos].valor + "." + e[pos + 2].valor) >= 0) {
+                consumidos = 3;
+                return true;
+            }
+        }
+        if(pos + 1 < e.size() && e[pos + 1].tipo == TipoToken::PONTO) return false;
+        bool deTopo = buscarNome(nomesEnum, e[pos].valor) >= 0;
+        bool doEspaco = !escopo.empty() && buscarNome(nomesEnum, escopo + "." + e[pos].valor) >= 0;
+        if(!deTopo && !doEspaco) return false;
+        consumidos = 1;
+        return true;
+    }
+
+    // "Espaco.Enum.CONST"(5 tokens), "Enum.CONST" ou, dentro de um espaço, o "Enum.CONST" curto(3 tokens) a partir de "pos".
+    // true, o valor em "valor" e quantos tokens ocupa em "consumidos" se for uma constante de enum já registrada.
+    bool buscarConstanteEnum(const std::vector<Token>& e, size_t pos, const std::string& escopo, long& valor, size_t& consumidos) {
         if(constantesEnum.empty() || pos + 2 >= e.size()) return false;
         if(e[pos + 1].tipo != TipoToken::PONTO || e[pos + 2].tipo != TipoToken::IDENTIFICADOR) return false;
-        std::string chave = e[pos].valor + "." + e[pos + 2].valor;
-        int indice = buscarNome(constantesEnum, chave);
+        if(pos + 4 < e.size() && e[pos + 3].tipo == TipoToken::PONTO && e[pos + 4].tipo == TipoToken::IDENTIFICADOR) {
+            int qualificado = buscarNome(constantesEnum, e[pos].valor + "." + e[pos + 2].valor + "." + e[pos + 4].valor);
+            if(qualificado >= 0) {
+                valor = valoresEnum[qualificado];
+                consumidos = 5;
+                return true;
+            }
+        }
+        std::string curta = e[pos].valor + "." + e[pos + 2].valor;
+        int indice = buscarNome(constantesEnum, curta);
+        if(indice < 0 && !escopo.empty()) indice = buscarNome(constantesEnum, escopo + "." + curta);
         if(indice < 0) return false;
         valor = valoresEnum[indice];
+        consumidos = 3;
         return true;
     }
 

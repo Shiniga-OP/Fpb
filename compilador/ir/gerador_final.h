@@ -17,11 +17,117 @@ inline void GeradorIR::contarPassoFinal() {
     if(++passosFinal > LIMITE_PASSOS_FINAL) throw EstouroFinal{"passou do limite de passos (laço infinito?)"};
 }
 
+inline Expressao literalNumeroFinal(long valor) {
+    Expressao e;
+    e.tipo = Expressao::Tipo::NUMERO_LITERAL;
+    e.valor = std::to_string(valor);
+    return e;
+}
+
+// ===== arrays globais "final": tabelas constantes lidas em tempo de compilação =====
+// "estatico final T[] X = { ... };" continua sendo um array global comum(.data) pro código normal. Em tempo de compilação, "X[i]", "X[i].campo"(i constante)
+// e "bytes(X)"/"bytes(X[i])" são trocados direto pelo valor, lido da própria lista de inicialização: é o que deixa uma função 'final' consultar a tabela.
+
+inline const DeclaracaoVariavel* GeradorIR::buscarArrayFinal(const std::string& nome) {
+    for(size_t i = 0; i < globaisDeclarados.size(); i++) {
+        const DeclaracaoVariavel& g = *globaisDeclarados[i];
+        if(g.ehFinal && g.ehArray && g.nome == nome) return &g;
+    }
+    return nullptr;
+}
+
+// valor do elemento "indice"(constante) do array final "g"(campo "campo" se for array de espaço, nullptr se for array escalar). false se não dá pra resolver agora.
+inline bool GeradorIR::itemDeArrayFinal(const DeclaracaoVariavel& g, const Expressao& indice, const char* campo, ContextoFuncao& ctx, Expressao& resultado) {
+    long i;
+    try {
+        i = resolverConstante(indice, ctx).imediato;
+    } catch(const NaoConstanteFinal&) {
+        return false;
+    }
+    if(i < 0 || i >= g.tamArray) {
+        std::string posStr = std::to_string(i);
+        std::string tamStr = std::to_string(g.tamArray);
+        falhar("Índice ", posStr, " fora do array final '", g.nome, "' (tamanho ", tamStr, ")");
+    }
+    if(!g.nomeEspaco.empty()) {
+        if(!campo) return false; // "X[i]" sozinho é o endereço do elemento, não um valor
+        int id = obterIdEspaco(g.nomeEspaco.c_str());
+        int total = totalCampos(id);
+        int k = -1;
+        for(int c = 0; c < total; c++) {
+            if(campoDoIndice(id, c).nome == campo) {
+                k = c;
+                break;
+            }
+        }
+        if(k < 0) return false; // o caminho normal reporta o campo que não existe
+        const CampoEspaco& campoDecl = campoDoIndice(id, k);
+        if(campoDecl.tipo == TipoVariavel::ESPACO) return false;
+        if((size_t)i < g.listaInicial.size()) {
+            const Expressao& item = g.listaInicial[i];
+            if(k < (int)item.argumentosFuncao.size()) {
+                resultado = item.argumentosFuncao[k];
+                return true;
+            }
+        }
+        resultado = campoDecl.temPadrao ? campoDecl.valorPadrao : literalNumeroFinal(0);
+        return true;
+    }
+    if(campo || g.tipo == TipoVariavel::CAR_PONTEIRO2) return false;
+    if((size_t)i < g.listaInicial.size()) {
+        const Expressao& item = g.listaInicial[i];
+        if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) return false;
+        resultado = item;
+        return true;
+    }
+    resultado = literalNumeroFinal(0);
+    return true;
+}
+
+inline Condicao GeradorIR::reescreverCondicaoFinal(const Condicao& cond, ContextoFuncao& ctx) {
+    Condicao nova = cond;
+    if(cond.tipo == Condicao::Tipo::COMPARACAO) {
+        nova.esquerda = reescreverFinais(cond.esquerda, ctx);
+        nova.direita = reescreverFinais(cond.direita, ctx);
+    } else {
+        nova.condEsquerda = new Condicao(reescreverCondicaoFinal(*cond.condEsquerda, ctx));
+        nova.condDireita = new Condicao(reescreverCondicaoFinal(*cond.condDireita, ctx));
+    }
+    return nova;
+}
+
+// devolve uma cópia de "e" com as leituras de arrays finais já trocadas pelo valor. O que não é leitura de array final fica igual.
+inline Expressao GeradorIR::reescreverFinais(const Expressao& e, ContextoFuncao& ctx) {
+    if(e.tipo == Expressao::Tipo::BYTES && !e.bytesEhTipoLiteral) {
+        const DeclaracaoVariavel* g = buscarArrayFinal(e.bytesNomeVariavel);
+        if(!g) return e;
+        long tam = g->nomeEspaco.empty() ? larguraElementoApontado(g->tipo) : tamDoEspaco(obterIdEspaco(g->nomeEspaco.c_str()));
+        if(!e.esquerda) tam *= g->tamArray; // "bytes(X)": o array inteiro; "bytes(X[i])": um elemento
+        return literalNumeroFinal(tam);
+    }
+    if(e.tipo == Expressao::Tipo::ACESSO_CAMPO && e.esquerda && e.esquerda->tipo == Expressao::Tipo::INDEXACAO && e.esquerda->esquerda && e.esquerda->direita && e.esquerda->esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) {
+        const DeclaracaoVariavel* g = buscarArrayFinal(e.esquerda->esquerda->valor);
+        Expressao item;
+        if(g && itemDeArrayFinal(*g, *e.esquerda->direita, e.valor.c_str(), ctx, item)) return reescreverFinais(item, ctx);
+    }
+    if(e.tipo == Expressao::Tipo::INDEXACAO && e.esquerda && e.direita && e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR) {
+        const DeclaracaoVariavel* g = buscarArrayFinal(e.esquerda->valor);
+        Expressao item;
+        if(g && itemDeArrayFinal(*g, *e.direita, nullptr, ctx, item)) return reescreverFinais(item, ctx);
+    }
+    Expressao nova = e;
+    if(e.esquerda) nova.esquerda = new Expressao(reescreverFinais(*e.esquerda, ctx));
+    if(e.direita) nova.direita = new Expressao(reescreverFinais(*e.direita, ctx));
+    for(size_t i = 0; i < e.argumentosFuncao.size(); i++) nova.argumentosFuncao[i] = reescreverFinais(e.argumentosFuncao[i], ctx);
+    if(e.condicaoTernaria) nova.condicaoTernaria = new Condicao(reescreverCondicaoFinal(*e.condicaoTernaria, ctx));
+    return nova;
+}
+
 // resolve "expressao" e exige IMEDIATO sem nenhum comando emitido. Senão lança NaoConstanteFinal.
 inline ArgumentoIR GeradorIR::resolverConstante(const Expressao& expressao, ContextoFuncao& ctx) {
     std::vector<ComandoIR> descarte;
     ArgumentoIR valor;
-    valor = resolverExpressao(expressao, descarte, ctx);
+    valor = resolverExpressao(reescreverFinais(expressao, ctx), descarte, ctx);
     bool limpo = descarte.empty();
     if(!limpo || valor.tipo != ArgumentoIR::Tipo::IMEDIATO || valor.ehPonteiro) {
         throw NaoConstanteFinal();
@@ -226,6 +332,13 @@ inline const char* GeradorIR::motivoCondicaoFinal(const Condicao& cond) {
 inline const char* GeradorIR::motivoExpressaoFinal(const Expressao& e) {
     Expressao::Tipo t = e.tipo;
     if(t == Expressao::Tipo::NUMERO_LITERAL || t == Expressao::Tipo::DECIMAL_LITERAL || t == Expressao::Tipo::IDENTIFICADOR || t == Expressao::Tipo::BYTES) return nullptr;
+    // leitura de array global final: "X[i]" ou "X[i].campo" com índice constante
+    if(t == Expressao::Tipo::ACESSO_CAMPO && e.esquerda && e.esquerda->tipo == Expressao::Tipo::INDEXACAO && e.esquerda->esquerda && e.esquerda->direita && e.esquerda->esquerda->tipo == Expressao::Tipo::IDENTIFICADOR && buscarArrayFinal(e.esquerda->esquerda->valor)) {
+        return motivoExpressaoFinal(*e.esquerda->direita);
+    }
+    if(t == Expressao::Tipo::INDEXACAO && e.esquerda && e.direita && e.esquerda->tipo == Expressao::Tipo::IDENTIFICADOR && buscarArrayFinal(e.esquerda->valor)) {
+        return motivoExpressaoFinal(*e.direita);
+    }
     if(t == Expressao::Tipo::CONVERSAO) {
         if(!e.valor.empty()) return "conversão para espaço";
         return motivoExpressaoFinal(*e.esquerda);

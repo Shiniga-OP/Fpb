@@ -174,6 +174,8 @@ inline void GeradorIR::emitirGravarTabela(const ArgumentoIR& objeto, int idEspac
         ArgumentoIR tabela = enderecoDaTabela(idEspaco, saida, ctx);
         emitirEscritaCampo(objeto, 0, TipoVariavel::NULO_PONTEIRO, tabela, saida);
     }
+    // valores padrão("int x = 5;") entram aqui: o corpo acabou de existir e nenhum construtor rodou ainda. Na cópia(iniciarInternosZerados) não: copiarObjeto sobrescreve tudo.
+    if(!iniciarInternosZerados) aplicarPadroes(objeto, idEspaco, saida, ctx);
     iniciarCamposInternos(objeto, idEspaco, saida, ctx);
 }
 
@@ -200,11 +202,12 @@ inline void GeradorIR::iniciarCamposInternos(const ArgumentoIR& objeto, int idEs
     }
 }
 
-// "Nome x;" sem valor: zera os campos(inclusive os das bases), pra "liberar" não receber lixo da pilha. O ponteiro da tabela(posição 0) não é tocado: já foi gravado por emitirGravarTabela na criação do corpo.
+// "Nome x;" sem valor: zera os campos(inclusive os das bases, menos os que têm valor padrão), pra "liberar" não receber lixo da pilha. O ponteiro da tabela(posição 0) não é tocado: já foi gravado por emitirGravarTabela na criação do corpo.
 inline void GeradorIR::zerarEspaco(const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida) {
     int total = totalCampos(idEspaco);
     for(int i = 0; i < total; i++) {
         if(campoDoIndice(idEspaco, i).tipo == TipoVariavel::ESPACO) continue; // espaço interno já foi iniciado por emitirGravarTabela
+        if(campoDoIndice(idEspaco, i).temPadrao) continue; // já recebeu o valor padrão em emitirGravarTabela: zerar aqui apagaria o padrão
         int posCampo;
         TipoVariavel tipoCampo;
         posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome.c_str(), &posCampo, &tipoCampo);

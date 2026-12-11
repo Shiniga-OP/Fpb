@@ -95,7 +95,7 @@ struct Expressao {
     std::string valor;
     OperadorAritmetico operadorAritmetico{}; // BINARIA
     TipoVariavel tipoConversao{}; // CONVERSAO: tipo alvo
-    Ptr<Expressao> esquerda; // BINARIA(esquerdo), CONVERSAO(convertida), INDEXACAO(ponteiro indexado), ACESSO_CAMPO(base), ENDERECO, TERNARIA(valor se verdadeira)
+    Ptr<Expressao> esquerda; // BINARIA(esquerdo), CONVERSAO(convertida), INDEXACAO(ponteiro indexado), ACESSO_CAMPO(base), ENDERECO, TERNARIA(valor se verdadeira), BYTES("bytes(nome[indice])": o índice; vazio em "bytes(nome)")
     Ptr<Expressao> direita; // BINARIA, INDEXACAO(índice), TERNARIA(valor se falsa)
     std::string nomeFuncao; // CHAMADA_FUNCAO, NOVO
     std::vector<Expressao> argumentosFuncao; // CHAMADA_FUNCAO, NOVO, LISTA
@@ -291,6 +291,8 @@ struct CampoEspaco {
     std::string nome;
     std::string nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
     bool ehRepresentante = false; // "representante": é o campo que "xs[i]" indexa
+    bool temPadrao = false; // "int x = 5;": o GeradorIR grava valorPadrao no objeto novo, antes do construtor
+    Expressao valorPadrao; // válido só se temPadrao
 };
 
 // campo "estatico" de uma #classe: variável global "Classe.campo". Não entra no layout do objeto.

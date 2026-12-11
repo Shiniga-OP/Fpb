@@ -4,6 +4,13 @@
 
 inline const char* nomeMetodoOperador(OperadorAritmetico op);
 
+// como resolverExpressao, mas quando a situação pede um "Nome" por valor(parâmetro, declaração, reatribuição, retorne) e a expressão é "p[i]",
+// o "p[i]" é o i-ésimo corpo de "Nome" se "p" aponta pra "Nome", mesmo que "Nome" tenha representante. Com idEspacoEsperado < 0 não muda nada.
+inline ArgumentoIR GeradorIR::resolverExpressaoDeEspaco(const Expressao& expressao, int idEspacoEsperado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    if(idEspacoEsperado >= 0 && expressao.tipo == Expressao::Tipo::INDEXACAO) return resolverIndexacao(expressao, saida, ctx, idEspacoEsperado);
+    return resolverExpressao(expressao, saida, ctx);
+}
+
 inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(expressao.tipo == Expressao::Tipo::LISTA) {
         falhar("Lista '{ ... }' só vale na inicialização de uma variável de espaço que tenha um método '@lista'");
@@ -477,7 +484,7 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, std
     if(destino.tipo == Expressao::Tipo::INDEXACAO) {
         ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*destino.esquerda, saida, ctx);
         ArgumentoIR indice = resolverExpressao(*destino.direita, saida, ctx);
-        ArgumentoIR valor = congelarValor(resolverExpressao(*expressao.direita, saida, ctx), saida, ctx);
+        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(*expressao.direita, ponteiro.idEspaco, saida, ctx), saida, ctx);
         return gravarEmIndexacao(ponteiro, indice, valor, saida, ctx);
     }
     if(destino.tipo == Expressao::Tipo::IDENTIFICADOR) {

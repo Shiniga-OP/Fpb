@@ -19,7 +19,7 @@ inline Programa Analisador::analisar() {
                 analisarClasse(programa);
             } else if(verificar(TipoToken::ENUM)) {
                 analisarEnum();
-            } else if(verificar(TipoToken::FINAL) || verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES)) {
+            } else if(verificar(TipoToken::FINAL) || verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) == TipoToken::ABRE_PARENTESE)) {
                 programa.funcoes.push_back(analisarFuncao());
             } else if(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {
                 // anotações em qualquer ordem antes da declaração: "@exportar", "@nua", "@excecao"

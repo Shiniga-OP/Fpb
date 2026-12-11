@@ -1,0 +1,32 @@
+// ~ptr.fpb
+#incluir "mem.fpb"
+
+// ponteiro dono com cópia profunda: quebra a recursão de tamanho(Expressao dentro de Expressao).
+// copiar um Ptr copia o objeto apontado. "p[0]" é o objeto, "p.vazio()".
+#classe Ptr<T> {
+    representante T* p;
+
+    nulo criar(T v) {
+        este.p = novo T();
+        este.p[0] = v;
+    }
+    nulo liberar() {
+        se(este.p != (T*)0) apagar este.p;
+        este.p = (T*)0;
+    }
+    nulo copiar(Ptr<T>* o) {
+        se(o.p == (T*)0) {
+            este.p = (T*)0;
+            retorne;
+        }
+        este.p = novo T();
+        este.p[0] = o.p[0];
+    }
+    nulo def(T* v) {
+        se(este.p != (T*)0) apagar este.p;
+        este.p = v;
+    }
+    bool vazio() {
+        retorne este.p == (T*)0;
+    }
+}

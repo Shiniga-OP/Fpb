@@ -43,6 +43,7 @@ public:
     DeclaracaoEspaco analisarEspaco();
     void analisarClasse(Programa& programa, bool exportada = false);
     void analisarCamposExtras(DeclaracaoEspaco& espaco, const CampoEspaco& campo);
+    void analisarPadraoCampo(CampoEspaco& campo);
     bool ehInicioDeclaracaoEspaco();
     bool ehDeclaracaoEstatica();
 
@@ -62,7 +63,7 @@ public:
     // === analise_declaracoes.h ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
     void analisarListaInicial(DeclaracaoVariavel& decl);
-    void analisarEnum();
+    void analisarEnum(bool substituirNomes = true);
 
     // === analise_controle.h ===
     ComandoRetorne analisarRetorne();

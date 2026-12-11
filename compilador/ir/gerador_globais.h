@@ -149,7 +149,7 @@ inline void GeradorIR::vincularGlobais(ContextoFuncao& ctx, std::vector<ComandoI
         }
         int slot = ctx.variaveisLocais.proximoSlot++;
         if(g.ehFinal) {
-            ArgumentoIR valor = resolverExpressao(g.valorInicial, saida, ctx);
+            ArgumentoIR valor = resolverExpressao(reescreverFinais(g.valorInicial, ctx), saida, ctx); // lê arrays finais e bytes(array) em tempo de compilação
             valor = converterParaTipo(valor, tipoEhFlutuante(g.tipo), larguraDoTipo(g.tipo), saida, ctx);
             if(valor.tipo != ArgumentoIR::Tipo::IMEDIATO) {
                 falhar("'final' exige um valor constante em tempo de compilação (global '", g.nome, "')");

@@ -121,7 +121,7 @@ escreverl("ola");
 - Uma função `nulo` não pode ser usada como valor: `int x = avisar("a");` é erro.
 - Chamar uma função que não foi declarada nem veio de uma biblioteca incluída é erro: "Função 'nome' não foi declarada (faltou #incluir a biblioteca correta?)".
 
-Chamadas de método (`obj.metodo()`) estão em `classes.md`.
+Chamadas de método (`obj.metodo()`) estão em `classes.md`. Dentro de um método, `metodo()` sem receptor chama o método de `este` (veja `classes.md`).
 
 ### Limites de argumentos
 

@@ -86,10 +86,25 @@
         este.dados[i] = v;
     }
 
+    // cópia profunda: o gerador chama isto em "a = b" e na passagem por valor. Cada elemento é copiado com o copiar dele
+    nulo copiar(Vetor<T>* o) {
+        este.iniciar();
+        por(int i = 0; i < o.tam; i++) {
+            este.add(o.dados[i]);
+        }
+    }
+
     // acrescenta n elementos de um array. Para copiar um vetor: b.addTodos(a.dados, a.tam)
     nulo addTodos(T* origem, int n) {
         por(int i = 0; i < n; i++) {
             este.add(origem[i]);
+        }
+    }
+
+    // acrescenta todos os elementos de outro vetor. Serve para T espaço por valor: em addTodos, "origem[i]" com T espaço indexa o representante de T e não o i-ésimo elemento
+    nulo addVetor(Vetor<T>* o) {
+        por(int i = 0; i < o.tam; i++) {
+            este.add(o.dados[i]);
         }
     }
 }

@@ -50,8 +50,12 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da variável");
     decl.nome = nome.valor;
     if(decl.ehFinal) {
-        if(ehArray) erro("'final' não vale para array");
-        if(decl.tipo == TipoVariavel::ESPACO || decl.tipo == TipoVariavel::ESPACO_PONTEIRO) erro("'final' só vale para tipos de valor e ponteiros de valor");
+        // "estatico final T[] x = { ... };": tabela constante. Os elementos são lidos em tempo de compilação por funções 'final'(ver reescreverFinais)
+        if(ehArray) {
+            if(!global) erro("'final' em array só vale como 'estatico' global");
+        } else if(decl.tipo == TipoVariavel::ESPACO || decl.tipo == TipoVariavel::ESPACO_PONTEIRO) {
+            erro("'final' só vale para tipos de valor e ponteiros de valor");
+        }
     }
     if(ehArray) {
         decl.tamArray = tamArray;
@@ -74,6 +78,8 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
             else if((int)decl.listaInicial.size() > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
         } else if(tamanhoInferido) {
             erro("array sem tamanho precisa de lista de inicialização: 'tipo[] nome = { ... }'");
+        } else if(decl.ehFinal) {
+            erro("array 'final' precisa de lista de inicialização: 'estatico final tipo[] nome = { ... }'");
         }
         pularPontoVirgula();
         return decl;
@@ -129,8 +135,8 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
 
 // "enum Nome { A, B = 5, C }": cada nome vira uma constante int(sem '=' vale o anterior + 1, começando em 0). Não cria variável nem slot:
 // os usos que vêm depois da declaração, neste arquivo, são trocados direto pelo número. O nome solto("A") só vale neste arquivo(#incluir): pra isso use #macro.
-// "Nome.A" vale em qualquer arquivo: quem troca é o Preprocessador.
-inline void Analisador::analisarEnum() {
+// "Nome.A" vale em qualquer arquivo: quem troca é o Preprocessador. Enum dentro de #espaco/#classe(substituirNomes = false) não troca nomes soltos: só "Espaco.Nome.A", e "Nome.A" dentro do próprio espaço.
+inline void Analisador::analisarEnum(bool substituirNomes) {
     pos++;
     if(verificar(TipoToken::IDENTIFICADOR)) pos++;
     consumir(TipoToken::ABRE_CHAVE, "esperado '{' depois de 'enum'");
@@ -154,6 +160,7 @@ inline void Analisador::analisarEnum() {
     }
     consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar o enum");
     pularPontoVirgula();
+    if(substituirNomes == false) return; // dentro de #espaco/#classe: só o Preprocessador troca, e só a forma qualificada("Espaco.Enum.A" ou "Enum.A" dentro do espaço)
     for(int i = (int)pos; i < (int)tokens.size(); i++) {
         Token& t = tokens[i];
         if(t.tipo != TipoToken::IDENTIFICADOR) continue;

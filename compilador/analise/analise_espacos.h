@@ -22,7 +22,16 @@ inline bool Analisador::ehDeclaracaoEstatica() {
     return true;
 }
 
-// "tipo a, b, c;": depois do primeiro campo, cria um campo igual pra cada nome que vem depois de ','.
+// "= expr" depois do nome do campo(valor padrão): gravado no objeto novo antes do construtor. Espaço por valor não aceita(ele é construído pelo próprio tipo).
+inline void Analisador::analisarPadraoCampo(CampoEspaco& campo) {
+    if(!verificar(TipoToken::IGUAL)) return;
+    if(campo.tipo == TipoVariavel::ESPACO) erro("campo de espaço por valor não aceita valor padrão");
+    pos++;
+    campo.valorPadrao = analisarExpressaoAditiva();
+    campo.temPadrao = true;
+}
+
+// "tipo a, b, c;": depois do primeiro campo, cria um campo igual pra cada nome que vem depois de ','. Cada nome pode ter o próprio "= valor"(o do primeiro não vale pros outros).
 inline void Analisador::analisarCamposExtras(DeclaracaoEspaco& espaco, const CampoEspaco& campo) {
     while(verificar(TipoToken::VIRGULA)) {
         pos++;
@@ -31,12 +40,14 @@ inline void Analisador::analisarCamposExtras(DeclaracaoEspaco& espaco, const Cam
         outro.tipo = campo.tipo;
         outro.nomeEspaco = campo.nomeEspaco;
         outro.nome = outroNome.valor;
+        analisarPadraoCampo(outro);
         espaco.campos.push_back(outro);
     }
 }
 
 // analisa: #espaco Nome { tipo campo; tipo campo; ... }
 // campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco) e "Outro"(o espaço inteiro por valor).
+// cada campo(exceto "Outro" por valor) aceita "= valor": o padrão gravado em todo objeto novo.
 inline DeclaracaoEspaco Analisador::analisarEspaco() {
     consumir(TipoToken::ESPACO, "esperado #espaco");
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do espaço após #espaco");
@@ -44,6 +55,11 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
     espaco.nome = nome.valor;
     consumir(TipoToken::ABRE_CHAVE, "esperado '{' após nome do espaço");
     while(!verificar(TipoToken::FECHA_CHAVE)) {
+        if(verificar(TipoToken::ENUM)) {
+            // enum aninhado: não cria campo nem slot, só constantes(quem troca os usos é o Preprocessador)
+            analisarEnum(false);
+            continue;
+        }
         CampoEspaco campo;
         if(verificar(TipoToken::NULO)) {
             pos++;
@@ -64,6 +80,7 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
         }
         const Token& nomeCampo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo");
         campo.nome = nomeCampo.valor;
+        analisarPadraoCampo(campo);
         espaco.campos.push_back(campo);
         analisarCamposExtras(espaco, campo);
         consumir(TipoToken::PONTO_VIRGULA, "esperado ';' após campo");
@@ -100,6 +117,11 @@ inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
     while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
         size_t inicio = pos;
         try {
+            if(verificar(TipoToken::ENUM)) {
+                // enum aninhado: não cria campo nem slot, só constantes(quem troca os usos é o Preprocessador)
+                analisarEnum(false);
+                continue;
+            }
             if(ehInterface && verificar(TipoToken::IDENTIFICADOR) && atual().valor == "iid" && tipoEm(1) == TipoToken::NUMERO) {
                 pos++;
                 espaco.iid0 = (long)strtoull(consumir(TipoToken::NUMERO, "esperado o primeiro número do iid").valor.c_str(), nullptr, 0);
@@ -283,6 +305,7 @@ inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
                     }
                     campo.ehRepresentante = true;
                 }
+                analisarPadraoCampo(campo);
                 espaco.campos.push_back(campo);
                 analisarCamposExtras(espaco, campo);
                 pularPontoVirgula();

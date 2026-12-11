@@ -68,12 +68,17 @@ inline TipoRetorno Analisador::analisarTipoRetorno() {
         return tr;
     }
     if(verificar(TipoToken::IDENTIFICADOR)) {
-        // "Nome*": ponteiro pra espaco(struct). O nome do espaço fica em nomeEspaco, pra cadeia a.b.c saber o tipo do retorno.
+        // "Nome*": ponteiro pra espaco(struct). "Nome": espaço por valor(o chamador passa o endereço do corpo como primeiro argumento oculto).
+        // O nome do espaço fica em nomeEspaco, pra cadeia a.b.c saber o tipo do retorno.
         tr.nomeEspaco = atual().valor;
         pos++;
-        consumir(TipoToken::VEZES, "espaço só pode ser retornado por ponteiro: use 'Nome*'");
         tr.ehNulo = false;
-        tr.tipo = TipoVariavel::ESPACO_PONTEIRO;
+        if(verificar(TipoToken::VEZES)) {
+            pos++;
+            tr.tipo = TipoVariavel::ESPACO_PONTEIRO;
+        } else {
+            tr.tipo = TipoVariavel::ESPACO;
+        }
         return tr;
     }
     tr.ehNulo = false;

@@ -18,6 +18,11 @@
 #include "alocadorreg.h"
 #include "carregadorbiblis.h"
 
+// função que devolve espaço por valor("Nome f()"): o corpo do resultado é do chamador, e o endereço dele vai como primeiro parâmetro oculto(slot 0).
+inline bool retornaEspacoPorValor(const TipoRetorno& tipoRetorno) {
+    return !tipoRetorno.ehNulo && tipoRetorno.tipo == TipoVariavel::ESPACO;
+}
+
 struct ContextoFuncao {
     const DeclaracaoFuncao& funcao;
     std::vector<DadoEstaticoIR>& dados;
@@ -87,12 +92,25 @@ public:
     int profundidadeLayout = 0;
     bool iniciarInternosZerados = false;
     ContextoFuncao* contextoAtual = nullptr;
+    // caches da hierarquia(gerador_heranca.h): valem enquanto o total de espaços e o de corpos de função não mudam(ver conferirCachesHeranca)
+    size_t cacheTotalEspacos = (size_t)-1;
+    size_t cacheTotalFuncoes = (size_t)-1;
+    std::vector<int> cacheRaiz; // raiz da hierarquia de cada espaço
+    std::vector<char> cacheExportadaAbaixo; // o espaço ou alguma subclasse dele tem função "@exportar"
+    std::vector<signed char> cacheTemTabela; // por raiz: -1 ainda não calculado
+    std::vector<std::vector<std::string>> cacheMetodosTabela; // por raiz
+    std::vector<char> cacheMetodosTabelaPronto;
 
     explicit GeradorIR(Preprocessador* pre = nullptr) {
         carregador.preprocessador = pre;
     }
 
     ~GeradorIR() = default; // tabelas e vetores são RAII
+
+    // === gerador_nomes.h ===
+    const std::string& nomeDoEspaco(int idEspaco);
+    std::string nomeCriar(int idEspaco);
+    std::string nomeLiberar(int idEspaco);
 
     // === gerador_tipos.h ===
     int larguraDoTipo(TipoVariavel tipo);
@@ -108,11 +126,6 @@ public:
     ArgumentoIR argumentoSlot(int slot, TipoVariavel tipo);
     ArgumentoIR argumentoSlotLargura(int slot, int largura, bool flutuante = false);
 
-    // === gerador_nomes.h ===
-    const std::string& nomeDoEspaco(int idEspaco);
-    std::string nomeCriar(int idEspaco);
-    std::string nomeLiberar(int idEspaco);
-
     // === gerador_funcoes.h ===
     ProgramaIR gerar(const Programa& programa);
     void registrarFuncoes(const Programa& programa, const std::string& origem = "programa principal");
@@ -123,50 +136,9 @@ public:
     void registrarLigacoes(const Programa& programa);
     void emitirConstrutorBase(const DeclaracaoFuncao& funcao, std::vector<ComandoIR>& saida);
 
-    // === gerador_espacos.h ===
-    void registrarEspacos(const Programa& programa, const std::string& origem = "programa principal");
-    int obterIdEspaco(const char* nome);
-    void posicaoDoCampo(int idEspaco, const char* campo, int* posSaida, TipoVariavel* tipoSaida);
-    int tamDoEspaco(int idEspaco);
-    int tamDoCampo(const CampoEspaco& campo);
-    int alinhamentoDoCampo(const CampoEspaco& campo);
-    int alinhamentoDoEspaco(int idEspaco);
-    ArgumentoIR enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR resolverAcessoCampo(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, std::vector<ComandoIR>& saida);
-    int baseDoEspaco(int idEspaco);
-    int totalCampos(int idEspaco);
-    const CampoEspaco& campoDoIndice(int idEspaco, int indice);
-    bool existeCampo(int idEspaco, const char* campo);
-    const CampoEspaco* campoRepresentante(int idEspaco);
-    bool ehSubespaco(int idEspaco, int idBase);
-    bool buscarMetodo(int idEspaco, const char* metodo, std::string& nomeFuncao);
-    bool metodoEhSobreposto(int idEspaco, const char* metodo);
-    bool metodoEhUnico(int idEspaco, const char* metodo);
-    bool classeExportada(int idEspaco);
-    bool metodoForcadoPorExportacao(int idEspaco, const char* metodo);
-    ArgumentoIR enderecoDaTabela(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    int raizDaHierarquia(int idEspaco);
-    bool temTabela(int idEspaco);
-    int tamCabecalho(int idEspaco);
-    void listarMetodosDaTabela(int idEspaco, std::vector<std::string>& nomes);
-    int posicaoNaTabela(int idEspaco, const char* metodo);
-    const CampoEstatico* buscarEstatico(int idEspaco, const char* campo, std::string& simbolo);
-    bool localizarEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx, std::string& simbolo, const CampoEstatico** estatico);
-    int idClasseDoEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx);
-    bool localizarGlobalDeClasse(const char* nomeBase, const char* campo, ContextoFuncao& ctx, ArgumentoIR* resultado);
-    void registrarGlobalUsada(const std::string& simbolo, int largura, long valorInicial);
-    ArgumentoIR enderecoDeGlobal(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR resolverAcessoEstatico(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void validarHeranca();
-    bool buscarBaseDeCampo(const char* nome, ArgumentoIR& base, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    CampoEstatico campoDoPonteiroGlobal();
-    ArgumentoIR enderecoDoIid(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR valorRepresentante(ArgumentoIR valor, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-
     // === gerador_expressoes.h ===
     ArgumentoIR resolverExpressao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR resolverExpressaoDeEspaco(const Expressao& expressao, int idEspacoEsperado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverBytes(const Expressao& expressao, TabelaVariaveisLocais& variaveisLocais);
     ArgumentoIR resolverConversao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     std::vector<ArgumentoIR> resolverArgumentosSistema(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -178,20 +150,15 @@ public:
     ArgumentoIR resolverTernaria(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverAtribuicao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR congelarValor(ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR gravarEmVariavel(const char* nome, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR gravarEmIndexacao(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR gravarEmCampo(const char* nome, const char* campo, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR lerCampoDeBase(const ArgumentoIR& base, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR gravarEmCampoBase(const ArgumentoIR& base, const char* campo, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    int idEspacoDoCampo(int idEspaco, const char* campo);
 
     // === gerador_condicoes.h ===
     void atribuirMarcacao(int slot, long valor, std::vector<ComandoIR>& saida);
     void marcarSeVerdadeira(const Condicao& cond, int slot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx,
-    ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
+    void resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
 
     // === gerador_comandos.h ===
+    ArgumentoIR gravarEmVariavel(const char* nome, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR gravarEmIndexacao(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarRetorne(const ComandoRetorne& comandoRetorne, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarReatribuicao(const Reatribuicao& reat, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -210,11 +177,13 @@ public:
     void gerarLancar(const ComandoLancar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarEscolher(const Comando& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirDesempilharTentar(int indice, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    bool gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_chamadas.h ===
     void gerarChamadaFuncao(const ChamadaFuncao& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void resolverChamada(const char* nome, const std::vector<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool receptorEhCampoDeEste(const char* nome, std::string& base, ContextoFuncao& ctx);
+    bool metodoImplicitoDeEste(const char* nome, ContextoFuncao& ctx);
     std::string ocultarReceptor(const char* nome, const Expressao& receptor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool desdobrarChamadaMetodo(const char* nome, const std::vector<Expressao>& argumentos, std::string& nomeFuncao, std::vector<Expressao>& novos, ContextoFuncao& ctx);
     void resolverArgumentosChamada(const char* nome, const std::vector<Expressao>& argumentos, std::vector<ArgumentoIR>& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -224,18 +193,72 @@ public:
     bool chamarPorInterface(const char* nome, const std::vector<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool chamarPorTabela(const char* nome, const std::vector<Expressao>& argumentos, bool comoValor, ArgumentoIR* resultado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     bool emitirChamadaTabela(const std::string& base, const std::vector<Expressao>& argumentos, int pos, const std::string& nomeFuncao, bool comoValor, ArgumentoIR* resultado, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR reservarRetornoEspaco(const TipoRetorno& tipoRetorno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void preencherChamadaTabela(const ArgumentoIR& objeto, int pos, InstrucaoChamadaFuncaoUsuario& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_ponteiros.h ===
-    ArgumentoIR resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR resolverPonteiroIndexado(const char* nome, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
+    ArgumentoIR resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
+    ArgumentoIR indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     void marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tipoPonteiro);
-    ArgumentoIR ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     ArgumentoIR enderecoDeGlobalIndexavel(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    ArgumentoIR resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     ArgumentoIR resolverEndereco(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR enderecoDoElementoEspaco(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+
+    // === gerador_heranca.h ===
+    int baseDoEspaco(int idEspaco);
+    bool ehSubespaco(int idEspaco, int idBase);
+    bool buscarMetodo(int idEspaco, const char* metodo, std::string& nomeFuncao);
+    bool metodoEhSobreposto(int idEspaco, const char* metodo);
+    bool metodoEhUnico(int idEspaco, const char* metodo);
+    bool classeExportada(int idEspaco);
+    void conferirCachesHeranca();
+    const std::vector<std::string>& metodosDaTabela(int idEspaco);
+    bool metodoForcadoPorExportacao(int idEspaco, const char* metodo);
+    ArgumentoIR enderecoDaTabela(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    int raizDaHierarquia(int idEspaco);
+    bool temTabela(int idEspaco);
+    int tamCabecalho(int idEspaco);
+    void listarMetodosDaTabela(int idEspaco, std::vector<std::string>& nomes);
+    int posicaoNaTabela(int idEspaco, const char* metodo);
+    void validarHeranca();
+
+    // === gerador_campos.h ===
+    void registrarEspacos(const Programa& programa, const std::string& origem = "programa principal");
+    int obterIdEspaco(const char* nome);
+    void posicaoDoCampo(int idEspaco, const char* campo, int* posSaida, TipoVariavel* tipoSaida);
+    int tamDoEspaco(int idEspaco);
+    int tamDoCampo(const CampoEspaco& campo);
+    int alinhamentoDoCampo(const CampoEspaco& campo);
+    int alinhamentoDoEspaco(int idEspaco);
+    ArgumentoIR enderecoDoCampoEspaco(const ArgumentoIR& base, int posCampo, int idInterno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR resolverAcessoCampo(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void emitirEscritaCampo(const ArgumentoIR& base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, std::vector<ComandoIR>& saida);
+    int totalCampos(int idEspaco);
+    const CampoEspaco& campoDoIndice(int idEspaco, int indice);
+    bool existeCampo(int idEspaco, const char* campo);
+    const CampoEspaco* campoRepresentante(int idEspaco);
+    bool buscarBaseDeCampo(const char* nome, ArgumentoIR& base, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR valorRepresentante(ArgumentoIR valor, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void aplicarPadroes(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR gravarEmCampo(const char* nome, const char* campo, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR lerCampoDeBase(const ArgumentoIR& base, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR gravarEmCampoBase(const ArgumentoIR& base, const char* campo, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    int idEspacoDoCampo(int idEspaco, const char* campo);
+
+    // === gerador_estaticos.h ===
+    const CampoEstatico* buscarEstatico(int idEspaco, const char* campo, std::string& simbolo);
+    bool localizarEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx, std::string& simbolo, const CampoEstatico** estatico);
+    int idClasseDoEstatico(const char* nomeBase, const char* campo, ContextoFuncao& ctx);
+    bool localizarGlobalDeClasse(const char* nomeBase, const char* campo, ContextoFuncao& ctx, ArgumentoIR* resultado);
+    void registrarGlobalUsada(const std::string& simbolo, int largura, long valorInicial);
+    ArgumentoIR enderecoDeGlobal(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR resolverAcessoEstatico(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    CampoEstatico campoDoPonteiroGlobal();
+    ArgumentoIR enderecoDoIid(int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_vida.h ===
     ArgumentoIR argumentoEspaco(int slot, int idEspaco);
@@ -276,7 +299,6 @@ public:
     FuncaoIR gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dados);
     long valorInicialGlobal(const DeclaracaoVariavel& g);
     bool buscarGlobalEscalar(const char* nome, CampoEstatico& campo, std::string& simbolo);
-    bool gravarEmGlobalEscalar(const char* nome, ArgumentoIR& valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     long valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo);
     void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
     void registrarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, ContextoFuncao& ctx);
@@ -297,6 +319,10 @@ public:
     void conferirBlocoFinal(const std::vector<Comando>& corpo, const DeclaracaoFuncao& funcao);
     const char* motivoExpressaoFinal(const Expressao& e);
     const char* motivoCondicaoFinal(const Condicao& cond);
+    const DeclaracaoVariavel* buscarArrayFinal(const std::string& nome);
+    bool itemDeArrayFinal(const DeclaracaoVariavel& g, const Expressao& indice, const char* campo, ContextoFuncao& ctx, Expressao& resultado);
+    Expressao reescreverFinais(const Expressao& e, ContextoFuncao& ctx);
+    Condicao reescreverCondicaoFinal(const Condicao& cond, ContextoFuncao& ctx);
 };
 
 #include "gerador_nomes.h"

@@ -45,17 +45,49 @@ inline bool GeradorIR::classeExportada(int idEspaco) {
     return false;
 }
 
+// caches da hierarquia. Dependem só dos espaços e dos corpos de função registrados, então valem até o total de um dos dois mudar(registrarEspacos e
+// registrarFuncoes de uma biblioteca nova): aí recalcula tudo de uma vez. Sem eles, temTabela(chamado por tamCabecalho a cada acesso a campo) varria todos
+// os espaços e, pra cada método, todas as funções do programa.
+inline void GeradorIR::conferirCachesHeranca() {
+    size_t totalEspacos = espacos.declaracoes.size();
+    size_t totalFuncoes = corposFuncoesUsuario.nomes.size();
+    if(totalEspacos == cacheTotalEspacos && totalFuncoes == cacheTotalFuncoes) return;
+    cacheTotalEspacos = totalEspacos;
+    cacheTotalFuncoes = totalFuncoes;
+    cacheRaiz.assign(totalEspacos, -1);
+    cacheExportadaAbaixo.assign(totalEspacos, 0);
+    cacheTemTabela.assign(totalEspacos, -1);
+    cacheMetodosTabela.assign(totalEspacos, std::vector<std::string>());
+    cacheMetodosTabelaPronto.assign(totalEspacos, 0);
+    for(size_t i = 0; i < totalEspacos; i++) {
+        int id = (int)i;
+        size_t passos = 0;
+        // o limite de passos só evita laço infinito numa herança circular: quem avisa é validarHeranca
+        while(passos++ <= totalEspacos && baseDoEspaco(id) >= 0) id = baseDoEspaco(id);
+        cacheRaiz[i] = id;
+    }
+    for(size_t i = 0; i < totalEspacos; i++) {
+        if(!classeExportada((int)i)) continue;
+        // marca a classe e todas as bases dela: pra cada uma, "existe subclasse exportada" é verdade
+        int id = (int)i;
+        size_t passos = 0;
+        while(id >= 0 && passos++ <= totalEspacos) {
+            cacheExportadaAbaixo[id] = 1;
+            id = baseDoEspaco(id);
+        }
+    }
+}
+
 // regra do .so: quem compila a biblioteca não vê as subclasses do cliente, e o cliente não vê o que a biblioteca chama direto. Então um método de classe
 // exportada(ou de qualquer base dela) que não é "@unico" sempre vai pela tabela. Construtor, destrutor e #interface ficam de fora.
 // Vale igual na biblioteca e no executável: o layout(ponteiro na posição 0) tem que bater nos dois lados.
 inline bool GeradorIR::metodoForcadoPorExportacao(int idEspaco, const char* metodo) {
     if(metodo[0] == '.') return false;
+    conferirCachesHeranca();
+    if(!cacheExportadaAbaixo[idEspaco]) return false; // nenhuma subclasse(nem ela) é exportada: o caso comum
     if(espacos.declaracoes[idEspaco]->ehInterface) return false;
     if(metodoEhUnico(idEspaco, metodo)) return false;
-    for(size_t i = 0; i < espacos.declaracoes.size(); i++) {
-        if(ehSubespaco((int)i, idEspaco) && classeExportada((int)i)) return true;
-    }
-    return false;
+    return true;
 }
 
 // true se alguma subclasse(direta ou indireta) de "idEspaco" sobrepõe "metodo". Chamar com o tipo declarado da variável: com Derivada*, só as subclasses de Derivada contam.
@@ -164,23 +196,25 @@ inline void GeradorIR::validarHeranca() {
 
 // classe mais acima da cadeia de bases de "idEspaco"(ela mesma, se não herda).
 inline int GeradorIR::raizDaHierarquia(int idEspaco) {
-    int id = idEspaco;
-    while(baseDoEspaco(id) >= 0) id = baseDoEspaco(id);
-    return id;
+    conferirCachesHeranca();
+    return cacheRaiz[idEspaco];
 }
 
 // true se a hierarquia de "idEspaco" tem polimorfismo(algum "@sobrepor" na raiz ou abaixo dela): só então o objeto ganha o ponteiro da tabela
 // de métodos na posição 0. A decisão é da hierarquia inteira: Derivada* precisa servir como Base*, então todas têm o mesmo layout.
 inline bool GeradorIR::temTabela(int idEspaco) {
     int raiz = raizDaHierarquia(idEspaco);
-    for(size_t i = 0; i < espacos.declaracoes.size(); i++) {
-        if(!ehSubespaco((int)i, raiz)) continue;
+    if(cacheTemTabela[raiz] >= 0) return cacheTemTabela[raiz] != 0;
+    bool tem = false;
+    for(size_t i = 0; i < espacos.declaracoes.size() && !tem; i++) {
+        if(cacheRaiz[i] != raiz) continue; // "i é subespaço da raiz" == "a raiz de i é essa raiz"
         const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
-        for(size_t m = 0; m < espaco.metodos.size(); m++) {
-            if(espaco.metodos[m].ehSobrepor || metodoForcadoPorExportacao((int)i, espaco.metodos[m].nome.c_str())) return true;
+        for(size_t m = 0; m < espaco.metodos.size() && !tem; m++) {
+            tem = espaco.metodos[m].ehSobrepor || metodoForcadoPorExportacao((int)i, espaco.metodos[m].nome.c_str());
         }
     }
-    return false;
+    cacheTemTabela[raiz] = tem ? 1 : 0;
+    return tem;
 }
 
 // bytes reservados no começo do objeto: 8 pro ponteiro da tabela(posição 0), ou 0 se a hierarquia não tem polimorfismo.
@@ -191,11 +225,19 @@ inline int GeradorIR::tamCabecalho(int idEspaco) {
 // nomes dos métodos que ocupam a tabela da hierarquia de "idEspaco": os que algum "@sobrepor" da hierarquia sobrepõe, na ordem do primeiro "@sobrepor".
 // Mesma lista pra toda classe da hierarquia, então a posição de um método é a mesma em Base e Derivada.
 inline void GeradorIR::listarMetodosDaTabela(int idEspaco, std::vector<std::string>& nomes) {
+    const std::vector<std::string>& lista = metodosDaTabela(idEspaco);
+    nomes.insert(nomes.end(), lista.begin(), lista.end()); // quem chama passa "nomes" vazio
+}
+
+// a lista de listarMetodosDaTabela, calculada uma vez por hierarquia. A referência vale até o próximo conferirCachesHeranca que recalcule: use na hora.
+inline const std::vector<std::string>& GeradorIR::metodosDaTabela(int idEspaco) {
     int raiz = raizDaHierarquia(idEspaco);
+    if(cacheMetodosTabelaPronto[raiz]) return cacheMetodosTabela[raiz];
+    std::vector<std::string> nomes;
     // passada 0: métodos forçados pela exportação; passada 1: os "@sobrepor". A ordem mantém as posições dos métodos da biblioteca iguais na biblioteca e no cliente.
     for(int passada = 0; passada < 2; passada++) {
         for(size_t i = 0; i < espacos.declaracoes.size(); i++) {
-            if(!ehSubespaco((int)i, raiz)) continue;
+            if(cacheRaiz[i] != raiz) continue;
             const DeclaracaoEspaco& espaco = *espacos.declaracoes[i];
             for(size_t m = 0; m < espaco.metodos.size(); m++) {
                 bool entra = passada == 0 ? metodoForcadoPorExportacao((int)i, espaco.metodos[m].nome.c_str()) : espaco.metodos[m].ehSobrepor;
@@ -209,12 +251,14 @@ inline void GeradorIR::listarMetodosDaTabela(int idEspaco, std::vector<std::stri
             }
         }
     }
+    cacheMetodosTabela[raiz] = std::move(nomes);
+    cacheMetodosTabelaPronto[raiz] = 1;
+    return cacheMetodosTabela[raiz];
 }
 
 // posição(índice de 8 bytes) de "metodo" na tabela da hierarquia de "idEspaco", ou -1 se o método não está na tabela.
 inline int GeradorIR::posicaoNaTabela(int idEspaco, const char* metodo) {
-    std::vector<std::string> nomes;
-    listarMetodosDaTabela(idEspaco, nomes);
+    const std::vector<std::string>& nomes = metodosDaTabela(idEspaco);
     for(size_t k = 0; k < nomes.size(); k++) {
         if(nomes[k] == metodo) return (int)k;
     }

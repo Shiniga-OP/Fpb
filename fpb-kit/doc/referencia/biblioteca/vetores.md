@@ -6,6 +6,8 @@
 #incluir "~vetores.fpb"
 ```
 
+Inclui `mem.fpb`.
+
 ## Campos e métodos
 
 | Membro | O que é |
@@ -23,7 +25,9 @@
 | `nulo pop()` | remove o último elemento (não faz nada se vazio) |
 | `nulo redimensionar(int n)` | muda `tam` para `n`; ao crescer, os elementos novos ficam zerados |
 | `nulo inserir(int i, T val)` | insere `val` na posição `i` (de 0 a `tam`), deslocando os seguintes; ignora índice inválido |
-| `nulo addTodos(T* origem, int n)` | acrescenta `n` elementos de um array |
+| `nulo addTodos(T* origem, int n)` | acrescenta `n` elementos de um array (não serve para `T` de espaço por valor) |
+| `nulo addVetor(Vetor<T>* o)` | acrescenta todos os elementos de outro vetor (serve para qualquer `T`) |
+| `nulo copiar(Vetor<T>* o)` | cópia profunda: zera este vetor e acrescenta cada elemento de `o` (chamado em `b = a` e na passagem por valor) |
 | `nulo liberar()` | devolve a memória e volta ao estado inicial |
 
 ## Uso
@@ -58,13 +62,16 @@ v.inserir(0, 5);           // { 5, 10, 20 }
 v.redimensionar(5);        // { 5, 10, 20, 0, 0 }
 
 Vetor<int> copia;
-copia.addTodos(v.dados, v.tam);   // cópia profunda dos elementos
+copia.addTodos(v.dados, v.tam);   // acrescenta os elementos de v
+copia.addVetor(&v);               // o mesmo, e serve para T de espaço
 ```
 
 - `ultimo` devolve `T*` e não `T`, para servir a qualquer `T`, inclusive espaço por valor (espaço não pode ser retornado por valor). Use `u[0]` para o valor.
 - `pop` usa `rm`, então também pode reduzir a capacidade.
 - `redimensionar` para menos só muda `tam`: a memória fica reservada. Crescendo, o espaço novo é zerado (mesmo que já tenha tido elementos antes).
-- Para copiar um vetor use `addTodos`: `Vetor` não tem método `copiar` de propósito, porque ele mudaria o sentido de `b = a` e da passagem por valor (e, sem destrutor, a cópia criada para o parâmetro vazaria).
+- `addTodos(origem, n)` indexa `origem[i]`. Com `T` de espaço por valor, `origem[i]` indexaria o representante de `T` e não o i-ésimo elemento: nesse caso use `addVetor`.
+- `copiar` é o que o compilador chama em `b = a` e ao passar um `Vetor` por valor: `b` fica com `dados` próprios, e cada elemento é copiado com o `copiar` dele.
+- `copiar` começa com `iniciar`, que **não libera** o que o vetor de destino já tinha: se ele já tem elementos, chame `liberar` antes, senão os `dados` antigos vazam.
 
 ## Crescimento e encolhimento
 
@@ -96,7 +103,7 @@ m.liberar();
 - `v[i]` não confere limites: `i` precisa estar entre 0 e `tam - 1`.
 - `limpar` não libera nada; só `liberar` devolve a memória. Em `Vetor<Vetor<T>>`, `limpar` sozinho vaza os vetores internos.
 - `rm` e `def` conferem limites e ignoram índice inválido, mas `v[i]` não.
-- Copiar um `Vetor<T>` (`b = a`) é cópia rasa: os dois passam a apontar para os mesmos `dados`. Para passar a uma função, use ponteiro: `Vetor<int>* p`.
+- Copiar um `Vetor<T>` (`b = a`) é cópia profunda (chama `copiar`), e a passagem por valor também copia tudo. Para passar a uma função sem copiar, use ponteiro: `Vetor<int>* p`.
 - `novo Vetor<int>()` é suportado (veja `diretivas.md`). Como `Vetor` não tem destrutor, chame `liberar()` antes de `apagar`, senão os `dados` vazam.
 - Para `T` de espaço por valor, o parâmetro de `add` segue as regras de cópia de `classes.md`.
 - `Vetor` não pode ter destrutor: o compilador exigiria `copiar` para todo `T` que o use por valor (caso de `Vetor<Vetor<int>>`).

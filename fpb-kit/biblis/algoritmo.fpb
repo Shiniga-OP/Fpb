@@ -1,0 +1,11 @@
+// ~algoritmo.fpb
+#classe Algo {
+    estatico int procurar<T>(T* v, int tam, T valor) {
+        por(int i = 0; i < tam; i++) {
+            se(v[i] == valor) {
+                retorne i;
+            }
+        }
+        retorne -1;
+    }
+}

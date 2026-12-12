@@ -1,0 +1,239 @@
+// compilador/analise/analise_base.fpb
+#incluir "analisador.fpb"
+
+// "final" no topo: com '=' antes do primeiro '(' é constante global, senão é função final
+bool Analisador.ehConstanteDeTopo() {
+    Token* dados = tokens.dados;
+    por(int i = pos + 1; i < tokens.tam; i++) {
+        TipoToken t = dados[i].tipo;
+        se(t == TipoToken.IGUAL) retorne verdade;
+        se(t == TipoToken.ABRE_PARENTESE || t == TipoToken.ABRE_CHAVE || t == TipoToken.PONTO_VIRGULA || t == TipoToken.FIM_ARQUIVO) retorne falso;
+    }
+    retorne falso;
+}
+
+Programa* Analisador.analisar() {
+    Programa* programa = novo Programa;
+    enquanto(!verificar(TipoToken.FIM_ARQUIVO)) {
+        int inicio = pos;
+        tentar {
+            se(verificar(TipoToken.INCLUIR)) {
+                programa.inclusoes.add(analisarInclusao(TipoToken.INCLUIR));
+            } senao se(verificar(TipoToken.LIGAR)) {
+                programa.ligacoes.add(analisarInclusao(TipoToken.LIGAR));
+            } senao se(verificar(TipoToken.ALVO)) {
+                programa.alvo = analisarInclusao(TipoToken.ALVO).caminho;
+            } senao se(verificar(TipoToken.ESPACO)) {
+                programa.espacos.add(analisarEspaco());
+            } senao se(verificar(TipoToken.CLASSE) || verificar(TipoToken.INTERFACE)) {
+                analisarClasse(programa, falso);
+            } senao se(verificar(TipoToken.ENUM)) {
+                analisarEnum(verdade);
+            } senao se(verificar(TipoToken.FINAL) && ehConstanteDeTopo()) {
+                programa.variaveisGlobais.add(analisarDeclaracaoVariavel(verdade));
+            } senao se(verificar(TipoToken.FINAL) || verificar(TipoToken.NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.VEZES) || (verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.IDENTIFICADOR && tipoEm(2) == TipoToken.ABRE_PARENTESE)) {
+                programa.funcoes.add(analisarFuncao());
+            } senao se(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {
+                // anotações em qualquer ordem antes da declaração: "@exportar", "@nua", "@excecao"
+                bool exportar = falso;
+                bool nua = falso;
+                bool excecao = falso;
+                enq(verdade) {
+                    se(consumirAnotacao("exportar")) exportar = verdade;
+                    senao se(consumirAnotacao("nua")) nua = verdade;
+                    senao se(consumirAnotacao("excecao")) excecao = verdade;
+                    senao pare;
+                }
+                se(verificar(TipoToken.CLASSE) || verificar(TipoToken.INTERFACE)) {
+                    se(nua || excecao) erro("'@nua' e '@excecao' só valem para função");
+                    analisarClasse(programa, verdade);
+                } senao {
+                    DeclaracaoFuncao funcao = analisarFuncao();
+                    funcao.ehExportada = exportar;
+                    funcao.ehNua = nua;
+                    funcao.ehExcecao = excecao;
+                    programa.funcoes.add(funcao);
+                }
+            } senao se(ehAnotacao("alinhado")) {
+                pos += 2;
+                consumir(TipoToken.ABRE_PARENTESE, "esperado '(' depois de '@alinhado'");
+                int alinhamento = Numeros.valorint(consumir(TipoToken.NUMERO, "esperado o alinhamento em bytes, ex: @alinhado(2048)").valor);
+                int resto = alinhamento & (alinhamento - 1);
+                se(alinhamento <= 0 || resto != 0) {
+                    pos--;
+                    erro("o alinhamento precisa ser uma potência de 2");
+                }
+                consumir(TipoToken.FECHA_PARENTESE, "esperado ')' depois do alinhamento");
+                se(!verificar(TipoToken.ESTATICO)) erro("'@alinhado' só vale antes de 'estatico'");
+                pos++;
+                DeclaracaoVariavel global = analisarDeclaracaoVariavel(verdade);
+                global.alinhamento = alinhamento;
+                programa.variaveisGlobais.add(global);
+            } senao se(verificar(TipoToken.ESTATICO)) {
+                pos++;
+                programa.variaveisGlobais.add(analisarDeclaracaoVariavel(verdade));
+            } senao {
+                erro("Esperado '#incluir' ou declaração de função");
+            }
+        } pegar(ErroCompilacao* e) {
+            registrarDiagnosticoErro(e);
+            apagar e;
+            sincronizar(inicio, verdade);
+        }
+    }
+    retorne programa;
+}
+
+Token* Analisador.atual() {
+    retorne tokens.dados + pos;
+}
+
+// tipo do token "desl" posições à frente de "pos"; fora do vetor devolve FIM_ARQUIVO.
+TipoToken Analisador.tipoEm(int desl) {
+    int i = pos + desl;
+    se(i < 0 || i >= tokens.tam) retorne TipoToken.FIM_ARQUIVO;
+    Token* dados = tokens.dados;
+    retorne dados[i].tipo;
+}
+
+bool Analisador.verificar(TipoToken tipo) {
+    retorne atual().tipo == tipo;
+}
+
+Token* Analisador.consumir(TipoToken tipo, car* mensagemErro) {
+    se(!verificar(tipo)) erro(mensagemErro);
+    Token* t = tokens.dados + pos;
+    pos++;
+    retorne t;
+}
+
+// o ';' final é opcional em quase todo comando.
+nulo Analisador.pularPontoVirgula() {
+    se(verificar(TipoToken.PONTO_VIRGULA)) pos++;
+}
+
+// true se o token atual é "@nome".
+bool Analisador.ehAnotacao(car* nome) {
+    se(!verificar(TipoToken.ARROBA) || tipoEm(1) != TipoToken.IDENTIFICADOR) retorne falso;
+    Token* proximo = tokens.dados + pos + 1;
+    retorne texcomp(proximo.valor, nome);
+}
+
+// consome "@nome" se ele for o atual.
+bool Analisador.consumirAnotacao(car* nome) {
+    se(!ehAnotacao(nome)) retorne falso;
+    pos += 2;
+    retorne verdade;
+}
+
+nulo Analisador.erro(car* mensagem) {
+    lancar erroNoToken(ERRO_SINTAXE, mensagem, atual(), notaEncontrado(atual()));
+}
+
+Inclusao Analisador.analisarInclusao(TipoToken diretiva) {
+    pos++;
+    Token* caminho = consumir(TipoToken.TEXTO, "esperado texto entre aspas após a diretiva");
+    pularPontoVirgula();
+    Inclusao inc;
+    inc.caminho = caminho.valor;
+    inc.linha = caminho.linha;
+    inc.coluna = caminho.coluna;
+    inc.tam = caminho.tam;
+    inc.arquivo = caminho.arquivo;
+    retorne inc;
+}
+
+// TipoVariavel de uma palavra de tipo de valor, sem o "*" opcional.
+TipoVariavel tipoDoTokenValor(TipoToken token) {
+    escolher(token) {
+        caso TipoToken.INT:
+            retorne TipoVariavel.INT;
+        caso TipoToken.LONGO:
+            retorne TipoVariavel.LONGO;
+        caso TipoToken.CAR:
+            retorne TipoVariavel.CAR;
+        caso TipoToken.FLUTUANTE:
+            retorne TipoVariavel.FLUTUANTE;
+        caso TipoToken.DOBRO:
+            retorne TipoVariavel.DOBRO;
+        caso TipoToken.BOOL:
+            retorne TipoVariavel.BOOL;
+        caso TipoToken.BYTE:
+            retorne TipoVariavel.BYTE;
+        caso TipoToken.CURTO:
+            retorne TipoVariavel.CURTO;
+    }
+    retorne TipoVariavel.CURTO;
+}
+
+// consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de "*" opcional, e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
+TipoVariavel Analisador.analisarTipoValor(car* mensagemErro) {
+    TipoToken base = atual().tipo;
+    se(!ehTokenTipoValor(base)) erro(mensagemErro);
+    pos++;
+    TipoVariavel tipo = tipoDoTokenValor(base);
+    se(verificar(TipoToken.VEZES)) {
+        pos++;
+        tipo = ponteiroDoTipo(tipo);
+        // "car**": único ponteiro duplo(argv/env). Só car* ganha o segundo '*'
+        se(tipo == TipoVariavel.CAR_PONTEIRO && verificar(TipoToken.VEZES)) {
+            pos++;
+            retorne TipoVariavel.CAR_PONTEIRO2;
+        }
+    }
+    retorne tipo;
+}
+
+// pula tokens até um ponto seguro pra voltar a analisar depois de um erro. "inicio" é onde o trecho começou: serve pra contar as chaves e parênteses já abertos.
+// topo: recomeça depois do '}' ou ';' que fecha a declaração, ou numa diretiva(#incluir, #espaco...).
+// senão(dentro de bloco): recomeça depois do ';' ou '}' do comando, ou num comando novo, e para ANTES do '}' que fecha o bloco.
+// sempre anda pelo menos um token, então o laço de quem chama nunca trava.
+nulo Analisador.sincronizar(int inicio, bool topo) {
+    int chaves = 0;
+    int parenteses = 0;
+    Token* dados = tokens.dados;
+    por(int i = inicio; i < pos && i < tokens.tam; i++) {
+        TipoToken t = dados[i].tipo;
+        se(t == TipoToken.ABRE_CHAVE) chaves++;
+        senao se(t == TipoToken.FECHA_CHAVE && chaves > 0) chaves--;
+        senao se(t == TipoToken.ABRE_PARENTESE) parenteses++;
+        senao se(t == TipoToken.FECHA_PARENTESE && parenteses > 0) parenteses--;
+    }
+    bool primeiro = pos == inicio;
+    enq(!verificar(TipoToken.FIM_ARQUIVO)) {
+        TipoToken t = atual().tipo;
+        se(!primeiro) {
+            se(chaves == 0 && parenteses == 0) {
+                se(topo && (t == TipoToken.INCLUIR || t == TipoToken.LIGAR || t == TipoToken.ALVO || t == TipoToken.ESPACO || t == TipoToken.CLASSE || t == TipoToken.INTERFACE || t == TipoToken.ENUM)) retorne;
+                se(!topo && (t == TipoToken.SE || t == TipoToken.ENQUANTO || t == TipoToken.POR || t == TipoToken.RETORNE || t == TipoToken.APAGAR || t == TipoToken.PARE || t == TipoToken.CONTINUE || t == TipoToken.TENTAR || t == TipoToken.LANCAR || t == TipoToken.ESCOLHER)) retorne;
+            }
+            se(!topo && t == TipoToken.FECHA_CHAVE && chaves == 0) retorne;
+        }
+        primeiro = falso;
+        pos++;
+        se(t == TipoToken.ABRE_CHAVE) {
+            chaves++;
+        } senao se(t == TipoToken.ABRE_PARENTESE) {
+            parenteses++;
+        } senao se(t == TipoToken.FECHA_PARENTESE) {
+            se(parenteses > 0) parenteses--;
+        } senao se(t == TipoToken.FECHA_CHAVE) {
+            se(chaves > 0) chaves--;
+            se(chaves == 0 && parenteses == 0) retorne;
+        } senao se(t == TipoToken.PONTO_VIRGULA && chaves == 0 && parenteses == 0) {
+            retorne;
+        }
+    }
+}
+
+// um comando de um bloco: se der erro, registra, pula pro próximo comando e segue.
+nulo Analisador.analisarComandoSeguro(Vetor<Comando>* corpo) {
+    int inicio = pos;
+    tentar {
+        corpo.add(analisarComando());
+    } pegar(ErroCompilacao* e) {
+        registrarDiagnosticoErro(e);
+        apagar e;
+        sincronizar(inicio, falso);
+    }
+}

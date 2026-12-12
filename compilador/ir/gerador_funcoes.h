@@ -139,6 +139,18 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
     return ir;
 }
 
+// true se as duas funções têm os mesmos parâmetros e o mesmo retorno: a declaração de um método na classe(sem corpo) e a definição dele têm que bater.
+// Os dois lados precisam concordar em quais parâmetros têm valor padrão. O valor que vale é o da definição.
+inline bool mesmaAssinatura(const DeclaracaoFuncao& a, const DeclaracaoFuncao& b) {
+    if(a.parametros.size() != b.parametros.size() || a.ehVariadica != b.ehVariadica) return false;
+    if(a.tipoRetorno.ehNulo != b.tipoRetorno.ehNulo || a.tipoRetorno.tipo != b.tipoRetorno.tipo || a.tipoRetorno.nomeEspaco != b.tipoRetorno.nomeEspaco) return false;
+    for(size_t i = 0; i < a.parametros.size(); i++) {
+        if(a.parametros[i].tipo != b.parametros[i].tipo || a.parametros[i].nomeEspaco != b.parametros[i].nomeEspaco) return false;
+        if(a.parametros[i].temPadrao != b.parametros[i].temPadrao) return false;
+    }
+    return true;
+}
+
 // registra assinatura(nome/parâmetros/retorno) e corpo(AST) de cada
 // funcao de "programa" nas tabelas globais, checando nome duplicado
 // contra qualquer função já registrada(programa principal ou biblioteca
@@ -148,7 +160,23 @@ inline void GeradorIR::registrarFuncoes(const Programa& programa, const std::str
         const DeclaracaoFuncao& funcao = programa.funcoes[i];
         int totalParametrosIgnorado;
         if(funcoesUsuario.buscar(funcao.nome, &totalParametrosIgnorado)) {
-            throw std::runtime_error("Função '" + funcao.nome + "' definida mais de uma vez (conflito ao incluir '" + origem + "')");
+            // uma declaração sem corpo(método declarado na classe, ou função externa) e uma definição com corpo de mesmo nome valem como uma função só, em qualquer ordem.
+            // Vale a definição. Duas declarações, ou duas definições, continuam sendo nome repetido.
+            const DeclaracaoFuncao* anterior = nullptr;
+            if(!corposFuncoesUsuario.buscar(funcao.nome, &anterior) || anterior->ehExterna == funcao.ehExterna) {
+                throw std::runtime_error("Função '" + funcao.nome + "' definida mais de uma vez (conflito ao incluir '" + origem + "')");
+            }
+            if(!mesmaAssinatura(*anterior, funcao)) {
+                throw std::runtime_error("A definição de '" + funcao.nome + "' não bate com a declaração: parâmetros, valores padrão ou retorno diferentes (conflito ao incluir '" + origem + "')");
+            }
+            if(funcao.ehExterna) continue;
+            if(anterior->ehExportada && !funcao.ehExportada) {
+                throw std::runtime_error("A definição de '" + funcao.nome + "' precisa de '@exportar', como a declaração dela (conflito ao incluir '" + origem + "')");
+            }
+            funcoesUsuario.substituir(funcao.nome, (int)funcao.parametros.size(), funcao.tipoRetorno, funcao.ehVariadica);
+            corposFuncoesUsuario.substituir(funcao.nome, &funcao);
+            cacheTotalFuncoes = (size_t)-1; // os caches da hierarquia leem o corpo registrado(classeExportada): recalcular
+            continue;
         }
         funcoesUsuario.definir(funcao.nome, (int)funcao.parametros.size(), funcao.tipoRetorno, funcao.ehVariadica);
         corposFuncoesUsuario.definir(funcao.nome, &funcao);

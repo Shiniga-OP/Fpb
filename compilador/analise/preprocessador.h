@@ -31,12 +31,17 @@ inline std::filesystem::path resolverCaminhoInclusao(const char* caminhoRelativo
 }
 
 // roda entre o Lexer e o Analisador: guarda cada "#macro NOME ... #macrofim" numa tabela, troca cada uso de NOME pelo corpo e junta textos adjacentes ("a" "b" vira "ab").
+// a macro pode ter parâmetros("#macro NOME(a, b)", com o '(' colado no nome): o uso "NOME(x, y)" troca cada parâmetro do corpo pelo argumento e expande o resultado de novo,
+// então um argumento pode ser o nome de outra macro com parâmetros(o padrão "X-macro"). "__TEXTO(a)" no corpo vira o texto do argumento "a".
+// "#macrorm NOME" tira a macro da tabela dali em diante(erro se ela não existe), pra macros de uso local não vazarem pra quem inclui o arquivo.
 // a tabela é única: o arquivo principal e todas as bibliotecas usam a mesma instância, então uma macro definida numa biblioteca vale em quem a inclui.
 // pra isso, ao achar "#incluir", o pré-processador varre o arquivo incluído só pra coletar as macros(os tokens dele são descartados, o CarregadorBiblis lê o arquivo de novo).
 class Preprocessador {
 public:
     std::vector<std::string> nomes;
     std::vector<std::vector<Token>> corpos; // paralelo a nomes
+    std::vector<std::vector<std::string>> parametros; // paralelo a nomes: os parâmetros de cada macro
+    std::vector<bool> comParametros; // paralelo a nomes: true se foi declarada com "(...)", mesmo vazio
     std::vector<std::string> arquivosVistos; // caminhos absolutos já varridos
     std::vector<std::string> pilha; // macros sendo expandidas agora, pra barrar recursão
     std::vector<std::string> constantesEnum; // "Enum.CONST" de cada constante de enum já vista, em qualquer arquivo
@@ -116,6 +121,10 @@ public:
             if(t.tipo == TipoToken::MACROFIM) {
                 throw erroNoToken(ERRO_PRE, "'#macrofim' sem '#macro'", t);
             }
+            if(t.tipo == TipoToken::MACRORM) {
+                pos = lerMacroRm(entrada, pos);
+                continue;
+            }
             if(t.tipo == TipoToken::ESPACO || t.tipo == TipoToken::CLASSE || t.tipo == TipoToken::INTERFACE) {
                 if(pos + 1 < entrada.size() && entrada[pos + 1].tipo == TipoToken::IDENTIFICADOR) escopoPendente = entrada[pos + 1].valor;
             } else if(t.tipo == TipoToken::PONTO_VIRGULA) {
@@ -135,7 +144,10 @@ public:
                 profundidade--;
             }
             std::string escopo = escopos.empty() ? "" : escopos.back();
-            if(t.tipo == TipoToken::ENUM) registrarEnum(entrada, pos, escopo); // só registra: os tokens seguem pro Analisador
+            if(t.tipo == TipoToken::ENUM) {
+                expandirCorpoEnum(entrada, pos); // os usos de macro dentro das chaves viram as constantes, pro registrarEnum enxergá-las
+                registrarEnum(entrada, pos, escopo); // só registra: os tokens seguem pro Analisador
+            }
             if(t.tipo == TipoToken::INCLUIR && pos + 1 < entrada.size() && entrada[pos + 1].tipo == TipoToken::TEXTO) {
                 varrerInclusao(entrada[pos + 1].valor, diretorio);
                 saida.push_back(t);
@@ -165,11 +177,23 @@ public:
                 }
                 int indice = buscar(t.valor);
                 if(indice >= 0) {
-                    pilha.push_back(t.valor);
-                    expandir(corpos[indice], t, saida);
-                    pilha.pop_back();
-                    pos++;
-                    continue;
+                    if(comParametros[indice]) {
+                        // o resultado entra no lugar do uso e é lido de novo, pra enums, chaves e constantes dele valerem como se estivessem escritos ali
+                        size_t fim = pos;
+                        std::vector<Token> expansao;
+                        if(expandirUso(entrada, fim, t, expansao)) {
+                            entrada.erase(entrada.begin() + pos, entrada.begin() + fim);
+                            entrada.insert(entrada.begin() + pos, expansao.begin(), expansao.end());
+                            continue;
+                        }
+                        // sem '(' depois, o nome é só um identificador(pode ser argumento de outra macro)
+                    } else {
+                        pilha.push_back(t.valor);
+                        expandir(corpos[indice], t, saida);
+                        pilha.pop_back();
+                        pos++;
+                        continue;
+                    }
                 }
             }
             saida.push_back(t);
@@ -315,8 +339,12 @@ private:
         if(pos >= entrada.size() || entrada[pos].tipo != TipoToken::IDENTIFICADOR) {
             throw erroNoToken(ERRO_PRE, "esperado nome da macro após '#macro'", pos < entrada.size() ? entrada[pos] : origem);
         }
-        std::string nome = entrada[pos].valor;
+        const Token& tokNome = entrada[pos];
+        std::string nome = tokNome.valor;
         pos++;
+
+        std::vector<std::string> params;
+        bool comParams = lerParametros(entrada, pos, tokNome, params);
 
         std::vector<Token> corpo;
         while(true) {
@@ -326,50 +354,216 @@ private:
             if(entrada[pos].tipo == TipoToken::MACRO) {
                 throw erroNoToken(ERRO_PRE, "'#macro' dentro da macro '" + nome + "'", entrada[pos]);
             }
+            if(entrada[pos].tipo == TipoToken::MACRORM) {
+                throw erroNoToken(ERRO_PRE, "'#macrorm' dentro da macro '" + nome + "'", entrada[pos]);
+            }
             if(entrada[pos].tipo == TipoToken::MACROFIM) break;
             corpo.push_back(entrada[pos]);
             pos++;
         }
         pos++;
-        def(nome, corpo, origem);
+        def(nome, params, comParams, corpo, origem);
         return pos;
+    }
+
+    // lê "#macrorm NOME" a partir de "pos"(no #macrorm), tira a macro da tabela e devolve a posição depois do nome.
+    size_t lerMacroRm(const std::vector<Token>& entrada, size_t pos) {
+        Token origem = entrada[pos];
+        pos++;
+        if(pos >= entrada.size() || entrada[pos].tipo != TipoToken::IDENTIFICADOR) {
+            throw erroNoToken(ERRO_PRE, "esperado nome da macro após '#macrorm'", pos < entrada.size() ? entrada[pos] : origem);
+        }
+        const Token& tokNome = entrada[pos];
+        int indice = buscar(tokNome.valor);
+        if(indice < 0) throw erroNoToken(ERRO_PRE, "macro '" + tokNome.valor + "' não está definida", tokNome);
+        nomes.erase(nomes.begin() + indice);
+        corpos.erase(corpos.begin() + indice);
+        parametros.erase(parametros.begin() + indice);
+        comParametros.erase(comParametros.begin() + indice);
+        return pos + 1;
+    }
+
+    // parâmetros de "#macro NOME(a, b)" a partir de "pos", logo depois do nome. O '(' precisa estar colado no nome, na mesma linha:
+    // "#macro SOMA (1 + 2)" e um "(1 + 2)" na linha de baixo continuam sendo corpo. Qualquer coisa que não seja uma lista de nomes também é corpo.
+    // true se leu "(...)": deixa "pos" depois do ')'.
+    bool lerParametros(const std::vector<Token>& e, size_t& pos, const Token& nome, std::vector<std::string>& params) {
+        if(pos >= e.size() || e[pos].tipo != TipoToken::ABRE_PARENTESE) return false;
+        if(e[pos].linha != nome.linha) return false;
+        if((long)e[pos].coluna != (long)nome.coluna + (long)nome.valor.size()) return false;
+        size_t i = pos + 1;
+        std::vector<std::string> lidos;
+        if(i < e.size() && e[i].tipo == TipoToken::FECHA_PARENTESE) {
+            params = lidos;
+            pos = i + 1;
+            return true;
+        }
+        while(true) {
+            if(i >= e.size() || e[i].tipo != TipoToken::IDENTIFICADOR) return false;
+            lidos.push_back(e[i].valor);
+            i++;
+            if(i < e.size() && e[i].tipo == TipoToken::VIRGULA) {
+                i++;
+                continue;
+            }
+            break;
+        }
+        if(i >= e.size() || e[i].tipo != TipoToken::FECHA_PARENTESE) return false;
+        for(size_t a = 0; a < lidos.size(); a++) {
+            for(size_t b = a + 1; b < lidos.size(); b++) {
+                if(lidos[a] == lidos[b]) throw erroNoToken(ERRO_PRE, "parâmetro '" + lidos[a] + "' repetido na macro '" + nome.valor + "'", nome);
+            }
+        }
+        params = lidos;
+        pos = i + 1;
+        return true;
     }
 
     // registra a macro. Repetir a mesma definição(biblioteca lida duas vezes) é aceito; corpo diferente é erro.
     void def(const std::string& nome, const std::vector<Token>& corpo, const Token& origem) {
+        def(nome, std::vector<std::string>(), false, corpo, origem);
+    }
+
+    void def(const std::string& nome, const std::vector<std::string>& params, bool comParams, const std::vector<Token>& corpo, const Token& origem) {
         int indice = buscar(nome);
         if(indice >= 0) {
-            if(!mesmoCorpo(corpos[indice], corpo)) {
+            bool mesmaForma = (bool)comParametros[indice] == comParams && parametros[indice] == params;
+            if(!mesmaForma || !mesmoCorpo(corpos[indice], corpo)) {
                 throw erroNoToken(ERRO_PRE, "macro '" + nome + "' redefinida com corpo diferente", origem);
             }
             return;
         }
         nomes.push_back(nome);
         corpos.push_back(corpo);
+        parametros.push_back(params);
+        comParametros.push_back(comParams);
     }
 
     // copia o corpo pra "saida", expandindo macros dentro dele. Os tokens ganham a linha do ponto de uso, pra mensagens de erro apontarem pro lugar certo.
     void expandir(const std::vector<Token>& corpo, const Token& uso, std::vector<Token>& saida) {
-        for(size_t i = 0; i < corpo.size(); i++) {
+        size_t i = 0;
+        while(i < corpo.size()) {
             const Token& t = corpo[i];
-            if(t.tipo == TipoToken::IDENTIFICADOR) {
-                int indice = buscar(t.valor);
-                if(indice >= 0) {
-                    if(pilhaTem(t.valor)) {
-                        throw erroNoToken(ERRO_PRE, "macro '" + t.valor + "' se referencia a si mesma", uso);
-                    }
-                    pilha.push_back(t.valor);
-                    expandir(corpos[indice], uso, saida);
-                    pilha.pop_back();
-                    continue;
-                }
-            }
+            if(t.tipo == TipoToken::IDENTIFICADOR && buscar(t.valor) >= 0 && expandirUso(corpo, i, uso, saida)) continue;
             Token copia = t;
             copia.linha = uso.linha;
             copia.coluna = uso.coluna;
             copia.tam = uso.tam;
             copia.arquivo = uso.arquivo;
             saida.push_back(copia);
+            i++;
+        }
+    }
+
+    // "fonte[pos]" é o nome de uma macro. Expande o uso em "saida" e deixa "pos" depois dele(depois do ')' se tem argumentos).
+    // Macro com parâmetros sem '(' logo depois não é um uso: devolve false e não mexe em "pos".
+    // Os argumentos são expandidos antes de entrar no corpo, então "DOBRAR(DOBRAR(3))" vale, e o resultado é expandido de novo, então um argumento pode ser o nome de outra macro com parâmetros.
+    bool expandirUso(const std::vector<Token>& fonte, size_t& pos, const Token& uso, std::vector<Token>& saida) {
+        Token nome = fonte[pos];
+        int indice = buscar(nome.valor);
+        size_t fim = pos + 1;
+        std::vector<std::vector<Token>> args;
+        bool comArgs = comParametros[indice];
+        if(comArgs) {
+            if(fim >= fonte.size() || fonte[fim].tipo != TipoToken::ABRE_PARENTESE) return false;
+            lerArgumentos(fonte, fim, nome, args);
+            if(args.size() != parametros[indice].size()) {
+                throw erroNoToken(ERRO_PRE, "a macro '" + nome.valor + "' espera " + std::to_string(parametros[indice].size()) + " argumento(s), mas recebeu " + std::to_string(args.size()), nome);
+            }
+        }
+        if(pilhaTem(nome.valor)) {
+            throw erroNoToken(ERRO_PRE, "macro '" + nome.valor + "' se referencia a si mesma", uso);
+        }
+        std::vector<std::vector<Token>> expandidos(args.size());
+        for(size_t i = 0; i < args.size(); i++) expandir(args[i], uso, expandidos[i]);
+        pilha.push_back(nome.valor);
+        if(comArgs) {
+            std::vector<Token> corpo = substituir(indice, args, expandidos);
+            expandir(corpo, uso, saida);
+        } else {
+            expandir(corpos[indice], uso, saida);
+        }
+        pilha.pop_back();
+        pos = fim;
+        return true;
+    }
+
+    // "fonte[pos]" é o '(' de um uso. Separa os argumentos por ',' fora de parênteses aninhados e deixa "pos" depois do ')'.
+    void lerArgumentos(const std::vector<Token>& fonte, size_t& pos, const Token& nome, std::vector<std::vector<Token>>& args) {
+        int prof = 0;
+        std::vector<Token> atual;
+        pos++;
+        while(true) {
+            if(pos >= fonte.size() || fonte[pos].tipo == TipoToken::FIM_ARQUIVO) {
+                throw erroNoToken(ERRO_PRE, "uso da macro '" + nome.valor + "' não foi fechado: falta ')'", nome);
+            }
+            const Token& t = fonte[pos];
+            if(t.tipo == TipoToken::ABRE_PARENTESE) {
+                prof++;
+            } else if(t.tipo == TipoToken::FECHA_PARENTESE) {
+                if(prof == 0) break;
+                prof--;
+            } else if(t.tipo == TipoToken::VIRGULA && prof == 0) {
+                args.push_back(atual);
+                atual.clear();
+                pos++;
+                continue;
+            }
+            atual.push_back(t);
+            pos++;
+        }
+        pos++;
+        args.push_back(atual);
+        if(args.size() == 1 && args[0].empty()) args.clear(); // "NOME()" não tem argumento nenhum
+    }
+
+    // corpo da macro "indice" com cada parâmetro trocado pelo argumento já expandido.
+    // "__TEXTO(param)" vira um texto com o argumento como foi escrito(precisa ser um token só).
+    std::vector<Token> substituir(int indice, const std::vector<std::vector<Token>>& args, const std::vector<std::vector<Token>>& expandidos) {
+        const std::vector<Token>& corpo = corpos[indice];
+        const std::vector<std::string>& params = parametros[indice];
+        std::vector<Token> saida;
+        for(size_t i = 0; i < corpo.size(); i++) {
+            const Token& t = corpo[i];
+            if(t.tipo != TipoToken::IDENTIFICADOR) {
+                saida.push_back(t);
+                continue;
+            }
+            if(t.valor == "__TEXTO") {
+                bool forma = i + 3 < corpo.size() && corpo[i + 1].tipo == TipoToken::ABRE_PARENTESE && corpo[i + 2].tipo == TipoToken::IDENTIFICADOR && corpo[i + 3].tipo == TipoToken::FECHA_PARENTESE;
+                int p = forma ? buscarNome(params, corpo[i + 2].valor) : -1;
+                if(p < 0) throw erroNoToken(ERRO_PRE, "'__TEXTO' espera um parâmetro da macro: __TEXTO(nome)", t);
+                if(args[p].size() != 1 || args[p][0].valor.empty()) throw erroNoToken(ERRO_PRE, "'__TEXTO' espera um argumento de um token só", t);
+                Token texto = args[p][0];
+                texto.tipo = TipoToken::TEXTO;
+                saida.push_back(texto);
+                i += 3;
+                continue;
+            }
+            int p = buscarNome(params, t.valor);
+            if(p >= 0) saida.insert(saida.end(), expandidos[p].begin(), expandidos[p].end());
+            else saida.push_back(t);
+        }
+        return saida;
+    }
+
+    // expande, em "e", os usos de macro entre as chaves do 'enum' em "pos", pro registrarEnum enxergar as constantes que a macro gera.
+    void expandirCorpoEnum(std::vector<Token>& e, size_t pos) {
+        size_t i = pos + 1;
+        if(i < e.size() && e[i].tipo == TipoToken::IDENTIFICADOR) i++;
+        if(i >= e.size() || e[i].tipo != TipoToken::ABRE_CHAVE) return;
+        i++;
+        while(i < e.size() && e[i].tipo != TipoToken::FECHA_CHAVE && e[i].tipo != TipoToken::FIM_ARQUIVO) {
+            if(e[i].tipo == TipoToken::IDENTIFICADOR && buscar(e[i].valor) >= 0) {
+                Token uso = e[i];
+                size_t fim = i;
+                std::vector<Token> expansao;
+                if(expandirUso(e, fim, uso, expansao)) {
+                    e.erase(e.begin() + i, e.begin() + fim);
+                    e.insert(e.begin() + i, expansao.begin(), expansao.end());
+                    continue;
+                }
+            }
+            i++;
         }
     }
 

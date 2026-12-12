@@ -136,9 +136,14 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
 // "enum Nome { A, B = 5, C }": cada nome vira uma constante int(sem '=' vale o anterior + 1, começando em 0). Não cria variável nem slot:
 // os usos que vêm depois da declaração, neste arquivo, são trocados direto pelo número. O nome solto("A") só vale neste arquivo(#incluir): pra isso use #macro.
 // "Nome.A" vale em qualquer arquivo: quem troca é o Preprocessador. Enum dentro de #espaco/#classe(substituirNomes = false) não troca nomes soltos: só "Espaco.Nome.A", e "Nome.A" dentro do próprio espaço.
+// O próprio nome do enum("Nome c", "Nome* c", "Nome[3] v", parâmetros, retornos) vira o token 'int': o enum é só um apelido de int pro resto do compilador.
 inline void Analisador::analisarEnum(bool substituirNomes) {
     pos++;
-    if(verificar(TipoToken::IDENTIFICADOR)) pos++;
+    std::string nomeEnum;
+    if(verificar(TipoToken::IDENTIFICADOR)) {
+        nomeEnum = atual().valor;
+        pos++;
+    }
     consumir(TipoToken::ABRE_CHAVE, "esperado '{' depois de 'enum'");
     std::vector<std::string> nomes;
     std::vector<long> valores;
@@ -160,6 +165,24 @@ inline void Analisador::analisarEnum(bool substituirNomes) {
     }
     consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar o enum");
     pularPontoVirgula();
+    if(!nomeEnum.empty()) {
+        int profundidade = 0;
+        for(int i = (int)pos; i < (int)tokens.size(); i++) {
+            Token& t = tokens[i];
+            if(t.tipo == TipoToken::ABRE_CHAVE) {
+                profundidade++;
+            } else if(t.tipo == TipoToken::FECHA_CHAVE) {
+                if(profundidade == 0 && substituirNomes == false) break; // enum aninhado: a troca acaba no '}' que fecha o #espaco/#classe dele
+                profundidade--;
+            }
+            if(t.tipo != TipoToken::IDENTIFICADOR || t.valor != nomeEnum) continue;
+            if(i > 0 && tokens[i - 1].tipo == TipoToken::ENUM) continue; // "enum Nome": é a declaração de outro enum, não um uso do tipo
+            if(i > 0 && tokens[i - 1].tipo == TipoToken::PONTO) continue; // "x.Nome" é campo, não o tipo
+            if(i + 1 < (int)tokens.size() && tokens[i + 1].tipo == TipoToken::PONTO) continue; // "Nome.A" quem troca é o Preprocessador
+            t.tipo = TipoToken::INT;
+            t.valor = "int";
+        }
+    }
     if(substituirNomes == false) return; // dentro de #espaco/#classe: só o Preprocessador troca, e só a forma qualificada("Espaco.Enum.A" ou "Enum.A" dentro do espaço)
     for(int i = (int)pos; i < (int)tokens.size(); i++) {
         Token& t = tokens[i];

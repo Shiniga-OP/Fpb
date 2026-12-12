@@ -4,6 +4,15 @@
 
 inline Programa Analisador::analisar() {
     Programa programa;
+    // "final" no topo: com '=' antes do primeiro '(' é constante global, senão é função final
+    auto ehConstanteDeTopo = [&]() {
+        for(size_t i = pos + 1; i < tokens.size(); i++) {
+            TipoToken t = tokens[i].tipo;
+            if(t == TipoToken::IGUAL) return true;
+            if(t == TipoToken::ABRE_PARENTESE || t == TipoToken::ABRE_CHAVE || t == TipoToken::PONTO_VIRGULA || t == TipoToken::FIM_ARQUIVO) return false;
+        }
+        return false;
+    };
     while(!verificar(TipoToken::FIM_ARQUIVO)) {
         size_t inicio = pos;
         try {
@@ -19,6 +28,8 @@ inline Programa Analisador::analisar() {
                 analisarClasse(programa);
             } else if(verificar(TipoToken::ENUM)) {
                 analisarEnum();
+            } else if(verificar(TipoToken::FINAL) && ehConstanteDeTopo()) {
+                programa.variaveisGlobais.push_back(analisarDeclaracaoVariavel(true));
             } else if(verificar(TipoToken::FINAL) || verificar(TipoToken::NULO) || ehTokenTipoValor(atual().tipo) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::VEZES) || (verificar(TipoToken::IDENTIFICADOR) && tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) == TipoToken::ABRE_PARENTESE)) {
                 programa.funcoes.push_back(analisarFuncao());
             } else if(ehAnotacao("exportar") || ehAnotacao("nua") || ehAnotacao("excecao")) {

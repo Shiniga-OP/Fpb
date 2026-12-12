@@ -42,6 +42,14 @@ struct TabelaFuncoesUsuario {
         tiposRetorno.push_back(tipoRetorno);
         variadicas.push_back(ehVariadica);
     }
+    // troca a assinatura de um nome já registrado(a declaração sem corpo de um método dá lugar à definição). Não mexe no índice nem na ordem.
+    void substituir(const std::string& nome, int totalParametros, TipoRetorno tipoRetorno, bool ehVariadica) {
+        int i = buscarNomeIndexado(indice, nome);
+        if(i < 0) return;
+        totaisParametros[i] = totalParametros;
+        tiposRetorno[i] = tipoRetorno;
+        variadicas[i] = ehVariadica;
+    }
     bool ehVariadica(const std::string& nome) const {
         int i = buscarNomeIndexado(indice, nome);
         return i >= 0 && variadicas[i];
@@ -75,6 +83,13 @@ struct TabelaCorposFuncoesUsuario {
         indexarNome(indice, nome, (int)nomes.size());
         nomes.push_back(nome);
         corpos.push_back(corpo);
+    }
+
+    // troca o corpo de um nome já registrado(a declaração sem corpo de um método dá lugar à definição).
+    void substituir(const std::string& nome, const DeclaracaoFuncao* corpo) {
+        int i = buscarNomeIndexado(indice, nome);
+        if(i < 0) return;
+        corpos[i] = corpo;
     }
 
     bool buscar(const std::string& nome, const DeclaracaoFuncao** saida) const {

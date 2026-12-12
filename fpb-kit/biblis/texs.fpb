@@ -51,6 +51,39 @@
     bool igual(Texto* outro) {
         retorne texcomp(este.dados, outro.dados);
     }
+    
+    estatico Texto converter<T>(T n) {
+        car[32] buf;
+        T um = 1;
+        bool decimal = um / 2 > 0; // 0 nos inteiros, 0.5 em flu e dobro
+        bool negativo = n < 0;
+        se(negativo) n = 0 - n;
+        longo total = 0;
+        int minimo = 1;
+        se(decimal) {
+            total = n * 1000000 + 0.5;
+            minimo = 7;
+        } senao {
+            total = n;
+        }
+        int i = 31;
+        buf[i] = 0;
+        por(int casa = 0; casa < minimo || total > 0; casa++) {
+            se(decimal && casa == 6) {
+                i--;
+                buf[i] = '.';
+            }
+            i--;
+            buf[i] = '0' + total % 10;
+            total /= 10;
+        }
+        se(negativo) {
+            i--;
+            buf[i] = '-';
+        }
+        Texto r = @buf[i];
+        retorne r;
+    }
 }
 
 car* ambobter(car** amb, car* nome) {
@@ -272,7 +305,7 @@ nulo longotex(longo numero, car* buffer) {
     // texto para dobro: [espaços][+-]dígitos[.dígitos][e[+-]dígitos]
     // caminho exato(Clinger): mantissa até 2^53 e expoente decimal entre -22 e 22
     // fora disso o resultado pode errar no último bit
-    estatico dobro valordobro(car* txt) {
+    estatico dobro valorDobro(car* txt) {
         int i = 0;
         enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
             i++;
@@ -348,7 +381,7 @@ nulo longotex(longo numero, car* buffer) {
         retorne r;
     }
     
-    estatico int valorint(car* txt) {
+    estatico int valorInt(car* txt) {
         int i = 0;
         enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
             i++;
@@ -369,8 +402,8 @@ nulo longotex(longo numero, car* buffer) {
     }
 
     // inteiro de 64 bits na base dada(2 a 36). Com base 0, decide pelo prefixo: "0x" é hexadecimal, "0" é octal, senão decimal.
-    // Pula espaços, aceita + ou -, e para no primeiro caractere que não é dígito da base. Não confere estouro
-    estatico longo valorlongo(car* txt, int base) {
+    // pula espaços, aceita + ou -, e para no primeiro caractere que não é dígito da base. Não confere estouro
+    estatico longo valorLongo(car* txt, int base) {
         int i = 0;
         enq(txt[i] == 32 || (txt[i] >= 9 && txt[i] <= 13)) {
             i++;
@@ -406,7 +439,7 @@ nulo longotex(longo numero, car* buffer) {
     }
 }
 
-// Classificação de caracteres, só ASCII. Todos os métodos são estaticos: Car.ehLetra(c)
+// classificação de caracteres, só ASCII. Todos os métodos são estaticos: Car.ehLetra(c)
 #classe Car {
     estatico bool ehDigito(car c) {
         se(c >= '0' && c <= '9') retorne verdade;

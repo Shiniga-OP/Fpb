@@ -1,27 +1,27 @@
 // ~sischamada.fpb
-#macro ESCREVER 1 #macrofim
-#macro SAIR 2 #macrofim
-#macro ALOCAR 3 #macrofim
-#macro LIBERAR 4 #macrofim
-#macro ALEATORIO 5 #macrofim
-#macro ABRIR 6 #macrofim
-#macro FECHAR 7 #macrofim
-#macro LER 8 #macrofim
-#macro POSICIONAR 9 #macrofim
-#macro CLONE 10 #macrofim
-#macro FUTEX 11 #macrofim
-#macro SAIR_GRUPO 12 #macrofim
-#macro RELOGIO 13 #macrofim
-#macro DORMIR 14 #macrofim
-#macro PID 15 #macrofim
-#macro TID 16 #macrofim
-#macro CEDER 17 #macrofim
-#macro EXECUTAR 18 #macrofim
-#macro ESPERAR 19 #macrofim
-#macro CANO 20 #macrofim
-#macro DUPLICAR 21 #macrofim
-#macro REMOVER 22 #macrofim
-#macro LER_LINK 23 #macrofim
-#macro PASTA_ATUAL 24 #macrofim
-#macro CRIAR_PASTA 25 #macrofim
-#macro CONTROLAR 26 #macrofim
+final int ESCREVER = 1;
+final int SAIR = 2;
+final int ALOCAR = 3;
+final int LIBERAR = 4;
+final int ALEATORIO = 5;
+final int ABRIR = 6;
+final int FECHAR = 7;
+final int LER = 8;
+final int POSICIONAR = 9;
+final int CLONE = 10;
+final int FUTEX = 11;
+final int SAIR_GRUPO = 12;
+final int RELOGIO = 13;
+final int DORMIR = 14;
+final int PID = 15;
+final int TID = 16;
+final int CEDER = 17;
+final int EXECUTAR = 18;
+final int ESPERAR = 19;
+final int CANO = 20;
+final int DUPLICAR = 21;
+final int REMOVER = 22;
+final int LER_LINK = 23;
+final int PASTA_ATUAL = 24;
+final int CRIAR_PASTA = 25;
+final int CONTROLAR = 26;

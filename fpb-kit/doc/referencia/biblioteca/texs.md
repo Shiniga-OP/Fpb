@@ -60,7 +60,7 @@ nulo inicio(int argc, car** argv, car** env) {
 
 ## A classe `Numeros`
 
-Converte texto em número. Os dois métodos são `estatico`: chame por `Numeros.metodo(...)`.
+Converte texto em número. Os métodos são `estatico`: chame por `Numeros.metodo(...)`.
 
 | Método | O que faz |
 |---|---|
@@ -107,6 +107,7 @@ Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao 
 | `nulo preencher(car* lit)` | copia `lit` para uma área nova (uso interno; não libera a anterior) |
 | `Texto* somar(Texto* outro)` | junta os dois, num texto novo |
 | `bool igual(Texto* outro)` | compara o conteúdo |
+| `estatico Texto paraTex<T>(T n)` | converte um número em `Texto` |
 
 ```
 Texto nome = "Ana";
@@ -121,6 +122,17 @@ se(nome.igual(sobrenome)) { escreverl("iguais"); }
 - O campo `tam` é a quantidade de caracteres, sem o 0 final.
 - Como tem `dados` e `tam`, um `Texto` pode ser percorrido com `por(car c : t) { ... }` (veja `comandos.md`).
 - `nome + sobrenome` usa `somar`: o resultado é um temporário que passa para quem recebe, sem cópia.
+
+### `paraTex`
+
+```
+Texto a = Texto.paraTex<longo>(-42);    // "-42"
+Texto b = Texto.paraTex<dobro>(3.14);   // "3.140000"
+```
+
+- O tipo é sempre escrito na chamada.
+- `flu` e `dobro` saem sempre com 6 casas decimais, arredondadas.
+- Não trata o menor valor de um tipo inteiro, nem decimais cujo valor vezes 1000000 passe do alcance de `longo`.
 
 Para montar um texto em partes, veja `acumulador.md`.
 

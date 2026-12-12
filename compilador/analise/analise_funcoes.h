@@ -8,6 +8,9 @@ inline void Analisador::analisarParametrosECorpo(DeclaracaoFuncao& funcao) {
     while(!verificar(TipoToken::FECHA_PARENTESE)) {
         if(funcao.ehVariadica) erro("'...' só pode ser o último parâmetro");
         Parametro parametro = analisarParametro();
+        if(!funcao.parametros.empty() && funcao.parametros.back().temPadrao && !parametro.temPadrao) {
+            erro("depois de um parâmetro com valor padrão, todos os seguintes precisam ter valor padrão (e não pode haver '...')");
+        }
         if(parametro.ehVariadico) funcao.ehVariadica = true;
         funcao.parametros.push_back(parametro);
         if(verificar(TipoToken::VIRGULA)) pos++;
@@ -87,6 +90,7 @@ inline TipoRetorno Analisador::analisarTipoRetorno() {
 }
 
 // analisa um parâmetro formal: Nome nome(espaço por valor), Nome* nome(ponteiro pra espaço), int nome, int* nome(ponteiro de 8 bytes), car nome(caractere), car* nome(ponteiro de texto), nulo* nome(ponteiro generico) ou longo... nome(variádico, só como último)
+// qualquer um, menos o variádico, aceita "= valor" no fim: o chamador completa o argumento que faltar.
 inline Parametro Analisador::analisarParametro() {
     Parametro par;
     if(verificar(TipoToken::NULO)) {
@@ -116,5 +120,11 @@ inline Parametro Analisador::analisarParametro() {
     }
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome do parametro");
     par.nome = nome.valor;
+    if(verificar(TipoToken::IGUAL)) {
+        if(par.ehVariadico) erro("parâmetro variádico não pode ter valor padrão");
+        pos++;
+        par.valorPadrao = analisarExpressaoAditiva();
+        par.temPadrao = true;
+    }
     return par;
 }

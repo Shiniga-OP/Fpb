@@ -23,6 +23,48 @@ Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `n
 
 Erros de declaração: nome de espaço repetido (inclusive vindo de uma biblioteca incluída) e nome de campo repetido no mesmo espaço.
 
+## Valor padrão de campo
+
+Um campo pode ter um valor padrão: `tipo nome = valor;`. Em `tipo a = 1, b = 2;` cada nome tem o seu próprio valor.
+
+```
+#espaco Config {
+    int largura = 80;
+    int altura = 24, margem = 2;
+    car* titulo = "sem titulo";
+    int cor;
+}
+```
+
+- O padrão é gravado em todo objeto novo (`Config c;`, `novo Config`, global, temporário), depois de zerar os campos e **antes** do construtor, que enxerga os valores e pode sobrescrevê-los.
+- Com herança, os padrões da base são gravados primeiro.
+- O campo sem padrão começa em zero.
+- Vale qualquer expressão, mas ela é calculada a cada criação, na função que cria o objeto: prefira números, textos, constantes e globais.
+- Campo de espaço por valor (`Outro campo;`) não aceita padrão.
+- Cópia (`b = a`, argumento por valor, retorno) não regrava os padrões: vale o conteúdo copiado.
+- Numa tabela global de espaços (`estatico Nome[] ...`), o campo que a lista não cobre fica zero, sem o padrão.
+
+## `enum` dentro de espaço
+
+Um `enum` pode ser declarado dentro de um `#espaco` ou de uma `#classe`. Ele não cria campo nem ocupa espaço no objeto: só define constantes.
+
+```
+#classe Luz {
+    enum Estado { APAGADA, ACESA = 5 }
+    int estado = Estado.APAGADA;
+}
+
+nulo inicio() {
+    Luz.Estado e = Luz.Estado.ACESA;
+}
+```
+
+- Dentro do próprio espaço vale `Estado.APAGADA`. Fora dele, `Luz.Estado.APAGADA`.
+- O nome solto (`APAGADA`) não vale.
+- Enums de espaços diferentes podem ter o mesmo nome.
+- O nome do enum só vale como tipo `int` dentro do espaço que o declara (fora dele, escreva `Espaco.Nome`). Um `enum Nome` em outro espaço é uma declaração nova, não um uso do primeiro.
+- `Estado` (dentro) e `Luz.Estado` (fora) valem como o tipo `int`.
+
 ## Disposição na memória
 
 Os campos ficam na ordem em que foram declarados. Cada campo é alinhado à própria largura (um `int` começa numa posição múltipla de 4, um `longo` numa múltipla de 8), então pode haver espaço vazio entre campos. O tamanho total é arredondado para o maior alinhamento entre os campos.
@@ -80,7 +122,7 @@ Ponto b = { 1, 2 };
 Ponto c = b;
 ```
 
-- `Ponto a;` zera todos os campos.
+- `Ponto a;` zera todos os campos. Os que têm valor padrão recebem o padrão.
 - `{ 1, 2 }` dá um valor para cada campo, na ordem de declaração. A quantidade precisa ser igual à de campos, senão é erro.
 - `Ponto c = b;` copia o conteúdo campo a campo. Os dois precisam ser do mesmo espaço.
 
@@ -137,7 +179,8 @@ Isso é diferente de `int*` e dos outros ponteiros de valor, em que `p + n` soma
 
 - `nulo f(Ponto p)`: a função recebe uma **cópia**. Alterar `p` dentro da função não afeta o original.
 - `nulo f(Ponto* p)`: a função recebe o endereço, e alterações valem para o original.
-- Retorno de espaço só é possível por ponteiro: `Ponto* f()`.
+- `Ponto f()`: a função devolve o objeto por valor. Quem chama reserva o corpo do resultado, e o `retorne` copia o valor para lá (veja `funcoes.md`).
+- `Ponto* f()`: a função devolve o endereço de um objeto que mora em outro lugar.
 
 ## Variáveis globais
 

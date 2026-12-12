@@ -147,7 +147,7 @@ nulo* mrealocar(nulo* ptr, longo bytes) {
     retorne nov;
 }
 
-// ---------- utilitários de bytes ----------
+// === utilitários de bytes ===
 
 // zera n bytes
 nulo mzerar(nulo* destino, longo n) {

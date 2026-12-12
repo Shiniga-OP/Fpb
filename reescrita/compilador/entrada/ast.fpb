@@ -289,6 +289,8 @@ Expressao criarAcessoCampo(Texto* base, Texto* campo) {
     Texto nome;
     bool ehVariadico; // o tipo guardado já é longo*, e a chamada empacota os argumentos extras num array de longo
     Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
+    bool temPadrao; // "int x = 5": o chamador completa o argumento que faltar com valorPadrao
+    Expressao valorPadrao; // válido só se temPadrao. É avaliado no escopo de quem chama
 }
 
 #espaco DeclaracaoFuncao {

@@ -265,6 +265,8 @@ struct Parametro {
     std::string nome;
     bool ehVariadico = false; // o tipo guardado já é longo*, e a chamada empacota os argumentos extras num array de longo
     std::string nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
+    bool temPadrao = false; // "int x = 5": o chamador completa o argumento que faltar com valorPadrao
+    Expressao valorPadrao; // válido só se temPadrao. É avaliado no escopo de quem chama
 };
 
 struct DeclaracaoFuncao {

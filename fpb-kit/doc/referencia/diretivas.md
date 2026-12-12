@@ -6,6 +6,7 @@ Diretivas começam com `#` e são tratadas antes da análise do código (as de m
 |---|---|
 | `#incluir` | traz outro arquivo `.fpb` |
 | `#macro` ... `#macrofim` | define um nome que vira um trecho de código |
+| `#macrorm` | tira uma macro da tabela |
 | `#se` `#senaose` `#senao` `#sefim` | compilação condicional |
 | `#alvo` | escolhe arquitetura e sistema |
 | `#ligar` | liga uma biblioteca do sistema |
@@ -44,15 +45,93 @@ int v = MAXIMO;
 
 Cada uso do nome é trocado, antes da análise, pelos tokens do corpo.
 
-- A macro não tem parâmetros.
 - Macros podem usar outras macros. Uma macro que se referencia, direta ou indiretamente, é erro.
 - Não pode haver `#macro` dentro de outra macro, e toda macro precisa de `#macrofim`.
-- Redefinir uma macro com corpo diferente é erro. Repetir a mesma definição é aceito.
+- Redefinir uma macro com corpo ou parâmetros diferentes é erro. Repetir a mesma definição é aceito.
 - Há uma tabela só: uma macro definida numa biblioteca vale em quem a inclui.
 - A troca vale para identificadores, não para o conteúdo de textos.
 - Textos adjacentes são unidos: `"a" "b"` vira `"ab"`.
 
 A troca é só de texto. Use parênteses no corpo se ele for uma conta: com `#macro DOBRO 2 * 5`, a expressão `10 - DOBRO` e `DOBRO * 3` funcionam, mas com `#macro SOMA 1 + 2`, `SOMA * 3` vale 7. Escreva `(1 + 2)`.
+
+### Macros com parâmetros
+
+```
+#macro DIZER(msg)
+    escrever(msg)
+#macrofim
+
+#macro DOBRO(x)
+    ((x) * 2)
+#macrofim
+
+nulo inicio() {
+    DIZER("exemplo");
+    int v = DOBRO(DOBRO(3));
+}
+```
+
+Com `(` colado no nome, a macro tem parâmetros. O uso `NOME(a, b)` troca cada parâmetro do corpo pelo argumento, e o resultado é expandido de novo.
+
+- O `(` precisa estar na mesma linha e colado no nome. `#macro SOMA (1 + 2)` tem corpo `(1 + 2)` e nenhum parâmetro, e um `(` na linha de baixo também é corpo. Qualquer coisa que não seja uma lista de nomes entre os parênteses também vira corpo.
+- `#macro NOME()` é aceito: a macro não recebe argumentos e é usada como `NOME()`.
+- Os argumentos se separam por `,` fora de parênteses: `DOBRO((1, 2))` tem um argumento só. Vírgulas dentro de `{}` ou `[]` separam argumentos.
+- Os argumentos são expandidos antes de entrar no corpo, então `DOBRO(DOBRO(3))` vale.
+- O resultado é expandido de novo, então um argumento pode ser o nome de outra macro com parâmetros (o padrão "X-macro"):
+
+```
+#macro APLICAR(m, a)
+    m(a)
+#macrofim
+
+APLICAR(DIZER, "ok\n");
+```
+
+- Um nome de macro com parâmetros sem `(` depois é só um identificador comum. Isso permite passá-la como argumento, como o `DIZER` acima.
+- Número errado de argumentos é erro: "a macro 'X' espera N argumento(s), mas recebeu M".
+- Parâmetro repetido na mesma macro é erro: "parâmetro 'x' repetido na macro 'NOME'".
+- Os usos de macro dentro das chaves de um `enum` também são expandidos, então uma macro pode gerar constantes.
+
+#### O `;` fica no uso, não no corpo
+
+A troca é só de texto. Se o corpo termina em `;`, o uso `DIZER("a");` vira `escrever("a"); ;`, e o `;` sobrando é erro de sintaxe ("esperado chamada de função"). Deixe o `;` de fora do corpo e escreva no uso.
+
+#### `__TEXTO`
+
+`__TEXTO(a)` no corpo vira um texto com o argumento `a` como foi escrito. O argumento precisa ser um token só, e `__TEXTO` só aceita o nome de um parâmetro da macro.
+
+```
+#macro NOME(x)
+    __TEXTO(x)
+#macrofim
+
+escrever("valor: " NOME(abc) "\n"); // "valor: abc\n"
+```
+
+Os textos adjacentes são unidos depois da troca.
+
+### `#macrorm`
+
+```
+#macro BUSCAR(n)
+    se(texcomp(nome, __TEXTO(n)) == 0) retorne verdade;
+#macrofim
+
+bool achar(car* nome) {
+    LISTA(BUSCAR)
+    retorne falso;
+}
+
+#macrorm BUSCAR
+```
+
+`#macrorm NOME` tira a macro da tabela. Do ponto em que aparece em diante, `NOME` volta a ser um identificador comum, `#se(NOME)` deixa de valer, e o nome pode ser definido de novo com outro corpo.
+
+- Serve para macros de uso local, que não devem vazar para o resto do arquivo nem para quem o inclui.
+- Remover uma macro que não existe é erro: "macro 'X' não está definida".
+- Vale a macro com ou sem parâmetros.
+- Não pode estar dentro de uma macro, e dentro de um `#se` que não vale ela não roda.
+- Como a tabela é única, um `#macrorm` numa biblioteca também vale em quem a inclui.
 
 ### Macros do compilador
 
@@ -344,7 +423,11 @@ apagar p;
 
 ## Armadilhas
 
+- `#macrorm` não tem volta: para usar a macro de novo, defina-a outra vez.
 - `#macro` troca texto, não valores: sem parênteses, a precedência do uso pode mudar o resultado.
+- Com parâmetros, use parênteses também em volta de cada parâmetro no corpo: `(x) * 2`, e não `x * 2`, senão `DOBRO(1 + 2)` vira `1 + 2 * 2`.
+- O corpo de uma macro não leva `;` no fim se o uso já termina em `;`: o `;` sobrando é erro de sintaxe.
+- `#macro NOME (x)` com espaço antes do `(` não declara parâmetro: `(x)` vira o corpo.
 - `#se` testa se o nome está definido, não o valor dele: `#se(X)` vale mesmo com `#macro X 0`.
 - O nome do parâmetro de tipo (`T`) é trocado em todo o corpo do modelo: não use esse nome para campo, variável ou método.
 - Esquecer `#sefim` ou `#macrofim` é erro, e o erro aponta para o início do bloco.

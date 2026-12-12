@@ -12,9 +12,134 @@
         tokens = lista;
     }
 
-    // carcaça
-    Programa* analisar() {
-        Programa* programa = novo Programa;
-        retorne programa;
-    }
+    // === analise_base.fpb ===
+    // ehConstanteDeTopo é lambda local de analisar(); aqui vira método, porque não há lambdas
+    Programa* analisar();
+    bool ehConstanteDeTopo();
+    Token* atual();
+    TipoToken tipoEm(int desl);
+    bool verificar(TipoToken tipo);
+    Token* consumir(TipoToken tipo, car* mensagemErro);
+    nulo pularPontoVirgula();
+    bool ehAnotacao(car* nome);
+    bool consumirAnotacao(car* nome);
+    nulo erro(car* mensagem); // não retorna
+    Inclusao analisarInclusao(TipoToken diretiva);
+    TipoVariavel analisarTipoValor(car* mensagemErro);
+    nulo sincronizar(int inicio, bool topo);
+    nulo analisarComandoSeguro(Vetor<Comando>* corpo);
+/*
+    // === analise_funcoes.fpb ===
+    DeclaracaoFuncao analisarFuncao();
+    nulo analisarParametrosECorpo(DeclaracaoFuncao* funcao);
+    TipoRetorno analisarTipoRetorno();
+    Parametro analisarParametro();
+
+    // === analise_espacos.fpb ===
+    DeclaracaoEspaco analisarEspaco();
+    nulo analisarClasse(Programa* programa, bool exportada);
+    nulo analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* campo);
+    nulo analisarPadraoCampo(CampoEspaco* campo);
+    bool ehInicioDeclaracaoEspaco();
+    bool ehDeclaracaoEstatica();
+
+    // === analise_comandos.fpb ===
+    Comando analisarComando();
+    Comando analisarComandoSemPosicao();
+    Comando analisarComandoCadeia();
+    nulo analisarBloco(Vetor<Comando>* corpo);
+
+    // === analise_atribuicoes.fpb ===
+    Expressao montarOperacaoComposta(TipoToken op, Expressao* lido);
+    Expressao montarIncremento(Expressao* destino, OperadorAritmetico op);
+    Expressao analisarPosfixo(Expressao base);
+    Reatribuicao analisarReatribuicao();
+    bool ehTokenReatribuicao(TipoToken tipo);
+    */
+    // === analise_declaracoes.fpb ===
+    DeclaracaoVariavel analisarDeclaracaoVariavel(bool global);
+    nulo analisarListaInicial(DeclaracaoVariavel* decl);
+    nulo analisarEnum(bool substituirNomes);
+    /*
+    // === analise_controle.fpb ===
+    ComandoRetorne analisarRetorne();
+    ComandoSe analisarSe();
+    ComandoEnquanto analisarEnquanto();
+    nulo analisarPartePor(Vetor<Comando>* destino, bool ehInicio);
+    ComandoPor analisarPor();
+    ComandoApagar analisarApagar();
+    ComandoTentar analisarTentar();
+    ComandoLancar analisarLancar();
+
+    // === analise_escolher.fpb ===
+    ComandoEscolher analisarEscolher();
+    nulo analisarCorpoEscolher(Vetor<Comando>* corpo);
+
+    // === analise_chamadas.fpb ===
+    ChamadaSistemaCrua analisarNucleoChamadaSistema();
+    ChamadaSistemaCrua analisarChamadaSistemaCrua();
+    ChamadaSistemaCrua analisarChamadaSistemaComDestino();
+    ComandoInstrucao analisarInstrucao();
+    ChamadaFuncao analisarChamadaFuncao();
+    bool ehChamadaMetodo();
+    Texto lerNomeMetodo();
+    ChamadaFuncao analisarChamadaMetodo();
+    nulo analisarArgumentos(Vetor<Expressao>* destino);
+    Expressao analisarChamadaFuncaoComoExpressao();
+    Expressao analisarChamadaMetodoComoExpressao();
+
+    // === analise_condicoes.fpb ===
+    OperadorComparacao analisarOperadorComparacao(car* nomeConstrucao);
+    bool ehTokenComparacao(TipoToken tipo);
+    bool ehCondicaoAgrupada();
+    Condicao montarCondicaoLogica(int tipo, Condicao* esq, Condicao* dir); // tipo: Condicao.Tipo.E ou OU
+    Condicao analisarCondicao(car* nomeConstrucao);
+    Condicao analisarCondicaoE(car* nomeConstrucao);
+    Condicao analisarCondicaoBase(car* nomeConstrucao);
+
+    // === analise_expressoes.fpb ===
+    bool operadorDoNivel(int nivel, OperadorAritmetico* op);
+    Expressao analisarBinaria(int nivel);
+    Expressao analisarExpressaoAditiva();
+    Expressao analisarExpressaoSemTernario();
+    Expressao analisarConversao();
+    Expressao analisarExpressaoParentesizada();
+    Expressao analisarBytes();
+    Expressao analisarExpressaoPrimaria();
+
+    // === analise_primarias.fpb ===
+    Expressao analisarPrimariaSemPosfixo();
+    Expressao analisarRegistradorSistema();
+    Expressao analisarLista();
+    Expressao analisarNovo();
+    Expressao analisarEndereco();
+    Expressao analisarIncrementoPrefixo();
+    Expressao analisarComplemento();
+    Expressao analisarNumeroNegativo();
+    Expressao analisarMenosUnario();
+    Expressao analisarNegacao();
+    Expressao continuarCadeia(Expressao base);
+    Expressao analisarIndices(Expressao base);
+    Expressao analisarIndexacao();
+    Expressao montarAcessoCampo(car* nome, car* campo);
+    */
 }
+
+// definições dos métodos. Descomente cada linha conforme o arquivo for reescrito
+// #incluir "analise_auxiliares.fpb"
+#incluir "analise_base.fpb"
+/*
+#incluir "analise_funcoes.fpb"
+#incluir "analise_espacos.fpb"
+#incluir "analise_comandos.fpb"
+#incluir "analise_atribuicoes.fpb"
+*/
+#incluir "analise_declaracoes.fpb"
+/*
+#incluir "analise_controle.fpb"
+#incluir "analise_escolher.fpb"
+#incluir "analise_chamadas.fpb"
+#incluir "analise_condicoes.fpb"
+#incluir "analise_expressoes.fpb"
+#incluir "analise_primarias.fpb"
+*/

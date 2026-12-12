@@ -12,9 +12,11 @@ As bibliotecas que vêm com o `fpbc`. Todas ficam na pasta apontada por `FPB_RAI
 | `impressao.md` | `impressao.fpb` | escrever na tela e na saída de erro, `escreverf`, sair do programa |
 | `formato.md` | `formato.fpb` | o formatador (`%i`, `%t`...) usado por `escreverf` e `Acumulador.addf` |
 | `mem.md` | `mem.fpb` | `malocar`, `mliberar`, `mrealocar`, `mzerar`, `mcopiar`, `mmover`, `mcomparar`, modo arena (`__ARENA`), depuração com `__MEMDEBUG` |
-| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto, busca (`texacha`, `texcontem`) e conversão, `ler_car` |
+| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto, busca (`texacha`, `texcontem`) e conversão (inclusive número para `Texto` com `Texto.paraTex`), `ler_car` |
 | `acumulador.md` | `acumulador.fpb` | a classe `Acumulador`: buffer de texto que cresce sozinho, com chamadas encadeáveis e busca |
+| `algoritmo.md` | `algoritmo.fpb` | a classe `Algo`: algoritmos genéricos sobre vetores (`procurar`) |
 | `vetores.md` | `vetores.fpb` | o modelo `Vetor<T>` |
+| `ponteiros.md` | `ponteiros.fpb` | o modelo `Ptr<T>`: ponteiro dono com cópia profunda |
 | `mapa.md` | `mapa.fpb` | o modelo `Mapa<K, V>`: tabela de espalhamento (chave genérica, modo texto) |
 | `mat.md` | `mat.fpb` | a classe `Mat`: aleatórios, exponencial, raiz, seno, ativações, bits de flutuantes |
 | `arquivos.md` | `arquivos.fpb` | a classe `Arquivo`: abrir, ler, escrever e operações de pasta |
@@ -45,8 +47,11 @@ caminho -> arquivos
 caminho -> acumulador
 mapa -> mem
 mapa -> texs
+vetores -> mem
+ponteiros -> mem
 ```
 
+- `algoritmo.fpb` não inclui nada.
 - `texs.fpb` não inclui nada, mas `Texto` usa `malocar` e `mliberar`, de `mem.fpb`.
 - `impressao.fpb` traz `texs.fpb`, `formato.fpb` e `sischamada.fpb`, mas **não** traz `mem.fpb`. Quem usa `Texto` precisa incluir `~mem.fpb` também.
 - Com `__MEMDEBUG` ligado, `mem.fpb` passa a incluir `impressao.fpb`. O caminho contrário não existe: `impressao.fpb` nunca inclui `mem.fpb`, então não há ciclo.
@@ -58,5 +63,5 @@ Inclua sempre explicitamente o que você usa: o código fica mais claro e não d
 
 - Nomes em português, sem acento nas funções (`escreverl`, `malocar`).
 - Funções soltas usam prefixos curtos: `escrever...`, `m...` (memória), `tex...` (texto), `th...` (threads).
-- Classes só com métodos `estatico` (`Mat`, `EGL`, `GL20`, `Sistema`, `Numeros`, `Car`, `Caminho`) servem como espaço de nomes: não se cria objeto delas.
+- Classes só com métodos `estatico` (`Mat`, `EGL`, `GL20`, `Sistema`, `Numeros`, `Car`, `Caminho`, `Algo`) servem como espaço de nomes: não se cria objeto delas.
 - Só `malocar` avisa falta de memória (devolve `0`). Nenhuma outra biblioteca confere isso, nem os limites de vetor. Quem chama é responsável.

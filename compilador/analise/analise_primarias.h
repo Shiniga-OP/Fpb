@@ -62,7 +62,22 @@ inline Expressao Analisador::analisarEndereco() {
         if(verificar(TipoToken::PONTO)) {
             pos++; // consome '.'
             const Token& campo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
-            e.esquerda = new Expressao(montarAcessoCampo(nome.valor.c_str(), campo.valor.c_str()));
+            Expressao acesso = montarAcessoCampo(nome.valor.c_str(), campo.valor.c_str());
+            // "@a.b.c": cada ".campo" seguinte embrulha o acesso anterior(chamada de método não entra: "@a.m()" não tem endereço)
+            while(verificar(TipoToken::PONTO) && tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) != TipoToken::ABRE_PARENTESE) {
+                pos++;
+                const Token& proximo = consumir(TipoToken::IDENTIFICADOR, "esperado nome do campo após '.'");
+                Expressao embrulho;
+                embrulho.tipo = Expressao::Tipo::ACESSO_CAMPO;
+                embrulho.valor = proximo.valor;
+                embrulho.esquerda = new Expressao(acesso);
+                embrulho.direita = nullptr;
+                acesso = embrulho;
+            }
+            e.esquerda = new Expressao(analisarIndices(acesso));
+        } else if(verificar(TipoToken::ABRE_COLCHETE)) {
+            // "@nome[i]": endereço do elemento
+            e.esquerda = new Expressao(analisarIndices(montarIdentificador(nome.valor.c_str())));
         } else {
             e.esquerda = new Expressao(montarIdentificador(nome.valor.c_str()));
         }

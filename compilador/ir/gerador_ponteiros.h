@@ -170,6 +170,34 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         valor.ehPonteiro = true;
         return valor;
     }
+    if(expressao.esquerda->tipo == Expressao::Tipo::INDEXACAO) {
+        // "@p[i]": endereço p + i * larguraElemento, sem ler o elemento
+        const Expressao& alvo = *expressao.esquerda;
+        ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*alvo.esquerda, saida, ctx);
+        ArgumentoIR indice = resolverExpressao(*alvo.direita, saida, ctx);
+        if(ponteiro.idEspaco >= 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
+
+        ArgumentoIR deslocamento;
+        if(indice.tipo == ArgumentoIR::Tipo::IMEDIATO && !indice.ehFlutuante) {
+            deslocamento = imediatoInt(indice.imediato * ponteiro.larguraElemento);
+        } else {
+            ArgumentoIR passo = imediatoInt(ponteiro.larguraElemento);
+            passo.larguraBytes = 8; // promove o produto pra 64 bits
+            int slotProduto = ctx.variaveisLocais.proximoSlot++;
+            empurrarOperacao(saida, slotProduto, indice, OperadorAritmetico::MULTIPLICACAO, passo);
+            deslocamento = argumentoSlotLargura(slotProduto, 8);
+        }
+        deslocamento.larguraBytes = 8;
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        empurrarOperacao(saida, slot, comoEndereco(ponteiro), OperadorAritmetico::SOMA, deslocamento);
+
+        ArgumentoIR resultado = argumentoSlotLargura(slot, 8);
+        resultado.ehPonteiro = true;
+        resultado.larguraElemento = ponteiro.larguraElemento;
+        resultado.elementoSinalizado = ponteiro.elementoSinalizado;
+        resultado.elementoFlutuante = ponteiro.elementoFlutuante;
+        return resultado;
+    }
     if(expressao.esquerda->tipo == Expressao::Tipo::ACESSO_CAMPO) {
         // "@nome.campo": endereço base do espaço + posição do campo, via SOMA(mesmo caminho de "ponteiro + int")
         const Expressao& acesso = *expressao.esquerda;
@@ -184,11 +212,17 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
             if(localizarGlobalDeClasse(acesso.esquerda->valor.c_str(), acesso.valor.c_str(), ctx, &globalDaClasse)) return globalDaClasse;
         }
         ArgumentoIR base;
-        if(!ctx.variaveisLocais.buscar(acesso.esquerda->valor, &base)) {
-            falhar("Variável '", acesso.esquerda->valor, "' não foi declarada");
-        }
-        if(base.idEspaco < 0) {
-            falhar("Variável '", acesso.esquerda->valor, "' não é um espaço, não tem campos");
+        if(acesso.esquerda->tipo != Expressao::Tipo::IDENTIFICADOR) {
+            // "@a.b.c": a base("a.b") é outro acesso a campo, resolvido como valor: tem que ser um espaço(por valor ou ponteiro)
+            base = resolverExpressao(*acesso.esquerda, saida, ctx);
+            if(base.idEspaco < 0) falhar("O campo antes de '.", acesso.valor, "' não é um espaço, não tem campos");
+        } else {
+            if(!ctx.variaveisLocais.buscar(acesso.esquerda->valor, &base)) {
+                falhar("Variável '", acesso.esquerda->valor, "' não foi declarada");
+            }
+            if(base.idEspaco < 0) {
+                falhar("Variável '", acesso.esquerda->valor, "' não é um espaço, não tem campos");
+            }
         }
         int posCampo;
         TipoVariavel tipoCampo;

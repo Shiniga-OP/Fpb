@@ -59,6 +59,8 @@ struct ArquivoFonte {
     std::string caminho;
     std::string conteudo;
     bool ehBiblioteca;
+    int origem = -1; // id do arquivo real, se este for a cópia de uma instância de modelo
+    std::string contexto; // qual instância gerou os tokens, ex: "em 'f' com T = int"
 };
 
 // guarda o texto de cada arquivo lido, pra mostrar o trecho do erro depois. Cada Token carrega só o id do arquivo de onde veio.
@@ -77,6 +79,16 @@ public:
             if(arquivos[i].caminho == caminho) return (int)i;
         }
         arquivos.push_back({caminho, conteudo, ehBiblioteca});
+        return (int)arquivos.size() - 1;
+    }
+
+    // id novo pro mesmo texto de "base": os erros nos tokens dele saem com o "contexto"
+    int registrarInstancia(int base, const std::string& contexto) {
+        if(base < 0 || base >= (int)arquivos.size()) return base;
+        ArquivoFonte copia = arquivos[base];
+        if(copia.origem < 0) copia.origem = base;
+        copia.contexto = contexto;
+        arquivos.push_back(copia);
         return (int)arquivos.size() - 1;
     }
 
@@ -178,6 +190,7 @@ inline void imprimirErro(const ErroCompilacao& e) {
     const char* rotulo = fonte->ehBiblioteca ? "biblioteca" : "arquivo principal";
     const char* corRotulo = fonte->ehBiblioteca ? COR_MAGENTA : COR_CIANO;
     std::cerr << margem << cor(COR_AZUL) << "--> " << cor(COR_RESET) << cor(corRotulo) << "[" << rotulo << "]" << cor(COR_RESET) << " " << caminhoCurto(fonte->caminho) << ":" << e.linha << ":" << e.coluna << "\n";
+    if(!fonte->contexto.empty()) std::cerr << margem << cor(COR_AZUL) << " = " << cor(COR_RESET) << fonte->contexto << "\n";
     std::cerr << margem << cor(COR_AZUL) << " |" << cor(COR_RESET) << "\n";
 
     auto imprimirLinha = [&](int numero, const std::string& texto) {
@@ -252,12 +265,15 @@ inline void imprimirDiagnosticos() {
 inline void imprimirDiagnosticosEditor(int arquivoPrincipal) {
     for(const Diagnostico& d : diagnosticos()) {
         bool semArquivo = d.arquivo < 0;
-        if(!semArquivo && (d.arquivo != arquivoPrincipal || d.linha < 1)) continue;
+        const ArquivoFonte* fonte = RegistroFontes::instancia().obter(d.arquivo);
+        int arquivo = fonte && fonte->origem >= 0 ? fonte->origem : d.arquivo;
+        if(!semArquivo && (arquivo != arquivoPrincipal || d.linha < 1)) continue;
         int linha = semArquivo ? 0 : d.linha - 1;
         int colIni = !semArquivo && d.coluna > 0 ? d.coluna - 1 : 0;
         int colFim = colIni + (!semArquivo && d.tam > 0 ? d.tam : 1);
         std::string texto = d.mensagem;
         if(!d.nota.empty()) texto += " (" + d.nota + ")";
+        if(fonte && !fonte->contexto.empty()) texto += " [" + fonte->contexto + "]";
         for(char& c : texto) {
             if(c == '\n' || c == '\r') c = ' ';
         }

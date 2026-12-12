@@ -1,0 +1,195 @@
+// compilador/analise/analise_declaracoes.fpb
+#incluir "analisador.fpb"
+#incluir "~algoritmo.fpb"
+
+// lê "v1, v2, ... }" de uma lista de inicialização(o '{' já foi consumido por quem chama) e marca temLista.
+nulo Analisador.analisarListaInicial(DeclaracaoVariavel* decl) {
+    enq(!verificar(TipoToken.FECHA_CHAVE)) {
+        decl.listaInicial.add(analisarExpressaoAditiva());
+        se(verificar(TipoToken.VIRGULA)) pos++;
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
+    decl.temLista = verdade;
+}
+
+// analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
+DeclaracaoVariavel Analisador.analisarDeclaracaoVariavel(bool global) {
+    DeclaracaoVariavel decl;
+    se(verificar(TipoToken.FINAL)) {
+        pos++;
+        decl.ehFinal = verdade;
+    }
+    se(verificar(TipoToken.NULO)) {
+        pos++;
+        consumir(TipoToken.VEZES, "esperado '*' apos 'nulo' na declaração de variável(nulo sozinho não e' um tipo de valor valido)");
+        decl.tipo = TipoVariavel.NULO_PONTEIRO;
+    } senao se(verificar(TipoToken.IDENTIFICADOR)) {
+        // "Nome nome" = espaço por valor(corpo no frame); "Nome* nome" = ponteiro pra espaço.
+        decl.nomeEspaco = atual().valor;
+        pos++;
+        se(verificar(TipoToken.VEZES)) {
+            pos++;
+            decl.tipo = TipoVariavel.ESPACO_PONTEIRO;
+        } senao {
+            decl.tipo = TipoVariavel.ESPACO;
+        }
+    } senao {
+        decl.tipo = analisarTipoValor("esperado 'int', 'longo', 'car', 'bool', 'byte' ou 'curto' no início da declaração de variável");
+    }
+    bool ehArray = falso;
+    bool tamanhoInferido = falso;
+    int tamArray = 0;
+    se(verificar(TipoToken.ABRE_COLCHETE)) {
+        pos++;
+        se(verificar(TipoToken.FECHA_COLCHETE)) tamanhoInferido = verdade;
+        senao tamArray = Numeros.valorInt(consumir(TipoToken.NUMERO, "esperado tamanho do array").valor);
+        consumir(TipoToken.FECHA_COLCHETE, "esperado ']' após tamanho do array");
+        ehArray = verdade;
+    }
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da variável");
+    decl.nome = nome.valor;
+    se(decl.ehFinal) {
+        // "estatico final T[] x = { ... };": tabela constante. Os elementos são lidos em tempo de compilação por funções 'final'(ver reescreverFinais)
+        se(ehArray) {
+            se(!global) erro("'final' em array só vale como 'estatico' global");
+        } senao se(decl.tipo == TipoVariavel.ESPACO || decl.tipo == TipoVariavel.ESPACO_PONTEIRO) {
+            erro("'final' só vale para tipos de valor e ponteiros de valor");
+        }
+    }
+    se(ehArray) {
+        decl.tamArray = tamArray;
+        // "car*[N]" é um array de textos(car**); os demais ponteiros não têm array
+        TipoVariavel tipoArray = decl.tipo == TipoVariavel.CAR_PONTEIRO ? TipoVariavel.CAR_PONTEIRO2 : ponteiroDoTipo(decl.tipo);
+        se(decl.tipo == TipoVariavel.ESPACO) {
+            // "estatico Nome[] x = { {...}, ... };": array de espaço por valor, só global. Fica como ponteiro pro primeiro elemento
+            se(!global) erro("array de espaço só vale como 'estatico' global");
+            tipoArray = TipoVariavel.ESPACO_PONTEIRO;
+        }
+        se(tipoArray == decl.tipo) erro("array só aceita int, longo, car, car*, bool, byte, curto, flu ou dobro");
+        decl.tipo = tipoArray;
+        decl.ehArray = verdade;
+        se(verificar(TipoToken.IGUAL)) {
+            // "flu[2] x = { 1f, 1f };": cada valor vira uma escrita no elemento; os que faltam ficam zerados
+            pos++;
+            consumir(TipoToken.ABRE_CHAVE, "array só pode ser inicializado com uma lista: { valor1, valor2, ... }");
+            analisarListaInicial(decl);
+            se(tamanhoInferido) decl.tamArray = decl.listaInicial.tam;
+            senao se(decl.listaInicial.tam > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
+        } senao se(tamanhoInferido) {
+            erro("array sem tamanho precisa de lista de inicialização: 'tipo[] nome = { ... }'");
+        } senao se(decl.ehFinal) {
+            erro("array 'final' precisa de lista de inicialização: 'estatico final tipo[] nome = { ... }'");
+        }
+        pularPontoVirgula();
+        retorne decl;
+    }
+    se(decl.tipo == TipoVariavel.ESPACO) {
+        // espaço por valor: "Nome nome;"(campos sem valor) ou "Nome nome = { e1, e2, ... };"
+        se(!verificar(TipoToken.IGUAL)) {
+            pularPontoVirgula();
+            retorne decl;
+        }
+        pos++;
+        se(!verificar(TipoToken.ABRE_CHAVE)) {
+            // "Nome nome = expr;": a expressão fica sozinha em listaInicial(temLista continua false). O GeradorIR chama o construtor "Nome_criar" ou copia, se expr for outro espaço do mesmo tipo.
+            decl.listaInicial.add(analisarExpressaoAditiva());
+            pularPontoVirgula();
+            retorne decl;
+        }
+        pos++;
+        analisarListaInicial(decl);
+        pularPontoVirgula();
+        retorne decl;
+    }
+    se(decl.tipo == TipoVariavel.ESPACO_PONTEIRO && verificar(TipoToken.IGUAL) && tipoEm(1) == TipoToken.ABRE_CHAVE) {
+        pos += 2;
+        analisarListaInicial(decl);
+        pularPontoVirgula();
+        retorne decl;
+    }
+    se(decl.tipo == TipoVariavel.ESPACO_PONTEIRO && (verificar(TipoToken.PONTO_VIRGULA) || (verificar(TipoToken.IGUAL) && tipoEm(1) == TipoToken.NULO))) {
+        // "Nome* x;" e "Nome* x = nulo;": ponteiro sem valor começa nulo(0)
+        se(verificar(TipoToken.IGUAL)) pos += 2;
+        pularPontoVirgula();
+        decl.valorInicial = montarNumeroLiteral("0");
+        retorne decl;
+    }
+    se(!decl.ehFinal && verificar(TipoToken.PONTO_VIRGULA)) {
+        // "int x;" e "estatico longo x;": variável sem valor começa em zero
+        pos++;
+        decl.valorInicial = montarNumeroLiteral("0");
+        retorne decl;
+    }
+    consumir(TipoToken.IGUAL, "esperado '=' após nome da variável ('final' exige valor inicial)");
+    se(decl.ehFinal && verificar(TipoToken.CHAMADA_SISTEMA)) erro("'final' não aceita #chamada_sistema: o valor precisa ser constante");
+    se(verificar(TipoToken.CHAMADA_SISTEMA)) {
+        decl.ehChamadaSistema = verdade;
+        decl.chamadaSistemaInicial = analisarChamadaSistemaCrua();
+        retorne decl; // analisarChamadaSistemaCrua ja consome o ';' final
+    }
+    decl.valorInicial = analisarExpressaoAditiva();
+    pularPontoVirgula();
+    retorne decl;
+}
+
+// "enum Nome { A, B = 5, C }": cada nome vira uma constante int(sem '=' vale o anterior + 1, começando em 0). Não cria variável nem slot:
+// os usos que vêm depois da declaração, neste arquivo, são trocados direto pelo número. O nome solto("A") só vale neste arquivo(#incluir): pra isso use #macro.
+// "Nome.A" vale em qualquer arquivo: quem troca é o Preprocessador. Enum dentro de #espaco/#classe(substituirNomes = false) não troca nomes soltos: só "Espaco.Nome.A", e "Nome.A" dentro do próprio espaço.
+// O próprio nome do enum("Nome c", "Nome* c", "Nome[3] v", parâmetros, retornos) vira o token 'int': o enum é só um apelido de int pro resto do compilador.
+nulo Analisador.analisarEnum(bool substituirNomes) {
+    pos++;
+    Texto nomeEnum;
+    se(verificar(TipoToken.IDENTIFICADOR)) {
+        nomeEnum = atual().valor;
+        pos++;
+    }
+    consumir(TipoToken.ABRE_CHAVE, "esperado '{' depois de 'enum'");
+    Vetor<Texto> nomes;
+    Vetor<longo> valores;
+    longo proximo = 0;
+    enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado o nome da constante do enum");
+        se(Algo.procurar<Texto>(nomes[0], nomes[nomes.tam - 1], nome.valor) != nomes[nomes.tam - 1]) {
+            pos--;
+            erro("constante repetida no enum");
+        }
+        se(verificar(TipoToken.IGUAL)) {
+            pos++;
+            proximo = Numeros.valorlongo(consumir(TipoToken.NUMERO, "esperado um número depois de '=' no enum").valor, 0);
+        }
+        nomes.add(nome.valor);
+        valores.add(proximo);
+        proximo++;
+        se(verificar(TipoToken.VIRGULA)) pos++;
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar o enum");
+    pularPontoVirgula();
+    se(nomeEnum.tam != 0) {
+        int profundidade = 0;
+        por(int i = (int)pos; i < (int)tokens.tam; i++) {
+            Token* t = tokens[i];
+            se(t.tipo == TipoToken.ABRE_CHAVE) {
+                profundidade++;
+            } senao se(t.tipo == TipoToken.FECHA_CHAVE) {
+                se(profundidade == 0 && substituirNomes == falso) pare; // enum aninhado: a troca acaba no '}' que fecha o #espaco/#classe dele
+                profundidade--;
+            }
+            se(t.tipo != TipoToken.IDENTIFICADOR || t.valor != nomeEnum) continue;
+            se(i > 0 && tokens[i - 1].tipo == TipoToken.ENUM) continue; // "enum Nome": é a declaração de outro enum, não um uso do tipo
+            se(i > 0 && tokens[i - 1].tipo == TipoToken.PONTO) continue; // "x.Nome" é campo, não o tipo
+            se(i + 1 < tokens.tam && tokens[i + 1].tipo == TipoToken.PONTO) continue; // "Nome.A" quem troca é o Preprocessador
+            t.tipo = TipoToken.INT;
+            t.valor = "int";
+        }
+    }
+    se(substituirNomes == falso) retorne; // dentro de #espaco/#classe: só o Preprocessador troca, e só a forma qualificada("Espaco.Enum.A" ou "Enum.A" dentro do espaço)
+    por(int i = (int)pos; i < tokens.tam; i++) {
+        Token* t = tokens[i];
+        se(t.tipo != TipoToken.IDENTIFICADOR) continue;
+        se(i > 0 && tokens[i - 1].tipo == TipoToken.PONTO) continue; // "x.NOME" é campo, não a constante
+        int achado = Algo.procurar<Texto>(nomes[0], nomes[nomes.tam - 1], t.valor);
+        se(achado == nomes[nomes.tam - 1]) continue;
+        t.valor = Texto.converter<longo>(valores[achado - nomes[0]]);
+        t.tipo = TipoToken.NUMERO;
+    }
+}

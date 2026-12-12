@@ -30,6 +30,7 @@ static const PalavraReservada DIRETIVAS[] = {
     {"#incluir", TipoToken::INCLUIR},
     {"#macro", TipoToken::MACRO},
     {"#macrofim", TipoToken::MACROFIM},
+    {"#macrorm", TipoToken::MACRORM},
     {"#se", TipoToken::PRE_SE},
     {"#senaose", TipoToken::PRE_SENAOSE},
     {"#senao", TipoToken::PRE_SENAO},

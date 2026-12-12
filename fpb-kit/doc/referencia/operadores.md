@@ -117,10 +117,12 @@ Se a condição usa `&&` ou `||`, o ternário continua sendo resolvido na execu�
 |---|---|
 | `@nome` | o endereço da variável escalar `nome`. Se `nome` é ponteiro ou objeto, vale o conteúdo dele |
 | `@nome.campo` | o endereço do campo dentro do objeto |
+| `@a.b.c` | o endereço do campo `c` do espaço `b` que está em `a` (encadeia em qualquer profundidade) |
 | `@funcao` | o endereço da função |
 | `@(expr)` | o valor de `expr` tratado como endereço de 8 bytes |
 
 - Uma variável cujo endereço é tomado fica sempre na memória, nunca em registrador.
+- Em `@a.b.c`, cada nome antes do último campo precisa ser um espaço (por valor ou `Nome*`). Não aceita índice no meio (`@a.b[i].c`) nem chamada de método.
 - `final` não tem endereço: `@MAXIMO` é erro.
 - `nome[i]` sobre `@x` anda de largura em largura do próprio `x`.
 
@@ -142,7 +144,7 @@ Se a condição usa `&&` ou `||`, o ternário continua sendo resolvido na execu�
 
 ## `bytes`
 
-`bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, já na compilação, como um literal.
+`bytes(tipo)` e `bytes(variavel)` valem o tamanho em bytes, já na compilação, como um literal. Com uma tabela `estatico final`, `bytes(tabela)` vale o array inteiro e `bytes(tabela[i])` um elemento (veja `funcoes.md`).
 
 ## Chamada de função `final`
 

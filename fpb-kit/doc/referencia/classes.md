@@ -26,11 +26,13 @@ Uma `#classe` é um `#espaco` (os campos) mais funções associadas (os métodos
 
 Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou parâmetro, campo de instância de `este`, campo estático da classe. O nome solto só vale para campo estático escalar (`int`, `longo`, `flu`, `dobro`, `car*`...); para ponteiro de espaço, array e espaço por valor, use `Classe.campo`.
 
+O mesmo vale para o receptor: se `lista` é campo de `este` (e não variável local), `lista.tam` e `lista.somar(1)` valem `este.lista.tam` e `este.lista.somar(1)`.
+
 Uma chamada sem receptor, como `somar(1)`, também é resolvida pela classe: se `somar` não é variável local nem parâmetro e existe como método de instância da classe (ou de uma base), a chamada vale `este.somar(1)`. Um método chamado assim segue as regras de qualquer chamada de método, inclusive a tabela de métodos quando ele é sobreposto. Método `estatico` não entra: use `Classe.metodo()`.
 
 ## Campos
 
-- Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`).
+- Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`). Aceita valor padrão (`tipo nome = valor;`), gravado antes do construtor, com os da base primeiro (veja `espacos.md`).
 - Campo de instância também pode ser **outro espaço ou classe por valor** (`Nome campo;`): ele mora dentro do objeto, é construído junto com ele e destruído junto com ele (veja `espacos.md`). O construtor e o destrutor do campo rodam sozinhos, nesta ordem: os campos internos são construídos antes do corpo do construtor da classe, e destruídos depois do corpo do destrutor.
 - Campo estático: `estatico tipo nome [= valor];`. É uma declaração igual à de uma global de topo (veja `funcoes.md`), com o nome `Classe.campo`. Não entra no corpo do objeto. Acesso por `Classe.campo` ou por um objeto.
 - Vale qualquer tipo que uma global aceita: escalares (`int`, `longo`, `flu`, `dobro`, `car*`...), `Nome*`, `Nome` por valor e array (`estatico int[4] v;`). O valor inicial segue as regras das globais: número, texto constante em `car*`, ou `novo Nome(...)` em ponteiro de espaço. Sem valor, o escalar começa em zero e o ponteiro começa nulo.
@@ -39,6 +41,7 @@ Uma chamada sem receptor, como `somar(1)`, também é resolvida pela classe: se 
 - `@Classe.campo` dá o endereço da global.
 - Constante: `estatico final tipo nome = valor;` vira um número em cada uso, sem variável global. O valor precisa ser um número constante.
 - `final` em campo de instância não é suportado. Um campo não pode ser estático e de instância ao mesmo tempo. `#interface` não aceita campo estático.
+- Um `enum` pode ser declarado dentro da classe: só define constantes, sem ocupar espaço no objeto (veja `espacos.md`).
 
 ```
 #classe Limites {
@@ -75,7 +78,85 @@ Limites.contar();
 - Dentro de um método de instância, `metodo(args)` equivale a `este.metodo(args)`.
 - `Classe.metodo(args)` chama um método `estatico`, que não recebe `este`.
 - Métodos `estatico` não recebem `este` e nunca passam pela tabela de métodos.
+- Um método pode devolver espaço por valor (`Nome m()`), com as mesmas regras das funções comuns (veja `funcoes.md`). O argumento oculto do resultado vem antes do `este`. Exceção: os métodos de operador (`somar`, `subtrair`...) devolvem `Nome*`.
 - O receptor pode ser qualquer expressão que resulte em um objeto: `a.b.metodo()` e `lista[i].metodo()`.
+- Os parâmetros do método aceitam valor padrão, como em qualquer função (veja `funcoes.md`): com `nulo somar(int n = 1)`, `c.somar()` vale `c.somar(1)`. O `este` não conta: ele é preenchido pelo compilador e nunca tem padrão. O padrão é avaliado no escopo de quem chama.
+
+```
+#classe Contador {
+    int valor;
+
+    nulo somar(int n = 1) {
+        valor += n;
+    }
+}
+
+nulo inicio() {
+    Contador c = { 0 };
+    c.somar();
+    c.somar(5);
+}
+```
+
+### Métodos genéricos
+
+Um método pode receber tipos como parâmetro, como uma função genérica (veja `funcoes.md`). Vale para método de instância e `estatico`, também dentro de classe genérica.
+
+```
+#classe Conta {
+    estatico T maior<T>(T a, T b) {
+        se(a > b) {
+            retorne a;
+        }
+        retorne b;
+    }
+}
+
+nulo inicio() {
+    int x = Conta.maior<int>(3, 7);
+    longo y = Conta.maior<longo>(10, 2);
+}
+```
+
+- Os tipos são sempre escritos na chamada.
+- Cada combinação de tipos vira um método (`maior_int`, `maior_longo`).
+- O método genérico precisa ter o corpo dentro da classe: não vale declarar e definir fora.
+- `@sobrepor`, `@unico` e `@lista` não podem ser usados, então uma classe derivada não pode redefinir um método genérico da base.
+- Um método `estatico` genérico é chamado pela classe que o declara, não por uma derivada.
+- Em `obj.metodo<T>()` e em `metodo<T>()` sem receptor, o compilador ainda não sabe a classe: ele cria o método em **todas** as classes que têm um genérico com esse nome, e o corpo de todas precisa servir para `T`.
+- Em uma classe genérica, o método precisa usar outra letra: em `Caixa<T>`, escreva `converter<U>`.
+
+### Declarar na classe e definir fora
+
+Um método pode ser declarado na classe sem corpo e definido depois, fora dela, em qualquer arquivo da compilação, como `Tipo Classe.metodo(parametros) { corpo }`:
+
+```
+#classe Contador {
+    int valor;
+
+    nulo somar(int n);
+    estatico int zero();
+}
+
+nulo Contador.somar(int n) {
+    valor += n;
+}
+
+int Contador.zero() {
+    retorne 0;
+}
+```
+
+O compilador move a definição para dentro da classe, no lugar da declaração. Ela vale como um método escrito ali: o `este` é implícito.
+
+- `estatico`, `@sobrepor`, `@unico` e `@lista` ficam só na declaração, dentro da classe.
+- Parâmetros, valores padrão e retorno que valem são os da **definição**. Ela não é comparada com a declaração, então mantenha as duas iguais.
+- Sem declaração na classe, o método é acrescentado a ela como método de instância.
+- Defina cada método uma única vez.
+- Construtor, destrutor e métodos genéricos não podem ser definidos fora: escreva o corpo dentro da classe.
+- Declaração sem definição continua sendo função externa (veja `funcoes.md`).
+
+A forma `Classe_metodo(Classe* este, ...)` continua aceita. Nela, os parâmetros, os valores padrão e o retorno precisam bater com a declaração, contando o `este`, e uma classe `@exportar` pede `@exportar` também na definição.
 
 ### Chamada direta e tabela de métodos
 
@@ -88,9 +169,13 @@ A tabela existe (e o cabeçalho de 8 bytes é acrescentado ao objeto, empurrando
 
 Quando a tabela existe, todo método de instância que não é `@unico` é chamado por ela. Se `x` é declarado como `Base*` mas aponta para uma `Derivada` que sobrepõe o método, roda o da `Derivada`. Métodos `@unico` continuam sendo chamados direto.
 
+Os valores padrão dos parâmetros são sempre os do método do **tipo declarado** da variável, mesmo quando a chamada vai pela tabela: quem completa os argumentos é o chamador, em compilação, antes de saber a classe real. Se a `Derivada` sobrepõe um método com outro valor padrão, o dela só vale quando a variável é declarada como `Derivada`. Para evitar surpresa, repita o mesmo valor padrão na sobreposição.
+
 Construtor e destrutor **nunca** passam pela tabela: são sempre chamados direto, pelo tipo declarado (veja Construtor e Destrutor).
 
-Uma chamada pela tabela é uma chamada por endereço, e vale o mesmo limite das chamadas por endereço: no máximo 8 argumentos inteiros e 8 flutuantes, **contando o `este`**, que é o primeiro argumento inteiro. Na prática, um método chamado pela tabela tem no máximo 7 parâmetros inteiros além do `este`.
+Só ponteiros passam pela tabela. Em uma variável por valor (`Cao c;`, parâmetro `Cao c`) o tipo é exato, então `c.metodo()` e os operadores são chamados direto, mesmo com tabela. `Animal*`, `este` e globais `Animal*` usam a tabela.
+
+Uma chamada pela tabela é uma chamada por endereço, e vale o mesmo limite das chamadas por endereço: no máximo 8 argumentos inteiros e 8 flutuantes, **contando o `este`**, que é o primeiro argumento inteiro. Na prática, um método chamado pela tabela tem no máximo 7 parâmetros inteiros além do `este`. Os parâmetros com valor padrão contam: o argumento completado também ocupa um registrador.
 
 Sem `@sobrepor` e sem `@exportar`, não há tabela: o objeto não tem cabeçalho, a chamada é direta, e não existe custo extra. Ou seja, só há comportamento "virtual" onde o programa o pede.
 
@@ -107,7 +192,7 @@ Sem `@sobrepor` e sem `@exportar`, não há tabela: o objeto não tem cabeçalho
 }
 ```
 
-`@exportar` antes de `#classe` força a tabela de métodos nessa classe e na hierarquia dela, de modo que um código de fora (outra biblioteca, outro idioma) possa chamar os métodos pela tabela, como em uma `#interface`. Os métodos `@unico` ficam de fora da tabela e são chamados direto.
+`@exportar` antes de `#classe` força a tabela de métodos nessa classe e na hierarquia dela, de modo que um código de fora (outra biblioteca, outro idioma) possa chamar os métodos pela tabela, como em uma `#interface`. Os métodos `@unico` ficam de fora da tabela e são chamados direto. Quem chama de fora não ganha os valores padrão: eles só existem para quem compila a chamada em FPB.
 
 ## Construtor
 
@@ -127,6 +212,7 @@ Contador* d = novo Contador(10);
 - `Contador x = valor;`, quando `valor` não é um `Contador`, chama o construtor com 1 parâmetro. Serve como conversão: com uma classe `Texto` que tem `Texto(car* origem)`, `Texto t = "abc";` funciona.
 - Com tabela de métodos, o construtor grava o endereço da tabela da classe real no cabeçalho antes de rodar o corpo.
 - O construtor é sempre chamado direto, nunca pela tabela. Cada classe constrói o próprio objeto: não existe construtor "virtual".
+- Os parâmetros do construtor aceitam valor padrão: com `Contador(int inicial = 0)`, `Contador a = { };` e `Contador* d = novo Contador();` completam o argumento. Já as chamadas que o compilador faz sozinho não usam padrão: `Contador c;`, os campos por valor e o construtor da base só chamam um construtor que tenha apenas o `este`, e `Contador x = valor;` exige exatamente 1 parâmetro além de `este`. Um construtor com padrão em tudo, como `Contador(int inicial = 0)`, **não** é chamado por `Contador c;`: os campos ficam zerados.
 
 Sem construtor, a lista `{ a, b }` dá um valor por campo, como em um espaço.
 
@@ -154,6 +240,8 @@ Quando a origem é um **temporário** (o resultado de um operador, por exemplo),
 
 Parâmetro por valor (`nulo f(Contador c)`) recebe uma cópia feita pelo chamador, com as mesmas regras.
 
+O ponteiro da tabela (o cabeçalho) nunca é copiado: o destino mantém a tabela da própria classe. Ao copiar uma `Derivada` para `p[i]` de um `Base*`, só os campos da `Base` são copiados.
+
 ## Operadores
 
 Se o operando da esquerda é um objeto da classe, `a + b` chama o método `somar`. Os métodos de cada operador estão na tabela de `tipos.md`.
@@ -171,7 +259,7 @@ Se o operando da esquerda é um objeto da classe, `a + b` chama o método `somar
 
 Regras:
 
-- O método precisa ter exatamente um parâmetro além de `este`, e não pode ser `nulo`.
+- O método precisa ter exatamente um parâmetro além de `este`, e não pode ser `nulo`. Um segundo parâmetro, mesmo com valor padrão, é erro: o operador só entrega um operando.
 - Se o retorno é `Nome*`, o resultado é um temporário na memória RAM. Ele é transferido para quem o recebe, ou liberado (destrutor e `mliberar`) no fim do comando.
 - Se o parâmetro é um espaço por valor, o operando da direita vira uma cópia. Se o operando da direita é de outro tipo (como um texto literal), é construído um temporário pelo construtor de 1 parâmetro.
 - Exige `malocar` e `mliberar`, ou seja, a biblioteca de memória.
@@ -205,7 +293,7 @@ Regras:
 
 ### Construtor da base
 
-Se a base tem construtor, ele roda **sozinho**, antes do corpo do construtor da derivada. Não há como passar argumentos a ele: o construtor da base só pode ter o `este`, sem parâmetros. Uma base cujo construtor tem parâmetros é erro de compilação na derivada.
+Se a base tem construtor, ele roda **sozinho**, antes do corpo do construtor da derivada. Não há como passar argumentos a ele: o construtor da base só pode ter o `este`, sem parâmetros. Uma base cujo construtor tem parâmetros, mesmo com valor padrão, é erro de compilação na derivada.
 
 ```
 #classe Animal {
@@ -260,7 +348,7 @@ Na classe `Humano`, `@sobrepor car* categ() { ... }` seria erro de compilação,
 
 ## `@lista`
 
-Marca o método que recebe cada item de uma lista `{ a, b, c }`. Precisa de exatamente um parâmetro além de `este`.
+Marca o método que recebe cada item de uma lista `{ a, b, c }`. Precisa de exatamente um parâmetro além de `este`: um segundo parâmetro, mesmo com valor padrão, é erro. O próprio parâmetro do item pode ter valor padrão, mas ele nunca é usado, porque cada item da lista é sempre passado.
 
 ```
 #classe Soma {
@@ -294,6 +382,8 @@ Com isso:
 
 - `t[i]` indexa o campo representante: vale `t.dados[i]`.
 - Onde se espera um `car*`, um `Texto` vale o campo `dados`, não o objeto. Passar `t` para uma função que recebe `car*` entrega `t.dados`.
+- A troca vale em atribuição, argumento, `retorne`, valor inicial e campo, quando o tipo do destino é o do campo representante. Não vale quando o destino é um espaço (`Texto` ou `Texto*`): o próprio objeto é passado.
+- Quando a situação pede um `Texto` por valor (parâmetro `Texto t`, declaração, atribuição, `retorne`), `p[i]` com `p` do tipo `Texto*` é o i-ésimo corpo de `Texto`, não o i-ésimo caractere.
 
 ## Interfaces
 
@@ -321,6 +411,7 @@ Como funciona:
 - `obj.metodo(args)` lê a tabela, pega a função da posição do método e chama por endereço, passando `obj` como primeiro argumento (o `este`). No máximo 8 argumentos inteiros e 8 flutuantes, contando o `obj`.
 - Não há conferência de assinatura em tempo de execução: a tabela precisa bater com a declaração.
 - Um método com retorno pode ser usado como valor. Um método `nulo` não.
+- Um parâmetro de método da interface pode ter valor padrão (`int ler(car* destino, int tamanho = 64);`): quem completa é o chamador, pela declaração da interface. Quem implementa a tabela não recebe nem enxerga o padrão.
 
 Regras:
 
@@ -334,7 +425,7 @@ Regras:
 
 ### `@consulta`
 
-Marca o método que pergunta a um objeto se ele também implementa outra interface. Só vale em `#interface` e exige exatamente 2 parâmetros: `(iid, destino)`.
+Marca o método que pergunta a um objeto se ele também implementa outra interface. Só vale em `#interface` e exige exatamente 2 parâmetros: `(iid, destino)`. Não aceita parâmetro a mais, nem com valor padrão.
 
 ```
 Leitor* l = ...;
@@ -348,6 +439,7 @@ Essa forma só vale quando há **um único argumento**, que é um identificador,
 
 ## Armadilhas
 
+- Um método genérico que ninguém chama não é conferido: os erros do corpo só aparecem quando há uma chamada.
 - Sobrepor um método marcado `@unico` é erro.
 - Método estático com `@sobrepor` é erro.
 - `@lista` não vale em estático, construtor nem destrutor.
@@ -356,7 +448,9 @@ Essa forma só vale quando há **um único argumento**, que é um identificador,
 - Em `#interface`, a ordem dos métodos é a posição na tabela de funções: reordenar a declaração quebra a compatibilidade com quem criou o objeto.
 - Sem `@sobrepor` na hierarquia e sem `@exportar`, os métodos **não** são virtuais: chamar pelo tipo declarado da variável chama o método desse tipo.
 - Construtor e destrutor nunca são virtuais, nem quando a hierarquia tem tabela. `apagar` em um `Base*` que aponta para uma `Derivada` roda só o destrutor de `Base`: o da `Derivada` não roda.
-- O construtor da base roda sozinho e só pode ter o `este`: uma base com construtor que recebe parâmetros é erro.
+- O construtor da base roda sozinho e só pode ter o `este`: uma base com construtor que recebe parâmetros, mesmo com valor padrão, é erro.
 - O limite de 8 argumentos inteiros e 8 flutuantes vale também para métodos chamados pela tabela (`@sobrepor`, `@exportar`), e o `este` conta como um dos inteiros.
+- Valor padrão de método vem do tipo declarado da variável, não da classe real: uma `Derivada` que sobrepõe com outro padrão só o usa quando a variável é `Derivada`. Repita o mesmo valor na sobreposição.
+- Um construtor só com parâmetros de valor padrão (`Nome(int x = 0)`) não é o "construtor sem argumentos": `Nome c;` não o chama, e os campos ficam zerados. Escreva também um `Nome()` sem parâmetros, ou use `Nome c = { };`.
 - Um objeto de uma hierarquia com tabela tem 8 bytes a mais: o `bytes(Classe)` já os conta, mas qualquer conta feita à mão sobre os campos erra por 8.
 - Nomes que começam com `.` (como `.criar` e `.liberar`, os nomes internos do construtor e do destrutor) não podem ser escritos no código fonte.

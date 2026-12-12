@@ -89,6 +89,15 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
     return espaco;
 }
 
+// true se o método é um dos que os operadores chamam(somar, subtrair...): esses devolvem "Nome*", não o espaço por valor.
+inline bool ehNomeDeOperador(const std::string& nome) {
+    static const char* nomes[] = {"somar", "subtrair", "multiplicar", "dividir", "modulo", "e_bit", "ou_bit", "xou", "desl_esq", "desl_dir"};
+    for(const char* candidato : nomes) {
+        if(nome == candidato) return true;
+    }
+    return false;
+}
+
 // analisa: #interface Nome { tipoRetorno metodo(params); ... }
 // igual a #classe, mas só com métodos sem corpo. Não gera função: a chamada "obj.metodo(args)" lê a função em obj[0][posição do método] e chama por endereço.
 // analisa: #classe Nome [herda Base] { campos e métodos }
@@ -201,7 +210,7 @@ inline void Analisador::analisarClasse(Programa& programa, bool exportada) {
             }
             size_t posNomeFim = pos;
             if(verificar(TipoToken::ABRE_PARENTESE)) {
-                if(tipo.tipo == TipoVariavel::ESPACO) erro("método não pode devolver espaço por valor: use 'Nome*'");
+                if(tipo.tipo == TipoVariavel::ESPACO && ehNomeDeOperador(nomeMembro)) erro("método de operador não pode devolver espaço por valor: use 'Nome*'");
                 if(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante || ehUnico)) erro("#interface só aceita métodos comuns");
                 if(ehUnico && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@unico' só vale para método comum(não estatico, construtor nem destrutor)");
                 if((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");

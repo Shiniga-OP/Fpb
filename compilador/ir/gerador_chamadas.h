@@ -282,21 +282,30 @@ inline bool GeradorIR::desdobrarChamadaMetodo(const char* nome, const std::vecto
     return true;
 }
 
+// resolve os argumentos de uma chamada de "nome". O argumento que faltar é completado com o valor padrão do parâmetro
+// (Parametro::valorPadrao), avaliado aqui, no escopo de quem chama.
 inline void GeradorIR::resolverArgumentosChamada(const char* nome, const std::vector<Expressao>& argumentos, std::vector<ArgumentoIR>& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     int totalParametros = 0;
     funcoesUsuario.buscar(nome, &totalParametros);
     bool variadica = funcoesUsuario.ehVariadica(nome);
     int fixos = variadica ? totalParametros - 1 : totalParametros;
-    bool contagemOk = variadica ? ((int)argumentos.size() >= fixos) : ((int)argumentos.size() == fixos);
-    if(!contagemOk) {
-        falhar("Função '", nome, "' espera ", (variadica ? "pelo menos " : ""), fixos, " argumento(s), recebeu ", argumentos.size());
-    }
     const DeclaracaoFuncao* declaracao = nullptr;
     corposFuncoesUsuario.buscar(nome, &declaracao);
+    int obrigatorios = fixos;
+    if(declaracao) {
+        while(obrigatorios > 0 && declaracao->parametros[obrigatorios - 1].temPadrao) obrigatorios--;
+    }
+    bool contagemOk = variadica ? ((int)argumentos.size() >= fixos) : ((int)argumentos.size() >= obrigatorios && (int)argumentos.size() <= fixos);
+    if(!contagemOk) {
+        if(obrigatorios != fixos) falhar("Função '", nome, "' espera de ", obrigatorios, " a ", fixos, " argumento(s), recebeu ", argumentos.size());
+        falhar("Função '", nome, "' espera ", (variadica ? "pelo menos " : ""), fixos, " argumento(s), recebeu ", argumentos.size());
+    }
+    std::vector<Expressao> completos = argumentos;
+    for(int j = (int)argumentos.size(); j < fixos; j++) completos.push_back(declaracao->parametros[j].valorPadrao);
     for(int j = 0; j < fixos; j++) {
         int idParametro = -1;
         if(declaracao && declaracao->parametros[j].tipo == TipoVariavel::ESPACO) idParametro = obterIdEspaco(declaracao->parametros[j].nomeEspaco.c_str());
-        ArgumentoIR arg = resolverExpressaoDeEspaco(argumentos[j], idParametro, saida, ctx);
+        ArgumentoIR arg = resolverExpressaoDeEspaco(completos[j], idParametro, saida, ctx);
         if(declaracao) {
             arg = valorRepresentante(arg, declaracao->parametros[j].tipo, saida, ctx);
             arg = converterParaTipo(arg, tipoEhFlutuante(declaracao->parametros[j].tipo), larguraDoTipo(declaracao->parametros[j].tipo), saida, ctx);

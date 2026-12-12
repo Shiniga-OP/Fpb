@@ -311,7 +311,7 @@ nulo avisar() {
 - Em uma função `nulo`, use `retorne;` sem valor. Dar um valor é erro.
 - Em uma função com tipo de retorno, `retorne` precisa de um valor. O valor é convertido para o tipo declarado.
 - Antes de sair, os destrutores das variáveis de classe ainda vivas rodam, e os temporários são liberados.
-- Uma função só pode devolver espaço por ponteiro (`Ponto* f()`).
+- Uma função devolve espaço por ponteiro (`Ponto* f()`) ou por valor (`Ponto f()`, veja `funcoes.md`). No retorno por valor, o valor de `retorne` precisa ser do mesmo espaço.
 
 ## `apagar`
 

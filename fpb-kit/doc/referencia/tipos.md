@@ -160,7 +160,7 @@ O tamanho `N` precisa ser um número escrito direto: uma constante `final` ou um
 estatico longo[512] paginas;
 ```
 
-Sem `@alinhado`, o array fica alinhado pela largura do próprio elemento.
+Sem `@alinhado`, o array fica alinhado pela largura do próprio elemento (numa tabela de espaços, pelo alinhamento do espaço).
 
 ### Tabela de funções
 
@@ -206,7 +206,7 @@ bool buscar(PalavraReservada* tabela, car* t, int* saida) {
 ```
 
 - Só vale como global (`estatico`). Dentro de funções, `tipo[N]` continua aceitando só tipos de valor.
-- Os valores são números constantes, constantes de `enum` (`TipoToken.SE`, trocadas pelo número antes da análise) e textos literais nos campos `car*`.
+- Os valores são números constantes, constantes de `enum` (`TipoToken.SE`, trocadas pelo número antes da análise), constantes `final` declaradas antes da tabela, chamadas de função `final` com argumentos constantes e textos literais nos campos `car*`.
 - Campos `longo` aceitam `@funcao` (o endereço da função), e campos `flu` e `dobro` aceitam valores decimais.
 - O tamanho pode ficar de fora quando há lista, e a lista não pode ser vazia. Os elementos que faltam ficam zerados.
 - Use `nome[i].campo` para ler. O nome da tabela também serve como `Nome*`: `buscar(PALAVRAS, "se", r)`.
@@ -219,18 +219,20 @@ Dois casos são erro de compilação em uma tabela de espaços:
 
 ## Constantes
 
-`final tipo nome = valor;` declara uma constante. O valor precisa ser conhecido em tempo de compilação, e a variável não ocupa memória: cada uso vira o próprio número. Não vale para arrays nem para espaços, e a constante não tem endereço (`@nome` é erro).
+`final tipo nome = valor;` declara uma constante. O valor precisa ser conhecido em tempo de compilação, e a variável não ocupa memória: cada uso vira o próprio número. Não vale para espaços, e a constante não tem endereço (`@nome` é erro). Um array só pode ser `final` como tabela global: `estatico final int[] t = { ... };`, lida na compilação por funções `final` (veja `funcoes.md`).
 
 ```
 final int MAXIMO = 100;
 final int AREA = quadrado(8);
 ```
 
+Fora de qualquer função, o `estatico` é opcional: `final int MAXIMO = 100;` e `estatico final int MAXIMO = 100;` são a mesma declaração.
+
 O valor pode ser um número, uma conta entre constantes, um ternário constante (veja `operadores.md`) ou uma chamada de **função `final`** com todos os argumentos constantes (veja `funcoes.md`). A função roda na compilação e `AREA` vale 64.
 
 ## Enumerações
 
-`enum` declara um conjunto de constantes inteiras com nome. Fica no nível de topo do arquivo.
+`enum` declara um conjunto de constantes inteiras com nome. Fica no nível de topo do arquivo, ou dentro de um `#espaco` ou `#classe` (veja `espacos.md`).
 
 ```
 enum Cor { VERMELHO, VERDE, AZUL }
@@ -247,7 +249,8 @@ nulo inicio() {
 - Cada nome vira uma constante, como um `final int`: não ocupa memória, e cada uso é trocado pelo número. O tipo é `int`.
 - `Nome.A` funciona em qualquer arquivo, depois de incluído o arquivo onde o `enum` foi declarado: a troca é feita antes da análise, pelo pré-processador. Só vale **depois da declaração**, também no mesmo arquivo: usar `Cor.VERDE` acima do `enum Cor` não troca o nome.
 - O nome solto (`A`, sem `Nome.`) só vale **no mesmo arquivo**, depois da declaração. Em outro arquivo, use sempre `Nome.A`.
-- O `enum` não é um tipo: não existe variável do tipo `Cor`, use `int`.
+- Redefinir `Nome.A` com valor diferente, mesmo em outro arquivo, é erro.
+- O nome do `enum` usado como tipo vale `int`: `Cor c = Cor.VERDE;` declara um `int`. Não há conferência dos valores: qualquer `int` serve.
 - Nomes repetidos entre `enum`s do mesmo arquivo, ou iguais a uma função ou variável global, são erro.
 
 ## Conversão de tipo
@@ -350,10 +353,10 @@ O método precisa ter exatamente um parâmetro além de `este` e não pode ser `
 - `p[i]` com `p` do tipo `nulo*` lê 1 byte por elemento: converta antes para o tipo certo.
 - `1 << 40` não dá o valor esperado, porque o deslocamento usa a largura do lado esquerdo (4 bytes). Escreva `1L << 40`.
 - Uma conta entre dois literais `int` é feita em 4 bytes, mesmo que o destino seja `longo`: `longo x = 2147483647 + 1;` estoura. Use `2147483647L + 1`.
-- `@alinhado(n)` com `n` que não é potência de 2 é erro.
+- `@alinhado(n)` com `n` que não é potência de 2 é erro, e em variável que não é array também.
 - `@funcao` na lista de um array global só vale em array de `longo` (ou em campo `longo` de uma tabela de espaços): em outro tipo de elemento não cabe um endereço de 8 bytes.
 - Uma tabela global de espaços não aceita classe com tabela de métodos nem espaço com campo de espaço por valor.
 - `int**` e outros ponteiros duplos não existem: só `car**`.
 - `tipo[] x;` sem lista é erro: o tamanho vem da lista.
-- Em um `enum`, o valor não pode ser negativo nem uma conta; e `Cor` não é tipo de variável.
+- Em um `enum`, o valor não pode ser negativo nem uma conta; e `Cor` como tipo é só outro nome para `int`.
 - `Cor.VERDE` usado antes da declaração do `enum`, mesmo no mesmo arquivo, não é trocado.

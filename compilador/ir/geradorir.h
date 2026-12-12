@@ -156,11 +156,30 @@ public:
     void marcarSeVerdadeira(const Condicao& cond, int slot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
 
+    // === gerador_declaracoes.h ===
+    void gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarDeclaracaoArray(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarDeclaracaoEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarDeclaracaoPonteiroEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarDeclaracaoEscalar(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gravarListaNosCampos(const DeclaracaoVariavel& decl, int idEspaco, const ArgumentoIR& objeto, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void conferirChamadasDeclaradas(int marcaSaida, std::vector<ComandoIR>& saida);
+    void emitirConstrutor(const DeclaracaoVariavel& decl, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    bool buscarMetodoLista(int idEspaco, std::string& nomeMetodo);
+    bool aceitaListaDeElementos(int idEspaco);
+    void emitirListaElementos(const char* nome, const std::vector<Expressao>& itens, int idEspaco, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    long valorInicialGlobal(const DeclaracaoVariavel& g);
+    long valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo);
+    void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
+    void registrarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, ContextoFuncao& ctx); // definida em gerador_globais_espaco.h
+    void iniciarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx); // definida em gerador_globais_espaco.h
+
     // === gerador_comandos.h ===
     ArgumentoIR gravarEmVariavel(const char* nome, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR gravarEmIndexacao(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarRetorne(const ComandoRetorne& comandoRetorne, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarReatribuicao(const Reatribuicao& reat, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarChamadaSistemaCrua(const ChamadaSistemaCrua& chamada, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarInstrucaoCrua(const Comando& comando, std::vector<ComandoIR>& saida);
@@ -169,8 +188,6 @@ public:
     void gerarComandoPor(const ComandoPor& comandoPor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarBlocoComEscopo(const std::vector<Comando>& corpo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, bool ehLaco = false);
     void gerarBlocoComandos(const std::vector<Comando>& corpo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void recuperarDeclaracao(const Comando& comando, int marcaSaida, int marcaTemp, int slotAntes, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void conferirChamadasDeclaradas(int marcaSaida, std::vector<ComandoIR>& saida);
     void gerarApagar(const ComandoApagar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarSaltoLaco(ComandoIR::Tipo tipo, const char* palavra, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarTentar(const ComandoTentar& comando, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -266,7 +283,6 @@ public:
     void emitirLiberar(const ArgumentoIR& alvo, int idEspaco, std::vector<ComandoIR>& saida);
     void liberarCamposInternos(const ArgumentoIR& alvo, int idEspaco, int idClasse, std::vector<ComandoIR>& saida);
     bool espacoTemDestrutor(int idEspaco);
-    void iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirMliberar(const ArgumentoIR& alvo, std::vector<ComandoIR>& saida);
     void copiarObjeto(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void moverOuCopiarEspaco(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
@@ -282,27 +298,18 @@ public:
     bool temConstrutor(int idEspaco);
     void emitirAlocar(int slot, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void emitirGravarTabela(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    void emitirConstrutor(const DeclaracaoVariavel& decl, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ComandoIR montarChamada(const char* nome, std::initializer_list<ArgumentoIR> args);
     void emitirChamada(const char* nome, std::initializer_list<ArgumentoIR> args, std::vector<ComandoIR>& saida);
     ArgumentoIR capturarChamada(ComandoIR& comando, TipoVariavel tipoRetorno, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void reservarNoFrame(int bytes, int slot, std::vector<ComandoIR>& saida);
     void copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR criarCopiaEspaco(const ArgumentoIR& origem, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
-    bool buscarMetodoLista(int idEspaco, std::string& nomeMetodo);
-    bool aceitaListaDeElementos(int idEspaco);
-    void emitirListaElementos(const char* nome, const std::vector<Expressao>& itens, int idEspaco, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_globais.h ===
     void registrarGlobaisDeclaradas(const Programa& programa);
     void vincularGlobais(ContextoFuncao& ctx, std::vector<ComandoIR>& saida);
     FuncaoIR gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dados);
-    long valorInicialGlobal(const DeclaracaoVariavel& g);
     bool buscarGlobalEscalar(const char* nome, CampoEstatico& campo, std::string& simbolo);
-    long valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo);
-    void registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo);
-    void registrarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, ContextoFuncao& ctx);
-    void iniciarArrayEspacoGlobal(const DeclaracaoVariavel& g, const std::string& simbolo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     int idEspacoDaGlobal(const char* nome);
     bool baseGlobalDeEspaco(const char* nome, ArgumentoIR& base, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
@@ -331,6 +338,7 @@ public:
 #include "gerador_expressoes.h"
 #include "gerador_condicoes.h"
 #include "gerador_comandos.h"
+#include "gerador_declaracoes.h"
 #include "gerador_chamadas.h"
 #include "gerador_ponteiros.h"
 #include "gerador_heranca.h"

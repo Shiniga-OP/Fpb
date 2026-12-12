@@ -4,9 +4,17 @@
 #incluir "../entrada/lexer.fpb"
 #incluir "../entrada/ast.fpb"
 
+// declaração de variável já vista: "tamArray" é -1 quando não é array. "pos" é o índice do token onde ela começa.
+#espaco DeclaracaoRegistrada {
+    Texto nome;
+    int tamArray;
+    int pos;
+}
+
 #classe Analisador {
     Vetor<Token>* tokens;
     int pos;
+    Vetor<DeclaracaoRegistrada> declaracoesVistas;
 
     Analisador(Vetor<Token>* lista) {
         tokens = lista;
@@ -34,7 +42,7 @@
     nulo analisarParametrosECorpo(DeclaracaoFuncao* funcao);
     TipoRetorno analisarTipoRetorno();
     Parametro analisarParametro();
-
+*/
     // === analise_espacos.fpb ===
     DeclaracaoEspaco analisarEspaco();
     nulo analisarClasse(Programa* programa, bool exportada);
@@ -42,7 +50,7 @@
     nulo analisarPadraoCampo(CampoEspaco* campo);
     bool ehInicioDeclaracaoEspaco();
     bool ehDeclaracaoEstatica();
-
+/*
     // === analise_comandos.fpb ===
     Comando analisarComando();
     Comando analisarComandoSemPosicao();
@@ -58,6 +66,8 @@
     */
     // === analise_declaracoes.fpb ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global);
+    DeclaracaoVariavel analisarDeclaracaoVariavelBase(bool global);
+    int tamanhoDeArrayVisivel(Texto nome, int posUso);
     nulo analisarListaInicial(DeclaracaoVariavel* decl);
     nulo analisarEnum(bool substituirNomes);
     /*
@@ -130,7 +140,9 @@
 #incluir "analise_base.fpb"
 /*
 #incluir "analise_funcoes.fpb"
+*/
 #incluir "analise_espacos.fpb"
+/*
 #incluir "analise_comandos.fpb"
 #incluir "analise_atribuicoes.fpb"
 */

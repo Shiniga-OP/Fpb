@@ -12,8 +12,43 @@ nulo Analisador.analisarListaInicial(DeclaracaoVariavel* decl) {
     decl.temLista = verdade;
 }
 
-// analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
+// guarda o nome e o tamanho(-1 se não for array) de cada variável declarada, pro "por(T x : nome)" saber o tamanho de um array do próprio escopo.
 DeclaracaoVariavel Analisador.analisarDeclaracaoVariavel(bool global) {
+    int inicio = pos;
+    DeclaracaoVariavel decl = analisarDeclaracaoVariavelBase(global);
+    DeclaracaoRegistrada vista;
+    vista.nome = decl.nome;
+    vista.tamArray = -1;
+    se(decl.ehArray) vista.tamArray = decl.tamArray;
+    vista.pos = inicio;
+    declaracoesVistas.add(vista);
+    retorne decl;
+}
+
+// tamanho do array "nome" visível em "posUso"(a declaração mais recente cujo escopo ainda não fechou), ou -1 se "nome" não é array ali.
+// Uma declaração sai de vista quando aparece um '}' sem '{' correspondente entre ela e o uso.
+int Analisador.tamanhoDeArrayVisivel(Texto nome, int posUso) {
+    por(int k = (int)declaracoesVistas.tam; k > 0; k--) {
+        DeclaracaoRegistrada* vista = declaracoesVistas[k - 1];
+        se(vista.nome != nome) continue;
+        int profundidade = 0;
+        bool visivel = verdade;
+        por(int j = vista.pos; j < posUso && j < (int)tokens.tam; j++) {
+            Token* t = tokens[j];
+            se(t.tipo == TipoToken.ABRE_CHAVE) {
+                profundidade++;
+            } senao se(t.tipo == TipoToken.FECHA_CHAVE && --profundidade < 0) {
+                visivel = falso;
+                pare;
+            }
+        }
+        se(visivel) retorne vista.tamArray;
+    }
+    retorne -1;
+}
+
+// analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
+DeclaracaoVariavel Analisador.analisarDeclaracaoVariavelBase(bool global) {
     DeclaracaoVariavel decl;
     se(verificar(TipoToken.FINAL)) {
         pos++;
@@ -155,7 +190,7 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
         }
         se(verificar(TipoToken.IGUAL)) {
             pos++;
-            proximo = Numeros.valorlongo(consumir(TipoToken.NUMERO, "esperado um número depois de '=' no enum").valor, 0);
+            proximo = Numeros.valorLongo(consumir(TipoToken.NUMERO, "esperado um número depois de '=' no enum").valor, 0);
         }
         nomes.add(nome.valor);
         valores.add(proximo);

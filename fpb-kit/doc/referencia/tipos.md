@@ -126,6 +126,8 @@ estatico dobro[] pesos = { 0.5, 1.5, 2.5 };
 
 Aqui `primos` tem 5 elementos. Sem lista, `tipo[]` é erro, porque não há de onde tirar o tamanho. A lista não pode ser vazia.
 
+Um array com tamanho conhecido pode ser percorrido com `por(int x : primos)` (veja `comandos.md`).
+
 ### Arrays de textos
 
 `car*[N]` é um array de `N` textos. Cada elemento ocupa 8 bytes (um `car*`), e a lista aceita textos literais.

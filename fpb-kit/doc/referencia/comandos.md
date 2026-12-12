@@ -159,6 +159,27 @@ por(longo $iN = 0; $iN < v.tam; $iN++) { int x = v.dados[$iN]; corpo }
 - Não adicione nem remova elementos do vetor dentro da volta: `tam` é lido a cada passo, mas `add` pode mover os `dados`.
 - `Vetor`, `Acumulador` e `Texto` servem. O `Mapa` não tem `dados` e `tam` com esse sentido: use `proximo`/`chaveEm`/`valorEm` (veja `mapa.md`).
 
+### `por` sobre um array
+
+```
+car*[] nomes = { "ana", "bia", "caio" };
+por(car* n : nomes) {
+    escreverl(n);
+}
+```
+
+Um array declarado com tamanho (`int[4] v`) ou com o tamanho pela lista (`car*[] nomes = { ... }`) também serve como objeto. O array não tem `tam` nem `dados`, então o `por` usa o tamanho da declaração e lê `nomes[$iN]`:
+
+```
+por(longo $iN = 0; $iN < 3; $iN++) { car* n = nomes[$iN]; corpo }
+```
+
+- O array precisa estar declarado antes, em um escopo que ainda esteja aberto no `por`: na mesma função, ou como `estatico` global. Um array de outro bloco já fechado não vale.
+- Se uma variável que não é array tem o mesmo nome e foi declarada depois, vale ela. Parâmetro e campo de espaço não entram nessa conta: não use um com o mesmo nome de um array visível.
+- Um ponteiro (`int* p`) não serve, porque o tamanho não é conhecido: use o `por` comum.
+- Num array global de espaços (`estatico Ponto[] pontos`), `Ponto p` é o endereço do elemento, como no vetor.
+- As regras do objeto (variável ou campos encadeados, corpo entre chaves, `pare` e `continue`) são as mesmas.
+
 ## `pare`
 
 ```

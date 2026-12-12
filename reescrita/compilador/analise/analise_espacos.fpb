@@ -1,0 +1,334 @@
+// compilador/analise/analise_espacos.fpb
+#incluir "analisador.fpb"
+
+// true se o comando/parte do "por" comeca com "Nome nome" ou "Nome* nome": dois identificadores seguidos(ou identificador, '*', identificador) nunca
+// formam uma expressao valida no inicio de um comando, entao e sempre uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui:
+// quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
+bool Analisador.ehInicioDeclaracaoEspaco() {
+    se(!verificar(TipoToken.IDENTIFICADOR)) retorne falso;
+    se(tipoEm(1) == TipoToken.IDENTIFICADOR) retorne falso;
+    retorne tipoEm(1) == TipoToken.VEZES && tipoEm(2) == TipoToken.IDENTIFICADOR;
+}
+
+// verdade se o membro "estatico" que vem a seguir(os modificadores já foram consumidos) é um campo e não um método: o método tem '(' antes de ';', '=' ou '['.
+// campo não-final vira a global "Classe.campo", analisada como qualquer "estatico" de topo.
+bool Analisador.ehDeclaracaoEstatica() {
+    por(int i = pos; i < tokens.tam; i++) {
+        TipoToken t = tokens[i].tipo;
+        se(t == TipoToken.ABRE_PARENTESE) retorne falso;
+        se(t == TipoToken.PONTO_VIRGULA || t == TipoToken.IGUAL || t == TipoToken.ABRE_COLCHETE || t == TipoToken.FECHA_CHAVE || t == TipoToken.FIM_ARQUIVO) retorne verdade;
+    }
+    retorne verdade;
+}
+
+// "= expr" depois do nome do campo(valor padrão): gravado no objeto novo antes do construtor. Espaço por valor não aceita(ele é construído pelo próprio tipo).
+nulo Analisador.analisarPadraoCampo(CampoEspaco* campo) {
+    se(!verificar(TipoToken.IGUAL)) retorne;
+    se(campo.tipo == TipoVariavel.ESPACO) erro("campo de espaço por valor não aceita valor padrão");
+    pos++;
+    campo.valorPadrao = analisarExpressaoAditiva();
+    campo.temPadrao = verdade;
+}
+
+// "tipo a, b, c;": depois do primeiro campo, cria um campo igual pra cada nome que vem depois de ','. Cada nome pode ter o próprio "= valor"(o do primeiro não vale pros outros).
+nulo Analisador.analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* campo) {
+    enq(verificar(TipoToken.VIRGULA)) {
+        pos++;
+        Token* outroNome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo após ','");
+        CampoEspaco outro;
+        outro.tipo = campo.tipo;
+        outro.nomeEspaco = campo.nomeEspaco;
+        outro.nome = outroNome.valor;
+        analisarPadraoCampo(outro);
+        espaco.campos.push_back(outro);
+    }
+}
+
+// analisa: #espaco Nome { tipo campo; tipo campo; ... }
+// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco) e "Outro"(o espaço inteiro por valor).
+// cada campo(exceto "Outro" por valor) aceita "= valor": o padrão gravado em todo objeto novo.
+DeclaracaoEspaco Analisador.analisarEspaco() {
+    consumir(TipoToken.ESPACO, "esperado #espaco");
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do espaço após #espaco");
+    DeclaracaoEspaco espaco;
+    espaco.nome = nome.valor;
+    consumir(TipoToken.ABRE_CHAVE, "esperado '{' após nome do espaço");
+    enq(!verificar(TipoToken.FECHA_CHAVE)) {
+        se(verificar(TipoToken.ENUM)) {
+            // enum aninhado: não cria campo nem slot, só constantes(quem troca os usos é o Preprocessador)
+            analisarEnum(falso);
+            continue;
+        }
+        CampoEspaco campo;
+        se(verificar(TipoToken.NULO)) {
+            pos++;
+            consumir(TipoToken.VEZES, "esperado '*' apos 'nulo' no campo(nulo sozinho nao e' um tipo de valor valido)");
+            campo.tipo = TipoVariavel.NULO_PONTEIRO;
+        } senao se(verificar(TipoToken.IDENTIFICADOR)) {
+            // "Nome* campo" = ponteiro pra outro espaço; "Nome campo" = o espaço inteiro dentro deste(por valor)
+            campo.nomeEspaco = atual().valor;
+            pos++;
+            se(verificar(TipoToken.VEZES)) {
+                pos++;
+                campo.tipo = TipoVariavel.ESPACO_PONTEIRO;
+            } senao {
+                campo.tipo = TipoVariavel.ESPACO;
+            }
+        } senao {
+            campo.tipo = analisarTipoValor("esperado tipo do campo");
+        }
+        Token* nomeCampo = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo");
+        campo.nome = nomeCampo.valor;
+        analisarPadraoCampo(campo);
+        espaco.campos.add(campo);
+        analisarCamposExtras(espaco, campo);
+        consumir(TipoToken.PONTO_VIRGULA, "esperado ';' após campo");
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar o espaço");
+    retorne espaco;
+}
+
+// verdade se o método é um dos que os operadores chamam(somar, subtrair...): esses devolvem "Nome*", não o espaço por valor.
+bool ehNomeDeOperador(Texto* nome) {
+    car*[] nomes = {
+        "somar", "subtrair", "multiplicar",
+        "dividir", "modulo", "e_bit", "ou_bit",
+        "xou", "desl_esq", "desl_dir"
+    };
+    por(car* candidato : nomes) {
+        se(texcomp(nome, candidato)) retorne verdade;
+    }
+    retorne falso;
+}
+/*
+* analisa: #interface Nome { tipoRetorno metodo(params); ... }
+* igual a #classe, mas só com métodos sem corpo. Não gera função: a chamada "obj.metodo(args)" lê a função em obj[0][posição do método] e chama por endereço.
+* analisa: #classe Nome [herda Base] { campos e métodos }
+* vira um #espaco Nome(só os campos) + uma função "Nome_metodo" por método, com "este"(Nome*) como parâmetro 0, exceto nos "estatico".
+* Campo: "tipo nome;". Campo estático: "estatico tipo nome [= constante];"(variável global, não entra no espaço). Método: "[@sobrepor] [estatico] tipoRetorno nome(params) { corpo }".
+* Construtor: "Nome(params) { corpo }" vira o método ".criar". Destrutor: "~Nome() { corpo }" vira o método ".liberar".
+* Nomes com '#' não podem ser escritos no fonte, então nunca conflitam com um método do usuário.
+* "exportada"(veio com "@exportar"): marca a classe e exporta todos os métodos(inclusive construtor, destrutor e estáticos).
+* Adiciona o espaço e as funções direto em "programa".
+*/
+nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
+    bool ehInterface = verificar(TipoToken.INTERFACE);
+    consumir(ehInterface ? TipoToken.INTERFACE : TipoToken.CLASSE, "esperado #classe ou #interface");
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da classe após #classe");
+    Texto nomeClasse = nome.valor;
+    DeclaracaoEspaco espaco;
+    espaco.nome = nomeClasse;
+    espaco.ehInterface = ehInterface;
+    espaco.ehExportada = exportada;
+    se(verificar(TipoToken.HERDA)) {
+        se(ehInterface) erro("#interface não herda de outra classe");
+        pos++;
+        Token* base = consumir(TipoToken.IDENTIFICADOR, "esperado nome da classe base após 'herda'");
+        espaco.base = base.valor;
+    }
+    consumir(TipoToken.ABRE_CHAVE, "esperado '{' após nome da classe");
+    enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        int inicio = pos;
+        tentar {
+            se(verificar(TipoToken.ENUM)) {
+                // enum aninhado: não cria campo nem slot, só constantes(quem troca os usos é o Preprocessador)
+                analisarEnum(falso);
+                continue;
+            }
+            se(ehInterface && verificar(TipoToken.IDENTIFICADOR) && atual().valor == "iid" && tipoEm(1) == TipoToken.NUMERO) {
+                pos++;
+                espaco.iid0 = Numeros.valorLongo(consumir(TipoToken.NUMERO, "esperado o primeiro número do iid").valor, 0);
+                consumir(TipoToken.VIRGULA, "esperado ',' entre os dois números do iid");
+                espaco.iid1 = Numeros.valorLongo(consumir(TipoToken.NUMERO, "esperado o segundo número do iid").valor, 0);
+                consumir(TipoToken.PONTO_VIRGULA, "esperado ';' após o iid");
+                espaco.temIid = verdade;
+                continue;
+            }
+            bool ehEstatico = falso;
+            bool ehSobrepor = falso;
+            bool ehLista = falso;
+            bool ehConsulta = falso;
+            bool ehFinal = falso;
+            bool ehRepresentante = falso;
+            bool ehUnico = falso;
+            enq(verdade) {
+                se(consumirAnotacao("sobrepor")) ehSobrepor = verdade;
+                senao se(consumirAnotacao("lista")) ehLista = verdade;
+                senao se(consumirAnotacao("consulta")) ehConsulta = verdade;
+                senao se(consumirAnotacao("unico")) ehUnico = verdade;
+                senao se(verificar(TipoToken.ESTATICO)) {
+                    pos++;
+                    ehEstatico = verdade;
+                } senao se(verificar(TipoToken.FINAL)) {
+                    pos++;
+                    ehFinal = verdade;
+                } senao se(verificar(TipoToken.REPRESENTANTE)) {
+                    pos++;
+                    ehRepresentante = verdade;
+                } senao {
+                    pare;
+                }
+            }
+            bool anotacaoDeMetodo = ehSobrepor || ehLista || ehConsulta || ehUnico;
+            se(ehEstatico && !ehFinal && ehDeclaracaoEstatica()) {
+                // campo estatico não-final: declaração de verdade, igual ao "estatico" de topo. Vira a global "Classe.campo"(o ponto não existe em identificador, então não conflita com global do usuário)
+                se(ehInterface) erro("#interface só tem métodos");
+                se(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
+                se(ehRepresentante) erro("'representante' não vale para campo estatico");
+                DeclaracaoVariavel decl = analisarDeclaracaoVariavel(verdade);
+                decl.nome = nomeClasse + "." + decl.nome;
+                programa.variaveisGlobais.add(decl);
+                continue;
+            }
+            TipoRetorno tipo;
+            tipo.ehNulo = falso;
+            tipo.tipo = TipoVariavel.INT;
+            Texto nomeMembro;
+            bool ehConstrutor = falso;
+            bool ehDestrutor = falso;
+            // tokens do nome do membro, [posNome, posNomeFim): viram a posição do método(no destrutor, "~Nome")
+            int posNome = pos;
+            se(verificar(TipoToken.IDENTIFICADOR) && atual().valor == nomeClasse && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
+                // "Nome(...)": construtor, vira o método ".criar"
+                pos++;
+                ehConstrutor = verdade;
+                tipo.ehNulo = verdade;
+                nomeMembro = ".criar";
+            } senao se(verificar(TipoToken.TIL) && tipoEm(1) == TipoToken.IDENTIFICADOR && tokens[pos + 1].valor == nomeClasse && tipoEm(2) == TipoToken.ABRE_PARENTESE) {
+                // "~Nome(...)": destrutor, vira o método ".liberar"
+                pos += 2;
+                ehDestrutor = verdade;
+                tipo.ehNulo = verdade;
+                nomeMembro = ".liberar";
+            } senao se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.IDENTIFICADOR) {
+                // "Nome campo;": espaço por valor dentro da classe
+                tipo.tipo = TipoVariavel.ESPACO;
+                tipo.nomeEspaco = atual().valor;
+                pos++;
+                posNome = pos;
+                nomeMembro = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo").valor;
+            } senao {
+                tipo = analisarTipoRetorno();
+                posNome = pos;
+                nomeMembro = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo ou do método").valor;
+            }
+            int posNomeFim = pos;
+            se(verificar(TipoToken.ABRE_PARENTESE)) {
+                se(tipo.tipo == TipoVariavel.ESPACO && ehNomeDeOperador(nomeMembro)) erro("método de operador não pode devolver espaço por valor: use 'Nome*'");
+                se(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante || ehUnico)) erro("#interface só aceita métodos comuns");
+                se(ehUnico && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@unico' só vale para método comum(não estatico, construtor nem destrutor)");
+                se((ehConstrutor || ehDestrutor) && (ehEstatico || ehSobrepor || ehFinal)) erro("construtor e destrutor não aceitam 'estatico', 'final' nem '@sobrepor'");
+                se(ehSobrepor && ehEstatico) erro("'@sobrepor' não vale para método estatico");
+                se(ehConsulta && !ehInterface) erro("'@consulta' só vale em método de #interface");
+                se(ehLista && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@lista' só vale para método comum(não estatico, construtor nem destrutor)");
+                se(ehFinal) erro("'final' não vale para método");
+                se(ehRepresentante) erro("'representante' só vale para campo");
+                // posição do nome, usada pelo método(erros de validarHeranca) e pela função(erros do corpo)
+                Token* primeiroNome = tokens[posNome];
+                Token* ultimoNome = tokens[posNomeFim - 1];
+                int tamNome = ultimoNome.linha == primeiroNome.linha ? ultimoNome.coluna + ultimoNome.tam - primeiroNome.coluna : primeiroNome.tam;
+                se(!ehEstatico) {
+                    MetodoDeclarado metodo;
+                    metodo.nome = nomeMembro;
+                    metodo.ehSobrepor = ehSobrepor;
+                    metodo.ehLista = ehLista;
+                    metodo.ehConsulta = ehConsulta;
+                    metodo.ehUnico = ehUnico;
+                    metodo.arquivo = primeiroNome.arquivo;
+                    metodo.linha = primeiroNome.linha;
+                    metodo.coluna = primeiroNome.coluna;
+                    metodo.tam = tamNome;
+                    espaco.metodos.push_back(metodo);
+                }
+                DeclaracaoFuncao funcao;
+                funcao.nome = nomeClasse + "_" + nomeMembro;
+                funcao.ehExportada = exportada && !ehInterface;
+                funcao.tipoRetorno = tipo;
+                funcao.arquivo = primeiroNome.arquivo;
+                funcao.linha = primeiroNome.linha;
+                funcao.coluna = primeiroNome.coluna;
+                funcao.tam = tamNome;
+                se(!ehEstatico) {
+                    Parametro esteParam;
+                    este.tipo = TipoVariavel.ESPACO_PONTEIRO;
+                    este.nome = "este";
+                    este.ehVariadico = falso;
+                    este.nomeEspaco = nomeClasse;
+                    funcao.parametros.add(esteParam);
+                }
+                analisarParametrosECorpo(funcao);
+                se(ehInterface && !funcao.ehExterna) erro("método de #interface não tem corpo: termine com ';'");
+                se(ehConsulta && funcao.parametros.tam != 3) erro("'@consulta' exige exatamente 2 parâmetros: (iid, destino)");
+                se(ehLista && funcao.parametros.tam != 2) erro("'@lista' exige exatamente 1 parâmetro além de 'este'");
+                se(ehDestrutor && funcao.parametros.tam != 1) erro("destrutor não recebe parâmetros");
+                programa.funcoes.add(funcao);
+            } senao se(ehEstatico) {
+                se(ehInterface) erro("#interface só tem métodos");
+                se(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
+                se(ehRepresentante) erro("'representante' não vale para campo estatico");
+                se(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
+                bool ehFlu = tipo.tipo == TipoVariavel.FLUTUANTE || tipo.tipo == TipoVariavel.DOBRO;
+                se(ehFlu && !ehFinal) erro("campo estatico só aceita flu/dobro com 'final'");
+                CampoEstatico cEstatico;
+                cEstatico.tipo = tipo.tipo;
+                cEstatico.nome = nomeMembro;
+                cEstatico.valorInicial = 0;
+                cEstatico.ehFinal = ehFinal;
+                se(ehFinal && !verificar(TipoToken.IGUAL)) erro("campo estatico final precisa de valor inicial");
+                se(verificar(TipoToken.IGUAL)) {
+                    pos++;
+                    bool negativo = falso;
+                    se(verificar(TipoToken.MENOS)) {
+                        pos++;
+                        negativo = verdade;
+                    }
+                    se(ehFlu) {
+                        se(!verificar(TipoToken.NUMERO) && !verificar(TipoToken.DECIMAL)) erro("campo estatico final flu/dobro só aceita valor numérico constante");
+                        dobro d = Numeros.valorDobro(atual().valor, nulo);
+                        pos++;
+                        se(negativo) d = -d;
+                        se(tipo.tipo == TipoVariavel.FLUTUANTE) {
+                            flu f = (flu)d;
+                            int bits;
+                            mcopiar(bits, f, 4);
+                            cEstatico.valorInicial = (longo)bits;
+                        } senao {
+                            mcopiar(cEstatico.valorInicial, d, 8);
+                        }
+                    } senao {
+                        Token* numero = consumir(TipoToken.NUMERO, "campo estatico só aceita valor inicial inteiro constante");
+                        cEstatico.valorInicial = Numeros.valorLongo(numero.valor);
+                        se(negativo) cEstatico.valorInicial = -cEstatico.valorInicial;
+                    }
+                }
+                espaco.estaticos.add(cEstatico);
+                pularPontoVirgula();
+            } senao {
+                se(ehInterface) erro("#interface só tem métodos");
+                se(anotacaoDeMetodo) erro("'@sobrepor', '@lista', '@consulta' e '@unico' só valem para método");
+                se(ehFinal) erro("'final' em campo de instância não é suportado: use 'estatico final'");
+                CampoEspaco campo;
+                campo.tipo = tipo.tipo;
+                campo.nomeEspaco = tipo.nomeEspaco;
+                campo.nome = nomeMembro;
+                se(ehRepresentante) {
+                    se(!tipoEhPonteiro(tipo.tipo)) erro("'representante' exige um campo ponteiro(T*)");
+                    por(int i = 0; i < espaco.campos.tam; i++) {
+                        se(espaco.campos[i].ehRepresentante) erro("a classe já tem um campo 'representante'");
+                    }
+                    campo.ehRepresentante = verdade;
+                }
+                analisarPadraoCampo(campo);
+                espaco.campos.push_back(campo);
+                analisarCamposExtras(espaco, campo);
+                pularPontoVirgula();
+            }
+        } pegar(ErroCompilacao* e) {
+            registrarDiagnostico(e);
+            apagar e;
+            sincronizar(inicio, falso);
+        }
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar a classe");
+    programa.espacos.add(espaco);
+}

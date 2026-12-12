@@ -179,29 +179,6 @@ inline void GeradorIR::emitirGravarTabela(const ArgumentoIR& objeto, int idEspac
     iniciarCamposInternos(objeto, idEspaco, saida, ctx);
 }
 
-// cada campo por valor("Nome campo;") do objeto começa assim que o corpo existe, antes do construtor do objeto: grava a tabela dele, chama o construtor
-// sem argumentos(se tiver) ou zera os campos. Em criarCopiaEspaco(iniciarInternosZerados) só zera, porque a cópia que vem depois sobrescreve tudo.
-inline void GeradorIR::iniciarCamposInternos(const ArgumentoIR& objeto, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    int total = totalCampos(idEspaco);
-    for(int i = 0; i < total; i++) {
-        const CampoEspaco& campo = campoDoIndice(idEspaco, i);
-        if(campo.tipo != TipoVariavel::ESPACO) continue;
-        int posCampo;
-        TipoVariavel tipoCampo;
-        posicaoDoCampo(idEspaco, campo.nome.c_str(), &posCampo, &tipoCampo);
-        int idInterno = obterIdEspaco(campo.nomeEspaco.c_str());
-        ArgumentoIR interno = enderecoDoCampoEspaco(objeto, posCampo, idInterno, saida, ctx);
-        emitirGravarTabela(interno, idInterno, saida, ctx);
-        std::string criar = nomeCriar(idInterno);
-        int totalParametros = 0;
-        if(!iniciarInternosZerados && funcoesUsuario.buscar(criar, &totalParametros) && totalParametros == 1) {
-            emitirChamada(criar.c_str(), {interno}, saida);
-        } else {
-            zerarEspaco(interno, idInterno, saida);
-        }
-    }
-}
-
 // "Nome x;" sem valor: zera os campos(inclusive os das bases, menos os que têm valor padrão), pra "liberar" não receber lixo da pilha. O ponteiro da tabela(posição 0) não é tocado: já foi gravado por emitirGravarTabela na criação do corpo.
 inline void GeradorIR::zerarEspaco(const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida) {
     int total = totalCampos(idEspaco);
@@ -293,20 +270,6 @@ inline void GeradorIR::emitirAlocar(int slot, int idEspaco, std::vector<ComandoI
     emitirGravarTabela(argumentoEspaco(slot, idEspaco), idEspaco, saida, ctx);
 }
 
-// "Nome_criar(variavel, args...)": a variável já precisa estar definida na tabela
-inline void GeradorIR::emitirConstrutor(const DeclaracaoVariavel& decl, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    std::string criar = nomeCriar(idEspaco);
-    std::vector<Expressao> args;
-    Expressao este;
-    este.tipo = Expressao::Tipo::IDENTIFICADOR;
-    este.valor = decl.nome;
-    args.push_back(este);
-    for(size_t i = 0; i < decl.listaInicial.size(); i++) args.push_back(decl.listaInicial[i]);
-    ComandoIR comando = montarChamada(criar.c_str(), {});
-    resolverArgumentosChamada(criar.c_str(), args, comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    saida.push_back(std::move(comando));
-}
-
 // copia campo a campo o espaço cujo endereço base está em "origem" pro espaço cujo endereço base está em "destino". Cada campo vira
 // um par LEITURA_INDEXADA/ESCRITA_INDEXADA(mesmo mecanismo de resolverAcessoCampo e emitirEscritaCampo), então não precisa de
 // instrução nova no IR e o padding não é copiado. Serve pra "a = b", pro argumento por valor e, no futuro, pro retorno de espaço.
@@ -353,68 +316,4 @@ inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int id
     iniciarInternosZerados = zeradosAntes;
     copiarObjeto(origem, copia, idEspaco, saida, ctx);
     return copia;
-}
-
-// método marcado "@lista" da classe(ou de uma base). "nomeMetodo" recebe o nome dele(sem o prefixo da classe).
-inline bool GeradorIR::buscarMetodoLista(int idEspaco, std::string& nomeMetodo) {
-    for(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
-        const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
-        for(size_t i = 0; i < espaco.metodos.size(); i++) {
-            if(!espaco.metodos[i].ehLista) continue;
-            nomeMetodo = espaco.metodos[i].nome;
-            return true;
-        }
-    }
-    return false;
-}
-
-// "Nome x = { a, b };" vale como lista de elementos quando a classe(ou uma base) tem um método "@lista". Senão continua sendo construtor ou um valor por campo.
-inline bool GeradorIR::aceitaListaDeElementos(int idEspaco) {
-    std::string nomeMetodo;
-    return buscarMetodoLista(idEspaco, nomeMetodo);
-}
-
-// começa o espaço como em "Nome x;"(construtor sem argumentos, se existir, senão zera os campos) e emite "nome.metodoLista(item)" por item.
-// Item "{...}" vira uma variável oculta do tipo do parâmetro do método, construída do mesmo jeito(recursivo).
-inline void GeradorIR::emitirListaElementos(const char* nome, const std::vector<Expressao>& itens, int idEspaco, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    int totalParametrosCriar = 0;
-    if(funcoesUsuario.buscar(nomeCriar(idEspaco), &totalParametrosCriar) && totalParametrosCriar == 1) {
-        DeclaracaoVariavel semArgumentos;
-        semArgumentos.nome = nome;
-        emitirConstrutor(semArgumentos, idEspaco, saida, ctx);
-    } else {
-        zerarEspaco(destino, idEspaco, saida);
-    }
-    std::string nomeMetodo;
-    buscarMetodoLista(idEspaco, nomeMetodo);
-    std::string nomeFuncao;
-    buscarMetodo(idEspaco, nomeMetodo.c_str(), nomeFuncao);
-    const DeclaracaoFuncao* declaracao = nullptr;
-    corposFuncoesUsuario.buscar(nomeFuncao, &declaracao);
-    std::string nomeChamada = std::string(nome) + "." + nomeMetodo;
-    for(size_t i = 0; i < itens.size(); i++) {
-        ChamadaFuncao chamada;
-        chamada.nome = nomeChamada;
-        Expressao identificador;
-        bool oculto = itens[i].tipo == Expressao::Tipo::LISTA;
-        if(oculto) {
-            if(!declaracao || declaracao->parametros[1].tipo != TipoVariavel::ESPACO || declaracao->parametros[1].nomeEspaco.empty()) {
-                falhar("Item '{ ... }' só vale quando o parâmetro de '", nomeFuncao, "' é um espaço por valor");
-            }
-            std::string nomeOculto = "#lista" + std::to_string(contadorSimbolos++);
-            DeclaracaoVariavel oculta;
-            oculta.tipo = TipoVariavel::ESPACO;
-            oculta.nome = nomeOculto;
-            oculta.nomeEspaco = declaracao->parametros[1].nomeEspaco;
-            oculta.listaInicial = itens[i].argumentosFuncao;
-            oculta.temLista = true;
-            gerarDeclaracaoVariavel(oculta, saida, ctx);
-            identificador.tipo = Expressao::Tipo::IDENTIFICADOR;
-            identificador.valor = nomeOculto;
-            chamada.argumentos.push_back(identificador);
-        } else {
-            chamada.argumentos.push_back(itens[i]);
-        }
-        gerarChamadaFuncao(chamada, saida, ctx);
-    }
 }

@@ -128,6 +128,8 @@ inline ComandoPor Analisador::analisarPor() {
             if(fecha + 1 >= tokens.size() || tokens[fecha + 1].tipo != TipoToken::ABRE_CHAVE) erro("o corpo do 'por ... :' precisa estar entre chaves");
 
             bool elementoEspaco = tokens[inicioTipo].tipo == TipoToken::IDENTIFICADOR && tokens[idxNome - 1].tipo != TipoToken::VEZES;
+            // "por(T x : v)" com "v" um array declarado com tamanho: o laço vai até o tamanho e lê "v[i]"(arrays não têm ".tam" nem ".dados")
+            int tamFixo = quantosObjeto == 1 ? tamanhoDeArrayVisivel(tokens[doisPontos + 1].valor, pos) : -1;
             std::vector<Token> tipoTokens(tokens.begin() + inicioTipo, tokens.begin() + idxNome);
             std::vector<Token> objetoTokens(tokens.begin() + doisPontos + 1, tokens.begin() + fecha);
             Token nomeToken = tokens[idxNome];
@@ -143,7 +145,7 @@ inline ComandoPor Analisador::analisarPor() {
                 destino.insert(destino.end(), objetoTokens.begin(), objetoTokens.end());
             };
 
-            // por(longo $iN = 0; $iN < objeto.tam; $iN++)
+            // por(longo $iN = 0; $iN < objeto.tam; $iN++)     (array de tamanho conhecido: $iN < tamanho)
             std::vector<Token> cabecalho;
             cabecalho.push_back(tk(TipoToken::POR, "por"));
             cabecalho.push_back(tk(TipoToken::ABRE_PARENTESE, "("));
@@ -154,23 +156,29 @@ inline ComandoPor Analisador::analisarPor() {
             cabecalho.push_back(tk(TipoToken::PONTO_VIRGULA, ";"));
             cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, indice));
             cabecalho.push_back(tk(TipoToken::MENOR, "<"));
-            objeto(cabecalho);
-            cabecalho.push_back(tk(TipoToken::PONTO, "."));
-            cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, "tam"));
+            if(tamFixo >= 0) {
+                cabecalho.push_back(tk(TipoToken::NUMERO, std::to_string(tamFixo)));
+            } else {
+                objeto(cabecalho);
+                cabecalho.push_back(tk(TipoToken::PONTO, "."));
+                cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, "tam"));
+            }
             cabecalho.push_back(tk(TipoToken::PONTO_VIRGULA, ";"));
             cabecalho.push_back(tk(TipoToken::IDENTIFICADOR, indice));
             cabecalho.push_back(tk(TipoToken::MAIS_MAIS, "++"));
             cabecalho.push_back(tk(TipoToken::FECHA_PARENTESE, ")"));
 
-            // Tipo x = objeto.dados[$iN];     ou, para espaço por valor,     Tipo* x = objeto.dados + $iN;
+            // Tipo x = objeto.dados[$iN];     ou, para espaço por valor,     Tipo* x = objeto.dados + $iN;     (array: sem ".dados")
             std::vector<Token> declaracao;
             declaracao.insert(declaracao.end(), tipoTokens.begin(), tipoTokens.end());
             if(elementoEspaco) declaracao.push_back(tk(TipoToken::VEZES, "*"));
             declaracao.push_back(nomeToken);
             declaracao.push_back(tk(TipoToken::IGUAL, "="));
             objeto(declaracao);
-            declaracao.push_back(tk(TipoToken::PONTO, "."));
-            declaracao.push_back(tk(TipoToken::IDENTIFICADOR, "dados"));
+            if(tamFixo < 0) {
+                declaracao.push_back(tk(TipoToken::PONTO, "."));
+                declaracao.push_back(tk(TipoToken::IDENTIFICADOR, "dados"));
+            }
             if(elementoEspaco) {
                 declaracao.push_back(tk(TipoToken::MAIS, "+"));
                 declaracao.push_back(tk(TipoToken::IDENTIFICADOR, indice));

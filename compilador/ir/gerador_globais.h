@@ -61,57 +61,6 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
     }
 }
 
-// valor inicial de uma global escalar no formato do .data: inteiro, ou padrão de bits pra flu/dobro.
-// Texto e "novo" valem 0 aqui: o endereço é gravado em _iniciar_globais.
-inline long GeradorIR::valorInicialGlobal(const DeclaracaoVariavel& g) {
-    if(g.valorInicial.tipo != Expressao::Tipo::NUMERO_LITERAL && g.valorInicial.tipo != Expressao::Tipo::DECIMAL_LITERAL) return 0;
-    return valorConstanteGlobal(g.valorInicial, g.tipo);
-}
-
-// literal numérico no formato do .data pro tipo dado(de valor, não de ponteiro): inteiro, ou padrão de bits pra flu/dobro.
-inline long GeradorIR::valorConstanteGlobal(const Expressao& expressao, TipoVariavel tipo) {
-    const std::string& texto = expressao.valor;
-    if(!tipoEhFlutuante(tipo)) return atol(texto.c_str());
-    double d = strtod(texto.c_str(), nullptr);
-    if(larguraDoTipo(tipo) == 4) {
-        float f = (float)d;
-        unsigned int bits;
-        memcpy(&bits, &f, 4);
-        return (long)bits;
-    }
-    long bits;
-    memcpy(&bits, &d, 8);
-    return bits;
-}
-
-// "estatico int[N] v;" ou "estatico int[N] v = { ... };": registra o array no .data(com valores) ou .bss(sem valores, zerado). Os elementos que a lista não cobre ficam zero.
-inline void GeradorIR::registrarArrayGlobal(const DeclaracaoVariavel& g, const std::string& simbolo) {
-    if(temGlobal(globais, simbolo)) return;
-    TipoVariavel tipoElemento = infoTipo(g.tipo).elemento;
-    VariavelGlobalIR global;
-    global.simbolo = simbolo;
-    global.largura = larguraElementoApontado(g.tipo);
-    global.valorInicial = 0;
-    global.ehArray = true;
-    global.quantidade = g.tamArray;
-    global.alinhamento = g.alinhamento;
-    int totalValores = g.tipo == TipoVariavel::CAR_PONTEIRO2 ? 0 : (int)g.listaInicial.size(); // array de textos começa zerado(.bss): os endereços entram em _iniciar_globais
-    if(totalValores > 0) {
-        global.valores.resize(totalValores);
-        global.simbolosValores.resize(totalValores);
-        for(int i = 0; i < totalValores; i++) {
-            if(ehEnderecoDeFuncao(g.listaInicial[i])) {
-                // "@funcao": o endereço é constante de link, vai como ".quad funcao" no .data
-                global.valores[i] = 0;
-                global.simbolosValores[i] = g.listaInicial[i].esquerda->valor;
-                continue;
-            }
-            global.valores[i] = valorConstanteGlobal(g.listaInicial[i], tipoElemento);
-        }
-    }
-    globais.push_back(std::move(global));
-}
-
 // global escalar "nome" vista como campo estatico: leitura e escrita reaproveitam resolverAcessoEstatico/enderecoDeGlobal. "simbolo" recebe o nome no .data.
 inline bool GeradorIR::buscarGlobalEscalar(const char* nome, CampoEstatico& campo, std::string& simbolo) {
     for(size_t i = 0; i < globaisDeclarados.size(); i++) {

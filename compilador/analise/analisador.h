@@ -9,12 +9,20 @@
 #include "../entrada/diagnostico.h"
 #include "../entrada/ast.h"
 
+// declaração de variável já vista: "tamArray" é -1 quando não é array. "pos" é o índice do token onde ela começa.
+struct DeclaracaoRegistrada {
+    std::string nome;
+    int tamArray;
+    size_t pos;
+};
+
 class Analisador {
 public:
     explicit Analisador(const std::vector<Token>& tokens) : tokens(tokens) {}
 
     std::vector<Token> tokens; // cópia própria dos tokens
     size_t pos = 0;
+    std::vector<DeclaracaoRegistrada> declaracoesVistas;
 
     // ===== declarações: cada método é definido(inline) no leitor indicado =====
 
@@ -62,6 +70,8 @@ public:
 
     // === analise_declaracoes.h ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
+    DeclaracaoVariavel analisarDeclaracaoVariavelBase(bool global);
+    int tamanhoDeArrayVisivel(const std::string& nome, size_t posUso);
     void analisarListaInicial(DeclaracaoVariavel& decl);
     void analisarEnum(bool substituirNomes = true);
 

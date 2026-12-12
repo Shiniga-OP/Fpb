@@ -13,8 +13,37 @@ inline void Analisador::analisarListaInicial(DeclaracaoVariavel& decl) {
     decl.temLista = true;
 }
 
-// analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
+// guarda o nome e o tamanho(-1 se não for array) de cada variável declarada, pro "por(T x : nome)" saber o tamanho de um array do próprio escopo.
 inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
+    size_t inicio = pos;
+    DeclaracaoVariavel decl = analisarDeclaracaoVariavelBase(global);
+    declaracoesVistas.push_back({decl.nome, decl.ehArray ? decl.tamArray : -1, inicio});
+    return decl;
+}
+
+// tamanho do array "nome" visível em "posUso"(a declaração mais recente cujo escopo ainda não fechou), ou -1 se "nome" não é array ali.
+// Uma declaração sai de vista quando aparece um '}' sem '{' correspondente entre ela e o uso.
+inline int Analisador::tamanhoDeArrayVisivel(const std::string& nome, size_t posUso) {
+    for(size_t k = declaracoesVistas.size(); k > 0; k--) {
+        const DeclaracaoRegistrada& vista = declaracoesVistas[k - 1];
+        if(vista.nome != nome) continue;
+        int profundidade = 0;
+        bool visivel = true;
+        for(size_t j = vista.pos; j < posUso && j < tokens.size(); j++) {
+            if(tokens[j].tipo == TipoToken::ABRE_CHAVE) {
+                profundidade++;
+            } else if(tokens[j].tipo == TipoToken::FECHA_CHAVE && --profundidade < 0) {
+                visivel = false;
+                break;
+            }
+        }
+        if(visivel) return vista.tamArray;
+    }
+    return -1;
+}
+
+// analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
+inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global) {
     DeclaracaoVariavel decl;
     if(verificar(TipoToken::FINAL)) {
         pos++;

@@ -1,13 +1,22 @@
 // compilador/analise/analise_espacos.fpb
 #incluir "analisador.fpb"
 
-// true se o comando/parte do "por" comeca com "Nome nome" ou "Nome* nome": dois identificadores seguidos(ou identificador, '*', identificador) nunca
-// formam uma expressao valida no inicio de um comando, entao e sempre uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui:
-// quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
+// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
+// identificador-'*'-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
+// uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui: quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
 bool Analisador.ehInicioDeclaracaoEspaco() {
     se(!verificar(TipoToken.IDENTIFICADOR)) retorne falso;
-    se(tipoEm(1) == TipoToken.IDENTIFICADOR) retorne falso;
-    retorne tipoEm(1) == TipoToken.VEZES && tipoEm(2) == TipoToken.IDENTIFICADOR;
+    se(tipoEm(1) == TipoToken.IDENTIFICADOR) retorne verdade;
+    se(tipoEm(1) == TipoToken.VEZES && tipoEm(2) == TipoToken.IDENTIFICADOR) retorne verdade;
+    int adiante = 1;
+    bool achouColchetes = falso;
+    enq(tipoEm(adiante) == TipoToken.ABRE_COLCHETE) {
+        se(tipoEm(adiante + 1) == TipoToken.FECHA_COLCHETE) adiante += 2;
+        senao se(tipoEm(adiante + 1) == TipoToken.NUMERO && tipoEm(adiante + 2) == TipoToken.FECHA_COLCHETE) adiante += 3;
+        senao retorne falso;
+        achouColchetes = verdade;
+    }
+    retorne achouColchetes && tipoEm(adiante) == TipoToken.IDENTIFICADOR;
 }
 
 // verdade se o membro "estatico" que vem a seguir(os modificadores já foram consumidos) é um campo e não um método: o método tem '(' antes de ';', '=' ou '['.
@@ -40,7 +49,7 @@ nulo Analisador.analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* camp
         outro.nomeEspaco = campo.nomeEspaco;
         outro.nome = outroNome.valor;
         analisarPadraoCampo(outro);
-        espaco.campos.push_back(outro);
+        espaco.campos.add(outro);
     }
 }
 
@@ -135,7 +144,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                 analisarEnum(falso);
                 continue;
             }
-            se(ehInterface && verificar(TipoToken.IDENTIFICADOR) && atual().valor == "iid" && tipoEm(1) == TipoToken.NUMERO) {
+            se(ehInterface && verificar(TipoToken.IDENTIFICADOR) && texcomp(atual().valor, "iid") && tipoEm(1) == TipoToken.NUMERO) {
                 pos++;
                 espaco.iid0 = Numeros.valorLongo(consumir(TipoToken.NUMERO, "esperado o primeiro número do iid").valor, 0);
                 consumir(TipoToken.VIRGULA, "esperado ',' entre os dois números do iid");
@@ -188,13 +197,13 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
             bool ehDestrutor = falso;
             // tokens do nome do membro, [posNome, posNomeFim): viram a posição do método(no destrutor, "~Nome")
             int posNome = pos;
-            se(verificar(TipoToken.IDENTIFICADOR) && atual().valor == nomeClasse && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
+            se(verificar(TipoToken.IDENTIFICADOR) && texcomp(atual().valor, nomeClasse) && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
                 // "Nome(...)": construtor, vira o método ".criar"
                 pos++;
                 ehConstrutor = verdade;
                 tipo.ehNulo = verdade;
                 nomeMembro = ".criar";
-            } senao se(verificar(TipoToken.TIL) && tipoEm(1) == TipoToken.IDENTIFICADOR && tokens[pos + 1].valor == nomeClasse && tipoEm(2) == TipoToken.ABRE_PARENTESE) {
+            } senao se(verificar(TipoToken.TIL) && tipoEm(1) == TipoToken.IDENTIFICADOR && texcomp(tokens[pos + 1].valor, nomeClasse) && tipoEm(2) == TipoToken.ABRE_PARENTESE) {
                 // "~Nome(...)": destrutor, vira o método ".liberar"
                 pos += 2;
                 ehDestrutor = verdade;
@@ -238,7 +247,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                     metodo.linha = primeiroNome.linha;
                     metodo.coluna = primeiroNome.coluna;
                     metodo.tam = tamNome;
-                    espaco.metodos.push_back(metodo);
+                    espaco.metodos.add(metodo);
                 }
                 DeclaracaoFuncao funcao;
                 funcao.nome = nomeClasse + "_" + nomeMembro;
@@ -250,10 +259,10 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                 funcao.tam = tamNome;
                 se(!ehEstatico) {
                     Parametro esteParam;
-                    este.tipo = TipoVariavel.ESPACO_PONTEIRO;
-                    este.nome = "este";
-                    este.ehVariadico = falso;
-                    este.nomeEspaco = nomeClasse;
+                    esteParam.tipo = TipoVariavel.ESPACO_PONTEIRO;
+                    esteParam.nome = "este";
+                    esteParam.ehVariadico = falso;
+                    esteParam.nomeEspaco = nomeClasse;
                     funcao.parametros.add(esteParam);
                 }
                 analisarParametrosECorpo(funcao);
@@ -284,7 +293,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                     }
                     se(ehFlu) {
                         se(!verificar(TipoToken.NUMERO) && !verificar(TipoToken.DECIMAL)) erro("campo estatico final flu/dobro só aceita valor numérico constante");
-                        dobro d = Numeros.valorDobro(atual().valor, nulo);
+                        dobro d = Numeros.valorDobro(atual().valor);
                         pos++;
                         se(negativo) d = -d;
                         se(tipo.tipo == TipoVariavel.FLUTUANTE) {
@@ -297,7 +306,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                         }
                     } senao {
                         Token* numero = consumir(TipoToken.NUMERO, "campo estatico só aceita valor inicial inteiro constante");
-                        cEstatico.valorInicial = Numeros.valorLongo(numero.valor);
+                        cEstatico.valorInicial = Numeros.valorLongo(numero.valor, 0);
                         se(negativo) cEstatico.valorInicial = -cEstatico.valorInicial;
                     }
                 }
@@ -319,12 +328,12 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                     campo.ehRepresentante = verdade;
                 }
                 analisarPadraoCampo(campo);
-                espaco.campos.push_back(campo);
+                espaco.campos.add(campo);
                 analisarCamposExtras(espaco, campo);
                 pularPontoVirgula();
             }
         } pegar(ErroCompilacao* e) {
-            registrarDiagnostico(e);
+            registrarDiagnosticoErro(e);
             apagar e;
             sincronizar(inicio, falso);
         }

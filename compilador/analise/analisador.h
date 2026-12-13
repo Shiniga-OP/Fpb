@@ -9,11 +9,18 @@
 #include "../entrada/diagnostico.h"
 #include "../entrada/ast.h"
 
+// uma lista de inicialização de array multidimensional lida em árvore: "valores" no último nível, "filhos"(sublistas) nos de cima.
+struct NoListaArray {
+    std::vector<Expressao> valores;
+    std::vector<NoListaArray> filhos;
+};
+
 // declaração de variável já vista: "tamArray" é -1 quando não é array. "pos" é o índice do token onde ela começa.
 struct DeclaracaoRegistrada {
     std::string nome;
     int tamArray;
     size_t pos;
+    std::vector<int> dimensoes; // vazio = array simples ou não-array; 2 ou mais = multidimensional
 };
 
 class Analisador {
@@ -72,6 +79,10 @@ public:
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global = false);
     DeclaracaoVariavel analisarDeclaracaoVariavelBase(bool global);
     int tamanhoDeArrayVisivel(const std::string& nome, size_t posUso);
+    const DeclaracaoRegistrada* declaracaoVisivel(const std::string& nome, size_t posUso);
+    NoListaArray lerNivelLista(size_t nivel, size_t total);
+    void achatarLista(const NoListaArray& no, size_t nivel, const std::vector<int>& dimensoes, DeclaracaoVariavel& decl, bool elementoEspaco);
+    void analisarListaDimensoes(DeclaracaoVariavel& decl, std::vector<int>& dimensoes, bool elementoEspaco);
     void analisarListaInicial(DeclaracaoVariavel& decl);
     void analisarEnum(bool substituirNomes = true);
 
@@ -134,6 +145,7 @@ public:
     Expressao analisarNegacao();
     Expressao continuarCadeia(Expressao base);
     Expressao analisarIndices(Expressao base);
+    Expressao analisarIndicesMulti(Expressao base, const std::vector<int>& dimensoes);
     Expressao analisarIndexacao();
     Expressao montarAcessoCampo(const char* nome, const char* campo);
 };

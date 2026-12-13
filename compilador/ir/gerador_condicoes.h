@@ -2,6 +2,32 @@
 #pragma once
 #include "geradorir.h"
 
+// ponteiro pra valor(int*, car*, longo*...): o único que a comparação lê pelo conteúdo. Nome*, imediatos e texto literal ficam de fora.
+inline bool ehPonteiroDeValor(const ArgumentoIR& arg) {
+    return arg.tipo == ArgumentoIR::Tipo::REGISTRADOR && arg.ehPonteiro && arg.idEspaco < 0 && !arg.espacoPorValor && arg.larguraElemento > 0;
+}
+
+// lê o elemento apontado sem reavaliar a expressão: mesmo caminho do "p[0]" em resolverIndexacao.
+inline ArgumentoIR GeradorIR::lerConteudo(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(0));
+    ArgumentoIR leitura = argumentoSlotLargura(slot, ponteiro.larguraElemento, ponteiro.elementoFlutuante);
+    leitura.sinalizado = ponteiro.elementoSinalizado;
+    return leitura;
+}
+
+// os dois lados de uma comparação. Dois ponteiros de valor comparam o conteúdo; "@" em qualquer lado força o endereço.
+inline void GeradorIR::resolverOperandosComparacao(const Condicao& cond, ArgumentoIR& esquerda, ArgumentoIR& direita, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    esquerda = resolverExpressao(cond.esquerda, saida, ctx);
+    direita = resolverExpressao(cond.direita, saida, ctx);
+    bool porEndereco = cond.esquerda.tipo == Expressao::Tipo::ENDERECO || cond.direita.tipo == Expressao::Tipo::ENDERECO;
+    if(!porEndereco && ehPonteiroDeValor(esquerda) && ehPonteiroDeValor(direita)) {
+        esquerda = lerConteudo(esquerda, saida, ctx);
+        direita = lerConteudo(direita, saida, ctx);
+    }
+    promoverFlutuantes(esquerda, direita, saida, ctx);
+}
+
 inline void GeradorIR::atribuirMarcacao(int slot, long valor, std::vector<ComandoIR>& saida) {
     empurrarReatribuicao(saida, slot, imediatoInt(valor), 4);
 }
@@ -13,9 +39,7 @@ inline void GeradorIR::marcarSeVerdadeira(const Condicao& cond, int slot, std::v
     comandoIR.tipo = ComandoIR::Tipo::SE;
 
     if(cond.tipo == Condicao::Tipo::COMPARACAO) {
-        comandoIR.instrucaoSe.esquerda = resolverExpressao(cond.esquerda, saida, ctx);
-        comandoIR.instrucaoSe.direita = resolverExpressao(cond.direita, saida, ctx);
-        promoverFlutuantes(comandoIR.instrucaoSe.esquerda, comandoIR.instrucaoSe.direita, saida, ctx);
+        resolverOperandosComparacao(cond, comandoIR.instrucaoSe.esquerda, comandoIR.instrucaoSe.direita, saida, ctx);
         comandoIR.instrucaoSe.operador = cond.operador;
         atribuirMarcacao(slot, 1, comandoIR.instrucaoSe.entao);
         saida.push_back(std::move(comandoIR));
@@ -40,9 +64,7 @@ inline void GeradorIR::marcarSeVerdadeira(const Condicao& cond, int slot, std::v
 inline void GeradorIR::resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx,
 ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita) {
     if(cond.tipo == Condicao::Tipo::COMPARACAO) {
-        esquerda = resolverExpressao(cond.esquerda, saida, ctx);
-        direita = resolverExpressao(cond.direita, saida, ctx);
-        promoverFlutuantes(esquerda, direita, saida, ctx);
+        resolverOperandosComparacao(cond, esquerda, direita, saida, ctx);
         operador = cond.operador;
         return;
     }

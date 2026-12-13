@@ -173,7 +173,9 @@ Ponto* q = p + 2;
 int x = q[0].x;
 ```
 
-Isso é diferente de `int*` e dos outros ponteiros de valor, em que `p + n` soma `n` bytes e perde o tipo (veja `operadores.md`). Se o espaço é uma classe com o método `somar`, `p + n` chama o método em vez de avançar: use `p[i]`.
+Os ponteiros de valor (`int*`, `car*`...) andam do mesmo jeito, por elementos: `p + n` soma `n * tamanho do elemento` bytes (veja `operadores.md`). Se o espaço é uma classe com o método `somar`, `p + n` chama o método em vez de avançar: use `p[i]`.
+
+Comparar dois `Nome*` com `==` ou `!=` compara os **endereços**. Nos ponteiros de valor a comparação é pelo conteúdo, e o `@` força o endereço (veja `operadores.md`).
 
 ## Como parâmetro e retorno
 
@@ -200,4 +202,5 @@ Isso é diferente de `int*` e dos outros ponteiros de valor, em que `p + n` soma
 - Um espaço com destrutor e sem método `copiar` não pode ser copiado: a cópia rasa liberaria o mesmo buffer duas vezes.
 - Um espaço que se contém por valor (`#espaco No { No filho; }`) é erro: use `No* filho;`.
 - O tamanho de uma classe com tabela de métodos inclui os 8 bytes do cabeçalho: não some `bytes` de campos à mão.
-- `p + n` com `Nome*` anda `n` corpos, não `n` bytes. Não confunda com `int*`, que soma bytes.
+- `p + n` anda `n` elementos em qualquer ponteiro: `n` corpos em `Nome*`, `n * tamanho do elemento` bytes em `int*`, `car*` etc.
+- `==` entre dois `Nome*` compara endereços, mas entre dois `int*` (ou outro ponteiro de valor) compara o conteúdo: não confunda os dois.

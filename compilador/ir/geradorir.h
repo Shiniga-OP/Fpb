@@ -150,15 +150,19 @@ public:
     ArgumentoIR resolverTernaria(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverAtribuicao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR congelarValor(ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    ArgumentoIR somarComPasso(OperadorAritmetico op, const ArgumentoIR& esquerda, ArgumentoIR direita, long tamanho, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_condicoes.h ===
     void atribuirMarcacao(int slot, long valor, std::vector<ComandoIR>& saida);
     void marcarSeVerdadeira(const Condicao& cond, int slot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void resolverCondicao(const Condicao& cond, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, ArgumentoIR& esquerda, OperadorComparacao& operador, ArgumentoIR& direita);
+    ArgumentoIR lerConteudo(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void resolverOperandosComparacao(const Condicao& cond, ArgumentoIR& esquerda, ArgumentoIR& direita, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
 
     // === gerador_declaracoes.h ===
     void gerarDeclaracaoVariavel(const DeclaracaoVariavel& decl, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoArray(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void gerarDeclaracaoArrayEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoPonteiroEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     void gerarDeclaracaoEscalar(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);

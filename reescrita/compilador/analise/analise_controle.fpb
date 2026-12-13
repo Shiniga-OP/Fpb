@@ -1,0 +1,267 @@
+// compilador/analise/analise_controle.fpb
+
+// token novo no lugar do lambda "tk" do C++: copia a posição do "molde" e troca tipo e valor.
+// "valor" precisa viver até o fim da compilação(literal ou texto no heap).
+Token tokenSintetico(Token* molde, TipoToken tipo, car* valor) {
+    Token copia = molde[0];
+    copia.tipo = tipo;
+    copia.valor = valor;
+    retorne copia;
+}
+
+// analisa: "retorne;"(sem valor) ou "retorne expr;"(com valor). A
+// checagem de qual forma bate com o tipo de retorno da função(nulo vs
+// tipado) fica pro GeradorIR, que ja tem acesso ao tipo da função atual.
+ComandoRetorne Analisador.analisarRetorne() {
+    consumir(TipoToken.RETORNE, "esperado 'retorne'");
+    ComandoRetorne cr;
+    cr.temValor = !verificar(TipoToken.PONTO_VIRGULA);
+    se(cr.temValor) cr.valor = analisarExpressaoAditiva();
+    pularPontoVirgula();
+    retorne cr;
+}
+
+// analisa: se(condicao) BLOCO [senao (se(...) BLOCO | BLOCO)]
+ComandoSe Analisador.analisarSe() {
+    consumir(TipoToken.SE, "esperado 'se'");
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' após 'se'");
+
+    ComandoSe comandoSe;
+    comandoSe.condicao = analisarCondicao("se");
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' após condição do 'se'");
+
+    analisarBloco(@comandoSe.entao);
+
+    se(verificar(TipoToken.SENAO)) {
+        pos++;
+        comandoSe.temSenao = verdade;
+        se(verificar(TipoToken.SE)) {
+            // "senao se": encadeia como um unico Comando SE dentro do corpo do senao.
+            int inicioAninhado = pos;
+            Comando comandoAninhado;
+            comandoAninhado.tipo = Comando.Tipo.SE;
+            comandoAninhado.comandoSe = analisarSe();
+            posicionarComando(@comandoAninhado, tokens, inicioAninhado, pos);
+            comandoSe.senaoCorpo.add(comandoAninhado);
+        } senao {
+            analisarBloco(@comandoSe.senaoCorpo);
+        }
+    }
+    retorne comandoSe;
+}
+
+// analisa: enquanto(condicao) BLOCO
+ComandoEnquanto Analisador.analisarEnquanto() {
+    consumir(TipoToken.ENQUANTO, "esperado 'enquanto'");
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' apos 'enquanto'");
+
+    ComandoEnquanto comandoEnquanto;
+    comandoEnquanto.condicao = analisarCondicao("enquanto");
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' apos condicao do 'enquanto'");
+
+    analisarBloco(@comandoEnquanto.corpo);
+    retorne comandoEnquanto;
+}
+
+// uma parte do cabeçalho do "por", empurrada em "destino": inicialização (declaração ou
+// reatribuição) quando ehInicio, ou passo (só reatribuição: "i = i + 1", "i += 1", "i++", "++i", "--i").
+nulo Analisador.analisarPartePor(Vetor<Comando>* destino, bool ehInicio) {
+    Comando comando;
+    int inicio = pos;
+    bool comecaComTipo = ehTokenTipoValor(atual().tipo) || (verificar(TipoToken.NULO) && tipoEm(1) == TipoToken.VEZES) || ehInicioDeclaracaoEspaco();
+    se(ehInicio && comecaComTipo) {
+        comando.tipo = Comando.Tipo.DECLARACAO_VARIAVEL;
+        comando.declaracaoVariavel = analisarDeclaracaoVariavel(falso);
+    } senao se(verificar(TipoToken.MAIS_MAIS) || verificar(TipoToken.MENOS_MENOS)) {
+        comando.tipo = Comando.Tipo.EXPRESSAO;
+        comando.expressao = analisarIncrementoPrefixo();
+        pularPontoVirgula();
+    } senao se(verificar(TipoToken.IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
+        comando.tipo = Comando.Tipo.REATRIBUICAO;
+        comando.reatribuicao = analisarReatribuicao();
+    } senao se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.PONTO) {
+        comando = analisarComandoCadeia();
+    } senao se(ehInicio) {
+        erro("esperado declaração ou reatribuição na inicialização do 'por'");
+    } senao {
+        erro("esperado reatribuição (i = i + 1, i += 1, i++, ++i) no passo do 'por'");
+    }
+    posicionarComando(@comando, tokens, inicio, pos);
+    destino.add(comando);
+}
+
+// analisa: por(inicio; condicao; passo) BLOCO. Inicio e passo podem ser vazios.
+//
+// Também aceita a forma sobre um objeto: por(Tipo x : objeto) { ... }. Ela é reescrita em tokens, antes da análise,
+// para o "por" comum(o gerador não sabe que ela existe). O objeto precisa ter os campos "dados" e "tam"(como Vetor e
+// Acumulador) e ser uma variável ou uma cadeia de campos(a, a.b, a.b.c): é repetido no teste e no corpo, então não
+// pode ter efeito colateral.
+//   por(int x : v) { ... }    vira  por(longo $iN = 0; $iN < v.tam; $iN++) { int x = v.dados[$iN]; ... }
+//   por(Foo f : v) { ... }    vira  por(longo $iN = 0; $iN < v.tam; $iN++) { Foo* f = v.dados + $iN; ... }
+// Quando o tipo é um nome de espaço sem '*'(Foo), "f" é o endereço do elemento dentro do vetor(sem cópia, e
+// f.campo = ... altera o elemento). Nos outros tipos(int, car*, Foo*...) "x" é uma cópia do valor do elemento.
+ComandoPor Analisador.analisarPor() {
+    se(pos + 1 < tokens.tam && tokens.dados[pos + 1].tipo == TipoToken.ABRE_PARENTESE) {
+        int abre = pos + 1;
+        int fecha = 0;
+        int doisPontos = 0;
+        bool achouDoisPontos = falso;
+        bool temPontoVirgula = falso;
+        int profundidade = 0;
+        por(int j = abre; j < tokens.tam && tokens.dados[j].tipo != TipoToken.FIM_ARQUIVO; j++) {
+            TipoToken t = tokens.dados[j].tipo;
+            se(t == TipoToken.ABRE_PARENTESE) {
+                profundidade++;
+            } senao se(t == TipoToken.FECHA_PARENTESE) {
+                profundidade--;
+                se(profundidade == 0) {
+                    fecha = j;
+                    pare;
+                }
+            } senao se(profundidade == 1 && t == TipoToken.PONTO_VIRGULA) {
+                temPontoVirgula = verdade;
+            } senao se(profundidade == 1 && t == TipoToken.DOIS_PONTOS && !achouDoisPontos) {
+                achouDoisPontos = verdade;
+                doisPontos = j;
+            }
+        }
+        // sem ';' no cabeçalho e com ':' no nível de cima: forma sobre objeto(um ternário do "por" comum sempre tem ';')
+        se(fecha != 0 && !temPontoVirgula && achouDoisPontos) {
+            int inicioTipo = abre + 1;
+            int idxNome = doisPontos - 1;
+            se(idxNome <= inicioTipo || tokens.dados[idxNome].tipo != TipoToken.IDENTIFICADOR) erro("esperado 'Tipo nome : objeto' no 'por'");
+            int quantosObjeto = fecha - doisPontos - 1;
+            se(quantosObjeto == 0 || quantosObjeto % 2 == 0) erro("o objeto do 'por ... :' precisa ser uma variável ou campos encadeados (v, a.b, a.b.c)");
+            por(int j = doisPontos + 1; j < fecha; j++) {
+                bool deveSerNome = ((j - doisPontos - 1) % 2) == 0;
+                TipoToken esperado = TipoToken.PONTO;
+                se(deveSerNome) esperado = TipoToken.IDENTIFICADOR;
+                se(tokens.dados[j].tipo != esperado) {
+                    erro("o objeto do 'por ... :' precisa ser uma variável ou campos encadeados (v, a.b, a.b.c)");
+                }
+            }
+            se(fecha + 1 >= tokens.tam || tokens.dados[fecha + 1].tipo != TipoToken.ABRE_CHAVE) erro("o corpo do 'por ... :' precisa estar entre chaves");
+
+            bool elementoEspaco = tokens.dados[inicioTipo].tipo == TipoToken.IDENTIFICADOR && tokens.dados[idxNome - 1].tipo != TipoToken.VEZES;
+            // "por(T x : v)" com "v" um array declarado com tamanho: o laço vai até o tamanho e lê "v[i]"(arrays não têm ".tam" nem ".dados")
+            DeclaracaoRegistrada* vista = nulo;
+            se(quantosObjeto == 1) vista = declaracaoVisivel(tokens.dados[doisPontos + 1].valor, pos);
+            se(vista != nulo && vista.dimensoes.tam > 1) erro("o 'por ... :' não percorre array multidimensional: use um 'por' para cada dimensão");
+            int tamFixo = -1;
+            se(vista != nulo) tamFixo = vista.tamArray;
+
+            Vetor<Token> tipoTokens;
+            por(int j = inicioTipo; j < idxNome; j++) tipoTokens.add(tokens.dados[j]);
+            Vetor<Token> objetoTokens;
+            por(int j = doisPontos + 1; j < fecha; j++) objetoTokens.add(tokens.dados[j]);
+            Token nomeToken = tokens.dados[idxNome];
+            Token molde = tokens.dados[pos];
+            car[24] numero;
+            inttex(pos, numero);
+            car* indice = texjuntar("$i", numero);
+
+            // por(longo $iN = 0; $iN < objeto.tam; $iN++)     (array de tamanho conhecido: $iN < tamanho)
+            Vetor<Token> cabecalho;
+            cabecalho.add(tokenSintetico(@molde, TipoToken.POR, "por"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.ABRE_PARENTESE, "("));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.LONGO, "longo"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, indice));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.IGUAL, "="));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.NUMERO, "0"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.PONTO_VIRGULA, ";"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, indice));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.MENOR, "<"));
+            se(tamFixo >= 0) {
+                car* tamTexto = malocar(24);
+                inttex(tamFixo, tamTexto);
+                cabecalho.add(tokenSintetico(@molde, TipoToken.NUMERO, tamTexto));
+            } senao {
+                cabecalho.addVetor(@objetoTokens);
+                cabecalho.add(tokenSintetico(@molde, TipoToken.PONTO, "."));
+                cabecalho.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, "tam"));
+            }
+            cabecalho.add(tokenSintetico(@molde, TipoToken.PONTO_VIRGULA, ";"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, indice));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.MAIS_MAIS, "++"));
+            cabecalho.add(tokenSintetico(@molde, TipoToken.FECHA_PARENTESE, ")"));
+
+            // Tipo x = objeto.dados[$iN];     ou, para espaço por valor,     Tipo* x = objeto.dados + $iN;     (array: sem ".dados")
+            Vetor<Token> declaracao;
+            declaracao.addVetor(@tipoTokens);
+            se(elementoEspaco) declaracao.add(tokenSintetico(@molde, TipoToken.VEZES, "*"));
+            declaracao.add(nomeToken);
+            declaracao.add(tokenSintetico(@molde, TipoToken.IGUAL, "="));
+            declaracao.addVetor(@objetoTokens);
+            se(tamFixo < 0) {
+                declaracao.add(tokenSintetico(@molde, TipoToken.PONTO, "."));
+                declaracao.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, "dados"));
+            }
+            se(elementoEspaco) {
+                declaracao.add(tokenSintetico(@molde, TipoToken.MAIS, "+"));
+                declaracao.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, indice));
+            } senao {
+                declaracao.add(tokenSintetico(@molde, TipoToken.ABRE_COLCHETE, "["));
+                declaracao.add(tokenSintetico(@molde, TipoToken.IDENTIFICADOR, indice));
+                declaracao.add(tokenSintetico(@molde, TipoToken.FECHA_COLCHETE, "]"));
+            }
+            declaracao.add(tokenSintetico(@molde, TipoToken.PONTO_VIRGULA, ";"));
+
+            // primeiro o que vem depois do '{'(índice maior), depois troca o cabeçalho antigo pelo novo
+            tokens.inserirTodos(fecha + 2, declaracao.dados, declaracao.tam);
+            tokens.rmFaixa(pos, fecha + 1);
+            tokens.inserirTodos(pos, cabecalho.dados, cabecalho.tam);
+        }
+    }
+
+    consumir(TipoToken.POR, "esperado 'por'");
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' após 'por'");
+
+    ComandoPor comandoPor;
+    se(!verificar(TipoToken.PONTO_VIRGULA)) analisarPartePor(@comandoPor.inicio, verdade);
+    // declaração/reatribuição já consomem o ';' sozinhas(é opcional nelas): só exige se não veio
+    se(tokens.dados[pos - 1].tipo != TipoToken.PONTO_VIRGULA) consumir(TipoToken.PONTO_VIRGULA, "esperado ';' após a inicialização do 'por'");
+
+    comandoPor.condicao = analisarCondicao("por");
+    consumir(TipoToken.PONTO_VIRGULA, "esperado ';' após a condição do 'por'");
+
+    se(!verificar(TipoToken.FECHA_PARENTESE)) analisarPartePor(@comandoPor.passo, falso);
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' após o passo do 'por'");
+
+    analisarBloco(@comandoPor.corpo);
+    retorne comandoPor;
+}
+
+// analisa: apagar expressao;
+ComandoApagar Analisador.analisarApagar() {
+    consumir(TipoToken.APAGAR, "esperado 'apagar'");
+    ComandoApagar ca;
+    ca.alvo = analisarExpressaoAditiva();
+    pularPontoVirgula();
+    retorne ca;
+}
+
+// analisa: tentar BLOCO pegar(Nome* e) BLOCO
+ComandoTentar Analisador.analisarTentar() {
+    consumir(TipoToken.TENTAR, "esperado 'tentar'");
+    ComandoTentar t;
+    analisarBloco(@t.corpo);
+    consumir(TipoToken.PEGAR, "esperado 'pegar' depois do bloco do 'tentar'");
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' após 'pegar'");
+    Token* tipoExcecao = consumir(TipoToken.IDENTIFICADOR, "esperado o tipo da exceção em 'pegar'");
+    t.nomeEspaco = tipoExcecao.valor;
+    consumir(TipoToken.VEZES, "esperado '*' no 'pegar': use 'pegar(Excecao* e)'");
+    Token* variavel = consumir(TipoToken.IDENTIFICADOR, "esperado nome da variável da exceção");
+    t.nomeVar = variavel.valor;
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' após a variável do 'pegar'");
+    analisarBloco(@t.corpoPegar);
+    retorne t;
+}
+
+// analisa: lancar expressao;
+ComandoLancar Analisador.analisarLancar() {
+    consumir(TipoToken.LANCAR, "esperado 'lancar'");
+    ComandoLancar l;
+    l.valor = analisarExpressaoAditiva();
+    pularPontoVirgula();
+    retorne l;
+}

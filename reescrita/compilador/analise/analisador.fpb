@@ -4,11 +4,18 @@
 #incluir "../entrada/lexer.fpb"
 #incluir "../entrada/ast.fpb"
 
+// uma lista de inicialização de array multidimensional lida em árvore: "valores" no último nível, "filhos"(sublistas) nos de cima.
+#espaco NoListaArray {
+    Vetor<Expressao> valores;
+    Vetor<NoListaArray> filhos;
+}
+
 // declaração de variável já vista: "tamArray" é -1 quando não é array. "pos" é o índice do token onde ela começa.
 #espaco DeclaracaoRegistrada {
     Texto nome;
     int tamArray;
     int pos;
+    Vetor<int> dimensoes; // vazio = array simples ou não-array; 2 ou mais = multidimensional
 }
 
 #classe Analisador {
@@ -36,13 +43,13 @@
     TipoVariavel analisarTipoValor(car* mensagemErro);
     nulo sincronizar(int inicio, bool topo);
     nulo analisarComandoSeguro(Vetor<Comando>* corpo);
-/*
+    
     // === analise_funcoes.fpb ===
     DeclaracaoFuncao analisarFuncao();
     nulo analisarParametrosECorpo(DeclaracaoFuncao* funcao);
     TipoRetorno analisarTipoRetorno();
     Parametro analisarParametro();
-*/
+    
     // === analise_espacos.fpb ===
     DeclaracaoEspaco analisarEspaco();
     nulo analisarClasse(Programa* programa, bool exportada);
@@ -50,7 +57,7 @@
     nulo analisarPadraoCampo(CampoEspaco* campo);
     bool ehInicioDeclaracaoEspaco();
     bool ehDeclaracaoEstatica();
-/*
+    
     // === analise_comandos.fpb ===
     Comando analisarComando();
     Comando analisarComandoSemPosicao();
@@ -63,14 +70,18 @@
     Expressao analisarPosfixo(Expressao base);
     Reatribuicao analisarReatribuicao();
     bool ehTokenReatribuicao(TipoToken tipo);
-    */
+    
     // === analise_declaracoes.fpb ===
     DeclaracaoVariavel analisarDeclaracaoVariavel(bool global);
     DeclaracaoVariavel analisarDeclaracaoVariavelBase(bool global);
     int tamanhoDeArrayVisivel(Texto nome, int posUso);
+    DeclaracaoRegistrada* declaracaoVisivel(Texto nome, int posUso);
+    NoListaArray lerNivelLista(int nivel, int total);
+    nulo achatarLista(NoListaArray* no, int nivel, Vetor<int>* dimensoes, DeclaracaoVariavel* decl, bool elementoEspaco);
+    nulo analisarListaDimensoes(DeclaracaoVariavel* decl, Vetor<int>* dimensoes, bool elementoEspaco);
     nulo analisarListaInicial(DeclaracaoVariavel* decl);
     nulo analisarEnum(bool substituirNomes);
-    /*
+    
     // === analise_controle.fpb ===
     ComandoRetorne analisarRetorne();
     ComandoSe analisarSe();
@@ -97,7 +108,7 @@
     nulo analisarArgumentos(Vetor<Expressao>* destino);
     Expressao analisarChamadaFuncaoComoExpressao();
     Expressao analisarChamadaMetodoComoExpressao();
-
+    
     // === analise_condicoes.fpb ===
     OperadorComparacao analisarOperadorComparacao(car* nomeConstrucao);
     bool ehTokenComparacao(TipoToken tipo);
@@ -106,7 +117,7 @@
     Condicao analisarCondicao(car* nomeConstrucao);
     Condicao analisarCondicaoE(car* nomeConstrucao);
     Condicao analisarCondicaoBase(car* nomeConstrucao);
-
+    
     // === analise_expressoes.fpb ===
     bool operadorDoNivel(int nivel, OperadorAritmetico* op);
     Expressao analisarBinaria(int nivel);
@@ -130,28 +141,22 @@
     Expressao analisarNegacao();
     Expressao continuarCadeia(Expressao base);
     Expressao analisarIndices(Expressao base);
+    Expressao analisarIndicesMulti(Expressao base, Vetor<int>* dimensoes);
     Expressao analisarIndexacao();
     Expressao montarAcessoCampo(car* nome, car* campo);
-    */
 }
 
 // definições dos métodos. Descomente cada linha conforme o arquivo for reescrito
-// #incluir "analise_auxiliares.fpb"
+#incluir "analise_auxiliares.fpb"
 #incluir "analise_base.fpb"
-/*
 #incluir "analise_funcoes.fpb"
-*/
 #incluir "analise_espacos.fpb"
-/*
 #incluir "analise_comandos.fpb"
 #incluir "analise_atribuicoes.fpb"
-*/
 #incluir "analise_declaracoes.fpb"
-/*
 #incluir "analise_controle.fpb"
 #incluir "analise_escolher.fpb"
 #incluir "analise_chamadas.fpb"
 #incluir "analise_condicoes.fpb"
 #incluir "analise_expressoes.fpb"
 #incluir "analise_primarias.fpb"
-*/

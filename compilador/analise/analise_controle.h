@@ -56,7 +56,7 @@ inline ComandoEnquanto Analisador::analisarEnquanto() {
 }
 
 // uma parte do cabeçalho do "por", empurrada em "destino": inicialização (declaração ou
-// reatribuição) quando ehInicio, ou passo (só reatribuição: "i = i + 1", "i += 1", "i++").
+// reatribuição) quando ehInicio, ou passo (só reatribuição: "i = i + 1", "i += 1", "i++", "++i", "--i").
 inline void Analisador::analisarPartePor(std::vector<Comando>& destino, bool ehInicio) {
     Comando comando;
     size_t inicio = pos;
@@ -64,6 +64,10 @@ inline void Analisador::analisarPartePor(std::vector<Comando>& destino, bool ehI
     if(ehInicio && comecaComTipo) {
         comando.tipo = Comando::Tipo::DECLARACAO_VARIAVEL;
         comando.declaracaoVariavel = analisarDeclaracaoVariavel();
+    } else if(verificar(TipoToken::MAIS_MAIS) || verificar(TipoToken::MENOS_MENOS)) {
+        comando.tipo = Comando::Tipo::EXPRESSAO;
+        comando.expressao = analisarIncrementoPrefixo();
+        pularPontoVirgula();
     } else if(verificar(TipoToken::IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
         comando.tipo = Comando::Tipo::REATRIBUICAO;
         comando.reatribuicao = analisarReatribuicao();
@@ -72,7 +76,7 @@ inline void Analisador::analisarPartePor(std::vector<Comando>& destino, bool ehI
     } else if(ehInicio) {
         erro("esperado declaração ou reatribuição na inicialização do 'por'");
     } else {
-        erro("esperado reatribuição (i = i + 1, i += 1, i++) no passo do 'por'");
+        erro("esperado reatribuição (i = i + 1, i += 1, i++, ++i) no passo do 'por'");
     }
     destino.push_back(posicionarComando(comando, tokens, inicio, pos));
 }
@@ -129,7 +133,9 @@ inline ComandoPor Analisador::analisarPor() {
 
             bool elementoEspaco = tokens[inicioTipo].tipo == TipoToken::IDENTIFICADOR && tokens[idxNome - 1].tipo != TipoToken::VEZES;
             // "por(T x : v)" com "v" um array declarado com tamanho: o laço vai até o tamanho e lê "v[i]"(arrays não têm ".tam" nem ".dados")
-            int tamFixo = quantosObjeto == 1 ? tamanhoDeArrayVisivel(tokens[doisPontos + 1].valor, pos) : -1;
+            const DeclaracaoRegistrada* vista = quantosObjeto == 1 ? declaracaoVisivel(tokens[doisPontos + 1].valor, pos) : nullptr;
+            if(vista && vista->dimensoes.size() > 1) erro("o 'por ... :' não percorre array multidimensional: use um 'por' para cada dimensão");
+            int tamFixo = vista ? vista->tamArray : -1;
             std::vector<Token> tipoTokens(tokens.begin() + inicioTipo, tokens.begin() + idxNome);
             std::vector<Token> objetoTokens(tokens.begin() + doisPontos + 1, tokens.begin() + fecha);
             Token nomeToken = tokens[idxNome];

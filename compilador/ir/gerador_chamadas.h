@@ -311,10 +311,16 @@ inline void GeradorIR::resolverArgumentosChamada(const char* nome, const std::ve
             arg = converterParaTipo(arg, tipoEhFlutuante(declaracao->parametros[j].tipo), larguraDoTipo(declaracao->parametros[j].tipo), saida, ctx);
         }
         if(idParametro >= 0) {
-            if(arg.tipo != ArgumentoIR::Tipo::REGISTRADOR || arg.idEspaco != idParametro) {
-                falhar("Função '", nome, "': o argumento ", j + 1, " precisa ser um espaço do tipo esperado");
+            bool ehDoTipo = arg.tipo == ArgumentoIR::Tipo::REGISTRADOR && arg.idEspaco == idParametro;
+            if(!ehDoTipo) {
+                // espaço de outro tipo continua sendo erro; qualquer outro valor(car*, texto literal, número) vira um temporário pelo construtor de 1 parâmetro, como no operador
+                if(arg.tipo == ArgumentoIR::Tipo::REGISTRADOR && arg.idEspaco >= 0) {
+                    falhar("Função '", nome, "': o argumento ", j + 1, " precisa ser um espaço do tipo esperado");
+                }
+                arg = criarTemporarioDeValor(idParametro, arg, saida, ctx);
+            } else {
+                arg = criarCopiaEspaco(arg, idParametro, saida, ctx);
             }
-            arg = criarCopiaEspaco(arg, idParametro, saida, ctx);
         }
         destino.push_back(arg);
     }

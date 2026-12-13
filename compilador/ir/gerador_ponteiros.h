@@ -16,6 +16,10 @@ inline ArgumentoIR GeradorIR::ponteiroDoCampo(const ArgumentoIR& base, const cha
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
+    if(tipoCampo == TipoVariavel::ESPACO && ponteiro.idEspaco >= 0 && campoRepresentante(ponteiro.idEspaco)) {
+        // campo que é outro espaço por valor com representante("a.lista[i]" com "Vetor<T> lista"): "[i]" indexa o representante dele, como em "lista[i]" sendo variável
+        return indexarRepresentante(ponteiro, saida, ctx, idEspacoEsperado);
+    }
     if(!tipoEhPonteiro(tipoCampo)) {
         falhar("O campo '", campo, "' não é um ponteiro, não pode ser indexado");
     }
@@ -74,26 +78,25 @@ inline ArgumentoIR GeradorIR::resolverPonteiroIndexado(const char* nome, const c
         if(localizarGlobalDeClasse(nome, campo, ctx, &globalDaClasse)) return indexarRepresentante(globalDaClasse, saida, ctx, idEspacoEsperado);
     }
     ArgumentoIR base;
-    if(!ctx.variaveisLocais.buscar(nome, &base)) {
+    if(temCampo) {
+        // "campo.dados[i]" dentro de um método: "nome" pode ser campo de "este"
+        if(!buscarBaseDeCampo(nome, base, saida, ctx)) falhar("Variável '", nome, "' não foi declarada");
+    } else if(!ctx.variaveisLocais.buscar(nome, &base)) {
         // "p[i]" com "p" global escalar(car*, int*...): lê o ponteiro da memória
         CampoEstatico global;
         std::string simbolo;
-        if(!temCampo && buscarGlobalEscalar(nome, global, simbolo)) {
+        if(buscarGlobalEscalar(nome, global, simbolo)) {
             ArgumentoIR leitura = resolverAcessoEstatico(simbolo, global, saida, ctx);
             leitura.idEspaco = idEspacoDaGlobal(nome);
             return indexarRepresentante(leitura, saida, ctx, idEspacoEsperado);
         }
-        // "g.campo[i]" com "g" global "Nome*"
-        if(!(temCampo && baseGlobalDeEspaco(nome, base, saida, ctx))) {
-            falhar("Variável '", nome, "' não foi declarada");
-        }
+        falhar("Variável '", nome, "' não foi declarada");
     }
     if(!temCampo) return indexarRepresentante(base, saida, ctx, idEspacoEsperado);
     if(base.idEspaco < 0) {
         falhar("Variável '", nome, "' não é um espaço, não tem campos");
     }
-    Expressao acesso = criarAcessoCampo(nome, campo);
-    return ponteiroDoCampo(base, campo, resolverExpressao(acesso, saida, ctx), saida, ctx, idEspacoEsperado);
+    return ponteiroDoCampo(base, campo, lerCampoDeBase(base, campo, saida, ctx), saida, ctx, idEspacoEsperado);
 }
 
 // ponteiro sendo indexado em "alvo[i]": variável, "nome.campo" ou "qualquer.coisa.campo".

@@ -26,7 +26,7 @@ Uma `#classe` é um `#espaco` (os campos) mais funções associadas (os métodos
 
 Dentro de um método, um nome solto é resolvido nesta ordem: variável local ou parâmetro, campo de instância de `este`, campo estático da classe. O nome solto só vale para campo estático escalar (`int`, `longo`, `flu`, `dobro`, `car*`...); para ponteiro de espaço, array e espaço por valor, use `Classe.campo`.
 
-O mesmo vale para o receptor: se `lista` é campo de `este` (e não variável local), `lista.tam` e `lista.somar(1)` valem `este.lista.tam` e `este.lista.somar(1)`.
+O mesmo vale para o receptor: se `lista` é campo de `este` (e não variável local), `lista.tam`, `lista.dados[i]` e `lista.somar(1)` valem `este.lista.tam`, `este.lista.dados[i]` e `este.lista.somar(1)`.
 
 Uma chamada sem receptor, como `somar(1)`, também é resolvida pela classe: se `somar` não é variável local nem parâmetro e existe como método de instância da classe (ou de uma base), a chamada vale `este.somar(1)`. Um método chamado assim segue as regras de qualquer chamada de método, inclusive a tabela de métodos quando ele é sobreposto. Método `estatico` não entra: use `Classe.metodo()`.
 

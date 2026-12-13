@@ -1,0 +1,149 @@
+// compilador/analise/analise_condicoes.fpb
+#incluir "analisador.fpb"
+
+// analisa um dos seis operadores de comparacao aceitos na condicao de
+// "se"/"enquanto": ==, !=, >, <, >=, <=. Extraida numa funcao unica pra
+// nao duplicar a mesma lista em analisarSe e analisarEnquanto.
+#espaco ParComparacao {
+    TipoToken token;
+    OperadorComparacao operador;
+}
+
+// operador de comparação do token, se o token for um dos seis.
+bool operadorDoToken(TipoToken token, OperadorComparacao* operador) {
+    ParComparacao[] tabela = {
+        {TipoToken.IGUAL_IGUAL, OperadorComparacao.IGUAL},
+        {TipoToken.DIFERENTE, OperadorComparacao.DIFERENTE},
+        {TipoToken.MAIOR_IGUAL, OperadorComparacao.MAIOR_IGUAL},
+        {TipoToken.MENOR_IGUAL, OperadorComparacao.MENOR_IGUAL},
+        {TipoToken.MAIOR, OperadorComparacao.MAIOR},
+        {TipoToken.MENOR, OperadorComparacao.MENOR},
+    };
+    por(ParComparacao* par : tabela) {
+        se(par.token == token) {
+            operador = par.operador;
+            retorne verdade;
+        }
+    }
+    retorne falso;
+}
+
+OperadorComparacao Analisador.analisarOperadorComparacao(car* nomeConstrucao) {
+    OperadorComparacao operador = OperadorComparacao.IGUAL;
+    se(operadorDoToken(atual().tipo, operador)) {
+        pos++;
+        retorne operador;
+    }
+    car* msg = texjuntar("esperado '==', '!=', '>', '<', '>=' ou '<=' na condição do '", nomeConstrucao);
+    erro(texjuntar(msg, "'"));
+    retorne operador;
+}
+
+bool Analisador.ehTokenComparacao(TipoToken tipo) {
+    OperadorComparacao ignorado;
+    retorne operadorDoToken(tipo, ignorado);
+}
+
+// "(" no início de uma condição: agrupamento de condição, "(a == 1 || b == 2)", ou início de uma expressão, "(c % d) == 0" / "(int)x == 0"?
+// conversão de tipo é sempre expressão. Senão, acha o ")" correspondente: se logo depois vem um operador de comparação, é expressão.
+bool Analisador.ehCondicaoAgrupada() {
+    TipoToken seguinte = tipoEm(1);
+    se(seguinte == TipoToken.NULO || ehTokenTipoValor(seguinte)) retorne falso;
+    int profundidade = 0;
+    int i = pos;
+    enq(tokens[i].tipo != TipoToken.FIM_ARQUIVO) {
+        se(tokens[i].tipo == TipoToken.ABRE_PARENTESE) profundidade++;
+        senao se(tokens[i].tipo == TipoToken.FECHA_PARENTESE) {
+            profundidade--;
+            se(profundidade == 0) pare;
+        }
+        i++;
+    }
+    se(tokens[i].tipo == TipoToken.FIM_ARQUIVO) retorne falso;
+    TipoToken depois = tokens[i + 1].tipo;
+    retorne depois ==
+    TipoToken.FECHA_PARENTESE ||
+    depois == TipoToken.OU_OU ||
+    depois == TipoToken.TAMBEM_TAMBEM ||
+    depois == TipoToken.PONTO_VIRGULA ||
+    depois == TipoToken.INTERROGACAO;
+}
+
+Condicao Analisador.montarCondicaoLogica(Condicao.Tipo tipo, Condicao* esq, Condicao* dir) {
+    Condicao c;
+    c.tipo = tipo;
+    c.condEsquerda.def(condicaoNova(esq[0]));
+    c.condDireita.def(condicaoNova(dir[0]));
+    retorne c;
+}
+
+// condicao := e ("||" e)*
+Condicao Analisador.analisarCondicao(car* nomeConstrucao) {
+    Condicao esq = analisarCondicaoE(nomeConstrucao);
+    enq(verificar(TipoToken.OU_OU)) {
+        pos++;
+        Condicao dir = analisarCondicaoE(nomeConstrucao);
+        esq = montarCondicaoLogica(Condicao.Tipo.OU, esq, dir);
+    }
+    retorne esq;
+}
+
+// e := base ("&&" base)*
+Condicao Analisador.analisarCondicaoE(car* nomeConstrucao) {
+    Condicao esq = analisarCondicaoBase(nomeConstrucao);
+    enq(verificar(TipoToken.TAMBEM_TAMBEM)) {
+        pos++;
+        Condicao dir = analisarCondicaoBase(nomeConstrucao);
+        esq = montarCondicaoLogica(Condicao.Tipo.E, esq, dir);
+    }
+    retorne esq;
+}
+
+OperadorComparacao inverterOperadorComparacao(OperadorComparacao operador) {
+    se(operador == OperadorComparacao.IGUAL) retorne OperadorComparacao.DIFERENTE;
+    se(operador == OperadorComparacao.DIFERENTE) retorne OperadorComparacao.IGUAL;
+    se(operador == OperadorComparacao.MAIOR) retorne OperadorComparacao.MENOR_IGUAL;
+    se(operador == OperadorComparacao.MENOR) retorne OperadorComparacao.MAIOR_IGUAL;
+    se(operador == OperadorComparacao.MAIOR_IGUAL) retorne OperadorComparacao.MENOR;
+    retorne OperadorComparacao.MAIOR;
+}
+
+// "!cond" sem nó novo: inverte o operador da comparação e, em E/OU, aplica De Morgan(E vira OU, OU vira E, nos dois lados).
+nulo negarCondicao(Condicao* cond) {
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        cond.operador = inverterOperadorComparacao(cond.operador);
+        retorne;
+    }
+    negarCondicao(cond.condEsquerda.p);
+    negarCondicao(cond.condDireita.p);
+    cond.tipo = (cond.tipo == Condicao.Tipo.E) ? Condicao.Tipo.OU : Condicao.Tipo.E;
+}
+
+// base := "(" condicao ")" | expressao OP expressao | expressao
+Condicao Analisador.analisarCondicaoBase(car* nomeConstrucao) {
+    se(verificar(TipoToken.EXCLAMACAO)) {
+        pos++;
+        Condicao interna = analisarCondicaoBase(nomeConstrucao);
+        negarCondicao(interna);
+        retorne interna;
+    }
+    se(verificar(TipoToken.ABRE_PARENTESE) && ehCondicaoAgrupada()) {
+        pos++;
+        Condicao interna = analisarCondicao(nomeConstrucao);
+        consumir(TipoToken.FECHA_PARENTESE, "esperado ')' para fechar a condição agrupada");
+        retorne interna;
+    }
+    Condicao c;
+    c.tipo = Condicao.Tipo.COMPARACAO;
+    c.esquerda = analisarExpressaoSemTernario();
+    se(!ehTokenComparacao(atual().tipo)) {
+        // sem operador: "se(sim())" vale "se(sim() != 0)"(qualquer valor diferente de zero é verdadeiro)
+        c.operador = OperadorComparacao.DIFERENTE;
+        c.direita.tipo = Expressao.Tipo.NUMERO_LITERAL;
+        c.direita.valor = "0";
+        retorne c;
+    }
+    c.operador = analisarOperadorComparacao(nomeConstrucao);
+    c.direita = analisarExpressaoSemTernario();
+    retorne c;
+}

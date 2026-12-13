@@ -21,16 +21,17 @@ DeclaracaoVariavel Analisador.analisarDeclaracaoVariavel(bool global) {
     vista.tamArray = -1;
     se(decl.ehArray) vista.tamArray = decl.tamArray;
     vista.pos = inicio;
+    vista.dimensoes = decl.dimensoes;
     declaracoesVistas.add(vista);
     retorne decl;
 }
 
-// tamanho do array "nome" visível em "posUso"(a declaração mais recente cujo escopo ainda não fechou), ou -1 se "nome" não é array ali.
+// declaração de "nome" visível em "posUso"(a mais recente cujo escopo ainda não fechou), ou nulo se não há.
 // Uma declaração sai de vista quando aparece um '}' sem '{' correspondente entre ela e o uso.
-int Analisador.tamanhoDeArrayVisivel(Texto nome, int posUso) {
+DeclaracaoRegistrada* Analisador.declaracaoVisivel(Texto nome, int posUso) {
     por(int k = (int)declaracoesVistas.tam; k > 0; k--) {
         DeclaracaoRegistrada* vista = declaracoesVistas[k - 1];
-        se(vista.nome != nome) continue;
+        se(!texcomp(vista.nome, nome)) continue;
         int profundidade = 0;
         bool visivel = verdade;
         por(int j = vista.pos; j < posUso && j < (int)tokens.tam; j++) {
@@ -42,9 +43,72 @@ int Analisador.tamanhoDeArrayVisivel(Texto nome, int posUso) {
                 pare;
             }
         }
-        se(visivel) retorne vista.tamArray;
+        se(visivel) retorne vista;
     }
+    retorne nulo;
+}
+
+// tamanho do array "nome" visível em "posUso", ou -1 se "nome" não é array ali(em array multidimensional, o total de elementos).
+int Analisador.tamanhoDeArrayVisivel(Texto nome, int posUso) {
+    DeclaracaoRegistrada* vista = declaracaoVisivel(nome, posUso);
+    se(vista != nulo) retorne vista.tamArray;
     retorne -1;
+}
+
+// lê um nível da lista de um array multidimensional(o '{' dele já foi consumido) e consome o '}' que o fecha.
+// Os níveis acima do último são listas de '{ ... }'; o último é a lista de valores.
+NoListaArray Analisador.lerNivelLista(int nivel, int total) {
+    NoListaArray no;
+    bool ultimo = (nivel + 1 == total);
+    enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        se(ultimo) {
+            no.valores.add(analisarExpressaoAditiva());
+        } senao {
+            consumir(TipoToken.ABRE_CHAVE, "esperado '{' para a linha da lista de inicialização do array multidimensional");
+            no.filhos.add(lerNivelLista(nivel + 1, total));
+        }
+        se(verificar(TipoToken.VIRGULA)) pos++;
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
+    retorne no;
+}
+
+// maior quantidade de itens que algum nó de cada nível tem: é o tamanho das dimensões que ficaram sem número.
+nulo medirLista(NoListaArray* no, int nivel, Vetor<int>* maximos) {
+    int itens = no.valores.tam;
+    se(no.filhos.tam != 0) itens = no.filhos.tam;
+    se(itens > maximos[nivel]) maximos[nivel] = itens;
+    por(int i = 0; i < no.filhos.tam; i++) medirLista(no.filhos[i], nivel + 1, maximos);
+}
+
+// põe a árvore em listaInicial na ordem do array achatado, completando com zero o que faltar até a dimensão do nível.
+nulo Analisador.achatarLista(NoListaArray* no, int nivel, Vetor<int>* dimensoes, DeclaracaoVariavel* decl, bool elementoEspaco) {
+    bool ultimo = (nivel + 1 == dimensoes.tam);
+    int lidos = no.filhos.tam;
+    se(ultimo) {
+        lidos = no.valores.tam;
+        por(int i = 0; i < no.valores.tam; i++) decl.listaInicial.add(no.valores[i]);
+    } senao {
+        por(int i = 0; i < no.filhos.tam; i++) achatarLista(no.filhos[i], nivel + 1, dimensoes, decl, elementoEspaco);
+    }
+    int faltam = (dimensoes[nivel] - lidos) * tamanhoDoBloco(dimensoes, nivel);
+    se(faltam > 0 && elementoEspaco) erro("em array de espaço, cada linha da lista precisa ter todos os elementos");
+    por(int i = 0; i < faltam; i++) decl.listaInicial.add(montarNumeroLiteral("0"));
+}
+
+// lista de inicialização de um array multidimensional(o '{' de fora já foi consumido). As dimensões sem número("int[][] m", "int[][3] m") são medidas na lista:
+// valem o maior tamanho que aparece naquele nível. Devolve em "dimensoes" os tamanhos finais e deixa a lista achatada em decl.listaInicial.
+nulo Analisador.analisarListaDimensoes(DeclaracaoVariavel* decl, Vetor<int>* dimensoes, bool elementoEspaco) {
+    NoListaArray raiz = lerNivelLista(0, dimensoes.tam);
+    Vetor<int> maximos;
+    por(int k = 0; k < dimensoes.tam; k++) maximos.add(0);
+    medirLista(raiz, 0, maximos);
+    por(int k = 0; k < dimensoes.tam; k++) {
+        se(dimensoes[k] < 0) dimensoes[k] = maximos[k];
+        senao se(maximos[k] > dimensoes[k]) erro("a lista de inicialização tem mais valores que a dimensão do array");
+    }
+    achatarLista(raiz, 0, dimensoes, decl, elementoEspaco);
+    decl.temLista = verdade;
 }
 
 // analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
@@ -74,12 +138,19 @@ DeclaracaoVariavel Analisador.analisarDeclaracaoVariavelBase(bool global) {
     bool ehArray = falso;
     bool tamanhoInferido = falso;
     int tamArray = 0;
-    se(verificar(TipoToken.ABRE_COLCHETE)) {
+    Vetor<int> dimensoes;
+    enq(verificar(TipoToken.ABRE_COLCHETE)) {
         pos++;
-        se(verificar(TipoToken.FECHA_COLCHETE)) tamanhoInferido = verdade;
-        senao tamArray = Numeros.valorInt(consumir(TipoToken.NUMERO, "esperado tamanho do array").valor);
+        se(verificar(TipoToken.FECHA_COLCHETE)) dimensoes.add(-1);
+        senao dimensoes.add(Numeros.valorInt(consumir(TipoToken.NUMERO, "esperado tamanho do array").valor));
         consumir(TipoToken.FECHA_COLCHETE, "esperado ']' após tamanho do array");
         ehArray = verdade;
+    }
+    se(ehArray) {
+        por(int k = 0; k < dimensoes.tam; k++) {
+            se(dimensoes[k] < 0) tamanhoInferido = verdade;
+        }
+        tamArray = dimensoes[0] < 0 ? 0 : dimensoes[0];
     }
     Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da variável");
     decl.nome = nome.valor;
@@ -92,24 +163,33 @@ DeclaracaoVariavel Analisador.analisarDeclaracaoVariavelBase(bool global) {
         }
     }
     se(ehArray) {
-        decl.tamArray = tamArray;
+        bool elementoEspaco = (decl.tipo == TipoVariavel.ESPACO);
+        int tamLinha = tamanhoDoBloco(dimensoes, 0);
+        decl.tamArray = tamArray * tamLinha;
         // "car*[N]" é um array de textos(car**); os demais ponteiros não têm array
         TipoVariavel tipoArray = decl.tipo == TipoVariavel.CAR_PONTEIRO ? TipoVariavel.CAR_PONTEIRO2 : ponteiroDoTipo(decl.tipo);
         se(decl.tipo == TipoVariavel.ESPACO) {
-            // "estatico Nome[] x = { {...}, ... };": array de espaço por valor, só global. Fica como ponteiro pro primeiro elemento
-            se(!global) erro("array de espaço só vale como 'estatico' global");
+            // "Nome[] x = { {...}, ... };": array de espaço por valor(local ou estatico global). Fica como ponteiro pro primeiro elemento
             tipoArray = TipoVariavel.ESPACO_PONTEIRO;
         }
         se(tipoArray == decl.tipo) erro("array só aceita int, longo, car, car*, bool, byte, curto, flu ou dobro");
         decl.tipo = tipoArray;
         decl.ehArray = verdade;
+        se(dimensoes.tam > 1) decl.dimensoes = dimensoes;
         se(verificar(TipoToken.IGUAL)) {
             // "flu[2] x = { 1f, 1f };": cada valor vira uma escrita no elemento; os que faltam ficam zerados
             pos++;
             consumir(TipoToken.ABRE_CHAVE, "array só pode ser inicializado com uma lista: { valor1, valor2, ... }");
-            analisarListaInicial(decl);
-            se(tamanhoInferido) decl.tamArray = decl.listaInicial.tam;
-            senao se(decl.listaInicial.tam > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
+            se(dimensoes.tam > 1) {
+                // "int[2][3] m = { {1, 2, 3}, {4, 5, 6} };" ou "int[][] m = {...}": achatado em listaInicial, linha curta completada com zero
+                analisarListaDimensoes(decl, dimensoes, elementoEspaco);
+                decl.dimensoes = dimensoes;
+                decl.tamArray = dimensoes[0] * tamanhoDoBloco(dimensoes, 0);
+            } senao {
+                analisarListaInicial(decl);
+                se(tamanhoInferido) decl.tamArray = decl.listaInicial.tam;
+                senao se(decl.listaInicial.tam > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
+            }
         } senao se(tamanhoInferido) {
             erro("array sem tamanho precisa de lista de inicialização: 'tipo[] nome = { ... }'");
         } senao se(decl.ehFinal) {
@@ -184,7 +264,7 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
     longo proximo = 0;
     enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
         Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado o nome da constante do enum");
-        se(Algo.procurar<Texto>(nomes[0], nomes[nomes.tam - 1], nome.valor) != nomes[nomes.tam - 1]) {
+        se(Algo.procurar<Texto, Texto>(nomes[0], nomes[nomes.tam - 1], nome.valor) != nomes[nomes.tam - 1]) {
             pos--;
             erro("constante repetida no enum");
         }
@@ -209,7 +289,7 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
                 se(profundidade == 0 && substituirNomes == falso) pare; // enum aninhado: a troca acaba no '}' que fecha o #espaco/#classe dele
                 profundidade--;
             }
-            se(t.tipo != TipoToken.IDENTIFICADOR || t.valor != nomeEnum) continue;
+            se(t.tipo != TipoToken.IDENTIFICADOR || !texcomp(t.valor, nomeEnum)) continue;
             se(i > 0 && tokens[i - 1].tipo == TipoToken.ENUM) continue; // "enum Nome": é a declaração de outro enum, não um uso do tipo
             se(i > 0 && tokens[i - 1].tipo == TipoToken.PONTO) continue; // "x.Nome" é campo, não o tipo
             se(i + 1 < tokens.tam && tokens[i + 1].tipo == TipoToken.PONTO) continue; // "Nome.A" quem troca é o Preprocessador
@@ -222,7 +302,7 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
         Token* t = tokens[i];
         se(t.tipo != TipoToken.IDENTIFICADOR) continue;
         se(i > 0 && tokens[i - 1].tipo == TipoToken.PONTO) continue; // "x.NOME" é campo, não a constante
-        int achado = Algo.procurar<Texto>(nomes[0], nomes[nomes.tam - 1], t.valor);
+        int achado = Algo.procurar<Texto, Texto>(nomes[0], nomes[nomes.tam - 1], t.valor);
         se(achado == nomes[nomes.tam - 1]) continue;
         t.valor = Texto.converter<longo>(valores[achado - nomes[0]]);
         t.tipo = TipoToken.NUMERO;

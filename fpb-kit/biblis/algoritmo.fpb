@@ -1,11 +1,9 @@
 // ~algoritmo.fpb
 #classe Algo {
-    estatico int procurar<T>(T* v, int tam, T valor) {
-        por(int i = 0; i < tam; i++) {
-            se(v[i] == valor) {
-                retorne i;
-            }
+    estatico E procurar<E, V>(E* p, E u, V* v) {
+        por(; @p != @u; ++p) {
+            se(p == v) pare;
         }
-        retorne -1;
+        retorne p;
     }
 }

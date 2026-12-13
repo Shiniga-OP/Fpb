@@ -1,4 +1,6 @@
 // ~texs.fpb
+#incluir "mat.fpb"
+
 #classe Texto {
     representante car* dados;
     longo tam;
@@ -19,6 +21,11 @@
     }
 
     nulo preencher(car* lit) {
+        se(lit == 0) {
+            este.dados = 0;
+            este.tam = 0;
+            retorne;
+        }
         longo n = textam(lit);
         car* buf = malocar(n + 1);
         por(longo i = 0; i <= n; i++) buf[i] = lit[i];
@@ -361,10 +368,10 @@ nulo longotex(longo numero, car* buffer) {
         dobro r = (dobro)mant;
         se(mant != 0) {
             se(!truncou && mant <= 9007199254740992 && exp10 >= -22 && exp10 <= 22) {
-                se(exp10 > 0) r *= pot10(exp10);
-                senao se(exp10 < 0) r /= pot10(0 - exp10);
+                se(exp10 > 0) r *= Mat.pot10(exp10);
+                senao se(exp10 < 0) r /= Mat.pot10(0 - exp10);
             } senao {
-                dobro p22 = pot10(22);
+                dobro p22 = Mat.pot10(22);
                 enq(exp10 > 22) {
                     r *= p22;
                     exp10 -= 22;
@@ -373,8 +380,8 @@ nulo longotex(longo numero, car* buffer) {
                     r /= p22;
                     exp10 += 22;
                 }
-                se(exp10 > 0) r *= pot10(exp10);
-                senao se(exp10 < 0) r /= pot10(0 - exp10);
+                se(exp10 > 0) r *= Mat.pot10(exp10);
+                senao se(exp10 < 0) r /= Mat.pot10(0 - exp10);
             }
         }
         se(negativo) r = -r;
@@ -500,4 +507,15 @@ nulo longotex(longo numero, car* buffer) {
         se(c >= 'A' && c <= 'F') retorne c - 'A' + 10;
         retorne -1;
     }
+}
+
+// junta dois textos num texto novo(alocado com malocar; quem chama libera com mliberar, ou deixa vazar)
+car* texjuntar(car* a, car* b) {
+    longo na = textam(a);
+    longo nb = textam(b);
+    car* r = malocar(na + nb + 1);
+    por(longo i = 0; i < na; i++) r[i] = a[i];
+    por(longo i = 0; i < nb; i++) r[na + i] = b[i];
+    r[na + nb] = 0;
+    retorne r;
 }

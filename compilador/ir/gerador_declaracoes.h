@@ -20,6 +20,10 @@ inline void GeradorIR::gravarListaNosCampos(const DeclaracaoVariavel& decl, int 
 inline void GeradorIR::gerarDeclaracaoArray(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(decl.tamArray <= 0) falhar("Array precisa ter tamanho maior que zero");
     ctx.variaveisLocais.definirComSlot(decl.nome, referenciaSlot, slot);
+    if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && referenciaSlot.idEspaco >= 0) {
+        gerarDeclaracaoArrayEspaco(decl, slot, referenciaSlot, saida, ctx);
+        return;
+    }
     reservarNoFrame(decl.tamArray * larguraElementoApontado(decl.tipo), slot, saida);
     if(!decl.temLista) return;
     for(int i = 0; i < decl.tamArray; i++) {
@@ -29,6 +33,49 @@ inline void GeradorIR::gerarDeclaracaoArray(const DeclaracaoVariavel& decl, int 
         valor = converterParaTipo(valor, referenciaSlot.elementoFlutuante, referenciaSlot.larguraElemento, saida, ctx);
         if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = referenciaSlot.larguraElemento;
         empurrarEscritaIndexada(saida, referenciaSlot, imediatoInt(i), valor);
+    }
+}
+
+// "Nome[N] v;" e "Nome[N] v = { {a, b}, {c, d} };" dentro de função: os N corpos ficam em sequência no frame e "v" guarda o endereço do primeiro("v[i]" anda de tamDoEspaco em tamDoEspaco).
+// Cada campo é gravado na hora(o que a lista não cobre fica zero). Espaço com construtor, destrutor ou campo por valor não vale aqui: nenhum deles seria chamado.
+inline void GeradorIR::gerarDeclaracaoArrayEspaco(const DeclaracaoVariavel& decl, int slot, ArgumentoIR referenciaSlot, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    int id = referenciaSlot.idEspaco;
+    const DeclaracaoEspaco& espaco = *espacos.declaracoes[id];
+    if(espaco.ehInterface) {
+        falhar("'", espaco.nome, "' é #interface: não existe array de corpos dela");
+    }
+    if(temConstrutor(id) || espacoTemDestrutor(id)) {
+        falhar("Array '", decl.nome, "': espaço '", espaco.nome, "' com construtor ou destrutor ainda não é suportado em array local");
+    }
+    if(decl.listaInicial.size() > (size_t)decl.tamArray) {
+        falhar("Array '", decl.nome, "': a lista tem mais itens que o tamanho do array");
+    }
+    int total = totalCampos(id);
+    reservarNoFrame(decl.tamArray * tamDoEspaco(id), slot, saida);
+    for(int j = 0; j < decl.tamArray; j++) {
+        const std::vector<Expressao>* itens = nullptr;
+        if(j < (int)decl.listaInicial.size()) {
+            if(decl.listaInicial[j].tipo != Expressao::Tipo::LISTA) {
+                falhar("Array '", decl.nome, "': cada item do array de espaço precisa ser uma lista '{ ... }'");
+            }
+            itens = &decl.listaInicial[j].argumentosFuncao;
+            if((int)itens->size() > total) {
+                falhar("Array '", decl.nome, "': item com mais valores que os ", total, " campo(s) de '", espaco.nome, "'");
+            }
+        }
+        ArgumentoIR elemento = enderecoDoElementoEspaco(referenciaSlot, imediatoInt(j), saida, ctx);
+        emitirGravarTabela(elemento, id, saida, ctx);
+        for(int k = 0; k < total; k++) {
+            int posCampo;
+            TipoVariavel tipoCampo;
+            posicaoDoCampo(id, campoDoIndice(id, k).nome.c_str(), &posCampo, &tipoCampo);
+            if(tipoCampo == TipoVariavel::ESPACO) {
+                falhar("Array '", decl.nome, "': campo de espaço por valor ainda não é suportado em array local");
+            }
+            ArgumentoIR valor = itens && k < (int)itens->size() ? resolverExpressao((*itens)[k], saida, ctx) : imediatoInt(0);
+            valor = converterParaTipo(valor, tipoEhFlutuante(tipoCampo), larguraDoTipo(tipoCampo), saida, ctx);
+            emitirEscritaCampo(elemento, posCampo, tipoCampo, valor, saida);
+        }
     }
 }
 

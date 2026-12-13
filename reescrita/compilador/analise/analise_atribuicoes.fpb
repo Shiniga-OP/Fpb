@@ -1,0 +1,60 @@
+// compilador/analise/analise_atribuicoes.fpb
+
+// "x op= e", "x++" e "x--": devolve "lido OP operando", com o token do operador já consumido. Em "++"/"--" o operando é 1; senão é a expressão que vem a seguir.
+Expressao Analisador.montarOperacaoComposta(TipoToken op, Expressao* lido) {
+    bool incremento = op == TipoToken.MAIS_MAIS || op == TipoToken.MENOS_MENOS;
+    Expressao operando;
+    se(incremento) operando = montarNumeroLiteral("1");
+    senao operando = analisarExpressaoAditiva();
+    retorne montarBinaria(operadorDaAtribuicaoComposta(op), expressaoNova(lido[0]), expressaoNova(operando));
+}
+
+// monta "destino = destino OP 1" (nó ATRIBUICAO, que devolve o valor NOVO).
+Expressao Analisador.montarIncremento(Expressao* destino, OperadorAritmetico op) {
+    se(!ehExpressaoPura(destino)) erro("'++'/'--' não aceita destino com efeito colateral (ex: a[f()]++ ou a[i++]++): use uma variável auxiliar");
+    Expressao soma = montarBinaria(op, expressaoNova(destino[0]), expressaoNova(montarNumeroLiteral("1")));
+    retorne montarAtribuicao(expressaoNova(destino[0]), expressaoNova(soma));
+}
+
+// "x++" / "x--" pós-fixo: devolve o valor ANTIGO, ou seja, "(x = x + 1) - 1".
+Expressao Analisador.analisarPosfixo(Expressao base) {
+    se((verificar(TipoToken.MAIS_MAIS) || verificar(TipoToken.MENOS_MENOS)) && ehDestinoAtribuicao(@base)) {
+        bool soma = verificar(TipoToken.MAIS_MAIS);
+        pos++;
+        OperadorAritmetico op = OperadorAritmetico.SUBTRACAO;
+        OperadorAritmetico inverso = OperadorAritmetico.SOMA;
+        se(soma) {
+            op = OperadorAritmetico.SOMA;
+            inverso = OperadorAritmetico.SUBTRACAO;
+        }
+        Expressao atrib = montarIncremento(@base, op);
+        retorne montarBinaria(inverso, expressaoNova(atrib), expressaoNova(montarNumeroLiteral("1")));
+    }
+    retorne base;
+}
+
+// analisa: nome = expressao;
+Reatribuicao Analisador.analisarReatribuicao() {
+    Reatribuicao reat;
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da variável");
+    reat.nome = nome.valor;
+    TipoToken op = atual().tipo;
+    se(op == TipoToken.IGUAL) {
+        pos++;
+        reat.valor = analisarExpressaoAditiva();
+    } senao se(ehTokenReatribuicao(op)) {
+        // "x += e" vira "x = x + e"; "x++" vira "x = x + 1" (idem pra -=, -- e os de bit: &=, |=, ^=, <<=, >>=): sem nó novo na AST.
+        pos++;
+        Expressao lido = montarIdentificador(reat.nome);
+        reat.valor = montarOperacaoComposta(op, @lido);
+    } senao {
+        erro("esperado '=', '+=', '*=', '%=', '/=', '-=', '&=', '|=', '^=', '<<=', '>>=', '++' ou '--' na reatribuição");
+    }
+    pularPontoVirgula();
+    retorne reat;
+}
+
+// true se "tipo" pode vir logo depois do nome numa reatribuição: =, +=, -=, ++, --, &=, |=, ^=, <<=, >>=.
+bool Analisador.ehTokenReatribuicao(TipoToken tipo) {
+    retorne tipo == TipoToken.IGUAL || tipo == TipoToken.MAIS_IGUAL || tipo == TipoToken.MENOS_IGUAL || tipo == TipoToken.MAIS_MAIS || tipo == TipoToken.MENOS_MENOS || ehAtribuicaoComposta(tipo);
+}

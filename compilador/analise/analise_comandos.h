@@ -56,6 +56,12 @@ inline Comando Analisador::analisarComandoSemPosicao() {
         comando.comandoApagar = analisarApagar();
         return comando;
     }
+    if(verificar(TipoToken::MAIS_MAIS) || verificar(TipoToken::MENOS_MENOS)) {
+        comando.tipo = Comando::Tipo::EXPRESSAO;
+        comando.expressao = analisarIncrementoPrefixo();
+        pularPontoVirgula();
+        return comando;
+    }
     if(verificar(TipoToken::ESCREVER_REG)) {
         comando.tipo = Comando::Tipo::EXPRESSAO;
         comando.expressao = analisarPrimariaSemPosfixo();

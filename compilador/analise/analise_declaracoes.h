@@ -17,13 +17,13 @@ inline void Analisador::analisarListaInicial(DeclaracaoVariavel& decl) {
 inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavel(bool global) {
     size_t inicio = pos;
     DeclaracaoVariavel decl = analisarDeclaracaoVariavelBase(global);
-    declaracoesVistas.push_back({decl.nome, decl.ehArray ? decl.tamArray : -1, inicio});
+    declaracoesVistas.push_back({decl.nome, decl.ehArray ? decl.tamArray : -1, inicio, decl.dimensoes});
     return decl;
 }
 
-// tamanho do array "nome" visível em "posUso"(a declaração mais recente cujo escopo ainda não fechou), ou -1 se "nome" não é array ali.
+// declaração de "nome" visível em "posUso"(a mais recente cujo escopo ainda não fechou), ou nullptr se não há.
 // Uma declaração sai de vista quando aparece um '}' sem '{' correspondente entre ela e o uso.
-inline int Analisador::tamanhoDeArrayVisivel(const std::string& nome, size_t posUso) {
+inline const DeclaracaoRegistrada* Analisador::declaracaoVisivel(const std::string& nome, size_t posUso) {
     for(size_t k = declaracoesVistas.size(); k > 0; k--) {
         const DeclaracaoRegistrada& vista = declaracoesVistas[k - 1];
         if(vista.nome != nome) continue;
@@ -37,9 +37,68 @@ inline int Analisador::tamanhoDeArrayVisivel(const std::string& nome, size_t pos
                 break;
             }
         }
-        if(visivel) return vista.tamArray;
+        if(visivel) return &vista;
     }
-    return -1;
+    return nullptr;
+}
+
+// tamanho do array "nome" visível em "posUso", ou -1 se "nome" não é array ali(em array multidimensional, o total de elementos).
+inline int Analisador::tamanhoDeArrayVisivel(const std::string& nome, size_t posUso) {
+    const DeclaracaoRegistrada* vista = declaracaoVisivel(nome, posUso);
+    return vista ? vista->tamArray : -1;
+}
+
+// lê um nível da lista de um array multidimensional(o '{' dele já foi consumido) e consome o '}' que o fecha.
+// Os níveis acima do último são listas de '{ ... }'; o último é a lista de valores.
+inline NoListaArray Analisador::lerNivelLista(size_t nivel, size_t total) {
+    NoListaArray no;
+    bool ultimo = nivel + 1 == total;
+    while(!verificar(TipoToken::FECHA_CHAVE) && !verificar(TipoToken::FIM_ARQUIVO)) {
+        if(ultimo) {
+            no.valores.push_back(analisarExpressaoAditiva());
+        } else {
+            consumir(TipoToken::ABRE_CHAVE, "esperado '{' para a linha da lista de inicialização do array multidimensional");
+            no.filhos.push_back(lerNivelLista(nivel + 1, total));
+        }
+        if(verificar(TipoToken::VIRGULA)) pos++;
+    }
+    consumir(TipoToken::FECHA_CHAVE, "esperado '}' para fechar a lista de inicialização");
+    return no;
+}
+
+// maior quantidade de itens que algum nó de cada nível tem: é o tamanho das dimensões que ficaram sem número.
+inline void medirLista(const NoListaArray& no, size_t nivel, std::vector<int>& maximos) {
+    int itens = no.filhos.empty() ? (int)no.valores.size() : (int)no.filhos.size();
+    if(itens > maximos[nivel]) maximos[nivel] = itens;
+    for(const NoListaArray& filho : no.filhos) medirLista(filho, nivel + 1, maximos);
+}
+
+// põe a árvore em listaInicial na ordem do array achatado, completando com zero o que faltar até a dimensão do nível.
+inline void Analisador::achatarLista(const NoListaArray& no, size_t nivel, const std::vector<int>& dimensoes, DeclaracaoVariavel& decl, bool elementoEspaco) {
+    bool ultimo = nivel + 1 == dimensoes.size();
+    int lidos = ultimo ? (int)no.valores.size() : (int)no.filhos.size();
+    if(ultimo) {
+        for(const Expressao& valor : no.valores) decl.listaInicial.push_back(valor);
+    } else {
+        for(const NoListaArray& filho : no.filhos) achatarLista(filho, nivel + 1, dimensoes, decl, elementoEspaco);
+    }
+    int faltam = (dimensoes[nivel] - lidos) * tamanhoDoBloco(dimensoes, nivel);
+    if(faltam > 0 && elementoEspaco) erro("em array de espaço, cada linha da lista precisa ter todos os elementos");
+    for(int i = 0; i < faltam; i++) decl.listaInicial.push_back(montarNumeroLiteral("0"));
+}
+
+// lista de inicialização de um array multidimensional(o '{' de fora já foi consumido). As dimensões sem número("int[][] m", "int[][3] m") são medidas na lista:
+// valem o maior tamanho que aparece naquele nível. Devolve em "dimensoes" os tamanhos finais e deixa a lista achatada em decl.listaInicial.
+inline void Analisador::analisarListaDimensoes(DeclaracaoVariavel& decl, std::vector<int>& dimensoes, bool elementoEspaco) {
+    NoListaArray raiz = lerNivelLista(0, dimensoes.size());
+    std::vector<int> maximos(dimensoes.size(), 0);
+    medirLista(raiz, 0, maximos);
+    for(size_t k = 0; k < dimensoes.size(); k++) {
+        if(dimensoes[k] < 0) dimensoes[k] = maximos[k];
+        else if(maximos[k] > dimensoes[k]) erro("a lista de inicialização tem mais valores que a dimensão do array");
+    }
+    achatarLista(raiz, 0, dimensoes, decl, elementoEspaco);
+    decl.temLista = true;
 }
 
 // analisa: int nome = expressao; ou car nome = expressao;(caractere) ou car* nome = expressao;(ponteiro de texto)
@@ -69,12 +128,19 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
     bool ehArray = false;
     bool tamanhoInferido = false;
     int tamArray = 0;
-    if(verificar(TipoToken::ABRE_COLCHETE)) {
+    std::vector<int> dimensoes;
+    while(verificar(TipoToken::ABRE_COLCHETE)) {
         pos++;
-        if(verificar(TipoToken::FECHA_COLCHETE)) tamanhoInferido = true;
-        else tamArray = atoi(consumir(TipoToken::NUMERO, "esperado tamanho do array").valor.c_str());
+        if(verificar(TipoToken::FECHA_COLCHETE)) dimensoes.push_back(-1);
+        else dimensoes.push_back(atoi(consumir(TipoToken::NUMERO, "esperado tamanho do array").valor.c_str()));
         consumir(TipoToken::FECHA_COLCHETE, "esperado ']' após tamanho do array");
         ehArray = true;
+    }
+    if(ehArray) {
+        for(size_t k = 0; k < dimensoes.size(); k++) {
+            if(dimensoes[k] < 0) tamanhoInferido = true;
+        }
+        tamArray = dimensoes[0] < 0 ? 0 : dimensoes[0];
     }
     const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado nome da variável");
     decl.nome = nome.valor;
@@ -87,24 +153,33 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
         }
     }
     if(ehArray) {
-        decl.tamArray = tamArray;
+        bool elementoEspaco = decl.tipo == TipoVariavel::ESPACO;
+        int tamLinha = tamanhoDoBloco(dimensoes, 0);
+        decl.tamArray = tamArray * tamLinha;
         // "car*[N]" é um array de textos(car**); os demais ponteiros não têm array
         TipoVariavel tipoArray = decl.tipo == TipoVariavel::CAR_PONTEIRO ? TipoVariavel::CAR_PONTEIRO2 : ponteiroDoTipo(decl.tipo);
         if(decl.tipo == TipoVariavel::ESPACO) {
-            // "estatico Nome[] x = { {...}, ... };": array de espaço por valor, só global. Fica como ponteiro pro primeiro elemento
-            if(!global) erro("array de espaço só vale como 'estatico' global");
+            // "Nome[] x = { {...}, ... };": array de espaço por valor(local ou estatico global). Fica como ponteiro pro primeiro elemento
             tipoArray = TipoVariavel::ESPACO_PONTEIRO;
         }
         if(tipoArray == decl.tipo) erro("array só aceita int, longo, car, car*, bool, byte, curto, flu ou dobro");
         decl.tipo = tipoArray;
         decl.ehArray = true;
+        if(dimensoes.size() > 1) decl.dimensoes = dimensoes;
         if(verificar(TipoToken::IGUAL)) {
             // "flu[2] x = { 1f, 1f };": cada valor vira uma escrita no elemento; os que faltam ficam zerados
             pos++;
             consumir(TipoToken::ABRE_CHAVE, "array só pode ser inicializado com uma lista: { valor1, valor2, ... }");
-            analisarListaInicial(decl);
-            if(tamanhoInferido) decl.tamArray = decl.listaInicial.size();
-            else if((int)decl.listaInicial.size() > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
+            if(dimensoes.size() > 1) {
+                // "int[2][3] m = { {1, 2, 3}, {4, 5, 6} };" ou "int[][] m = {...}": achatado em listaInicial, linha curta completada com zero
+                analisarListaDimensoes(decl, dimensoes, elementoEspaco);
+                decl.dimensoes = dimensoes;
+                decl.tamArray = dimensoes[0] * tamanhoDoBloco(dimensoes, 0);
+            } else {
+                analisarListaInicial(decl);
+                if(tamanhoInferido) decl.tamArray = decl.listaInicial.size();
+                else if((int)decl.listaInicial.size() > tamArray) erro("a lista de inicialização tem mais valores que o tamanho do array");
+            }
         } else if(tamanhoInferido) {
             erro("array sem tamanho precisa de lista de inicialização: 'tipo[] nome = { ... }'");
         } else if(decl.ehFinal) {

@@ -210,6 +210,13 @@ inline Expressao Analisador::continuarCadeia(Expressao base) {
 
 // "[i]", "[i][j]"...: cada par de colchetes que vem agora vira uma INDEXACAO sobre "base".
 inline Expressao Analisador::analisarIndices(Expressao base) {
+    if(base.tipo == Expressao::Tipo::IDENTIFICADOR && verificar(TipoToken::ABRE_COLCHETE)) {
+        const DeclaracaoRegistrada* vista = declaracaoVisivel(base.valor, pos);
+        if(vista && vista->dimensoes.size() > 1) {
+            std::vector<int> dimensoes = vista->dimensoes;
+            return analisarIndicesMulti(base, dimensoes);
+        }
+    }
     while(verificar(TipoToken::ABRE_COLCHETE)) {
         pos++;
         Expressao indice = analisarExpressaoAditiva();
@@ -217,6 +224,23 @@ inline Expressao Analisador::analisarIndices(Expressao base) {
         base = montarIndexacao(base, indice);
     }
     return base;
+}
+
+// "m[i][j]" de um array declarado "T[N][M]" vira "m[i * M + j]"(com 3 dimensões: "(i * D1 + j) * D2 + k"). Os índices vêm todos juntos: não existe "linha" solta como ponteiro.
+inline Expressao Analisador::analisarIndicesMulti(Expressao base, const std::vector<int>& dimensoes) {
+    Expressao linear;
+    for(size_t k = 0; k < dimensoes.size(); k++) {
+        consumir(TipoToken::ABRE_COLCHETE, "array multidimensional precisa de um índice por dimensão: 'm[i][j]'");
+        Expressao indice = analisarExpressaoAditiva();
+        consumir(TipoToken::FECHA_COLCHETE, "esperado ']' apos indice");
+        if(k == 0) {
+            linear = indice;
+        } else {
+            Expressao tamanho = montarNumeroLiteral(std::to_string(dimensoes[k]).c_str());
+            linear = montarBinaria(OperadorAritmetico::SOMA, montarBinaria(OperadorAritmetico::MULTIPLICACAO, linear, tamanho), indice);
+        }
+    }
+    return montarIndexacao(base, linear);
 }
 
 // analisa "nome[indice]" como expressao de leitura(ex: "int b = txt[i];"

@@ -1,0 +1,42 @@
+// compilador/analise/analise_escolher.fpb
+
+// "escolher(valor) { caso a, b: ... caso c: ... senao: ... }": sem queda implícita entre casos.
+// (as variáveis do C++ "escolher" e "caso" viram "esc" e "umCaso": as duas são palavras reservadas)
+ComandoEscolher Analisador.analisarEscolher() {
+    pos++; // 'escolher'
+    ComandoEscolher esc;
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' depois de 'escolher'");
+    esc.valor = analisarExpressaoAditiva();
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' depois do valor do 'escolher'");
+    consumir(TipoToken.ABRE_CHAVE, "esperado '{' para abrir o 'escolher'");
+    enquanto(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        se(verificar(TipoToken.CASO)) {
+            pos++;
+            CasoEscolher umCaso;
+            umCaso.valores.add(analisarExpressaoSemTernario());
+            enquanto(verificar(TipoToken.VIRGULA)) {
+                pos++;
+                umCaso.valores.add(analisarExpressaoSemTernario());
+            }
+            consumir(TipoToken.DOIS_PONTOS, "esperado ':' depois dos valores do 'caso'");
+            analisarCorpoEscolher(@umCaso.corpo);
+            esc.casos.add(umCaso);
+        } senao se(verificar(TipoToken.SENAO)) {
+            se(esc.temPadrao) erro("o 'escolher' só pode ter um 'senao'");
+            pos++;
+            consumir(TipoToken.DOIS_PONTOS, "esperado ':' depois do 'senao'");
+            esc.temPadrao = verdade;
+            analisarCorpoEscolher(@esc.padrao);
+        } senao {
+            erro("esperado 'caso' ou 'senao' dentro do 'escolher'");
+        }
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar o 'escolher'");
+    retorne esc;
+}
+
+nulo Analisador.analisarCorpoEscolher(Vetor<Comando>* corpo) {
+    enquanto(!verificar(TipoToken.CASO) && !verificar(TipoToken.SENAO) && !verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        analisarComandoSeguro(corpo);
+    }
+}

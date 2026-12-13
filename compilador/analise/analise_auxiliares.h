@@ -34,6 +34,13 @@ inline Expressao montarIndexacao(const Expressao& base, const Expressao& indice)
     return e;
 }
 
+// quantos elementos do array achatado cada item do "nivel" ocupa: o produto das dimensões abaixo dele.
+inline int tamanhoDoBloco(const std::vector<int>& dimensoes, size_t nivel) {
+    int total = 1;
+    for(size_t k = nivel + 1; k < dimensoes.size(); k++) total *= dimensoes[k];
+    return total;
+}
+
 inline Expressao montarAtribuicao(const Expressao& destino, const Expressao& valor) {
     Expressao e;
     e.tipo = Expressao::Tipo::ATRIBUICAO;

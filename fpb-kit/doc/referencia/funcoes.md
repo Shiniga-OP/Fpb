@@ -41,22 +41,22 @@ Os nomes de função são únicos no programa inteiro, inclusive entre o arquivo
 |---|---|
 | `nulo inicio()` | nada |
 | `nulo inicio(int argc, car** argv)` | a quantidade de argumentos e o vetor deles |
-| `nulo inicio(int argc, car** argv, car** env)` | o mesmo, mais o vetor das variáveis de ambiente |
+| `nulo inicio(int argc, car** argv, car** amb)` | o mesmo, mais o vetor das variáveis de ambiente |
 
 ```
 #incluir "~impressao.fpb"
 #incluir "~texs.fpb"
 
-nulo inicio(int argc, car** argv, car** env) {
+nulo inicio(int argc, car** argv, car** amb) {
     por(int i = 0; i < argc; i++) {
         escreverl(argv[i]);
     }
-    car* casa = ambobter(env, "HOME");
+    car* casa = ambobter(amb, "HOME");
 }
 ```
 
 - `argv[0]` é o nome do programa, e `argv[i]` é um `car*`. O vetor `argv` termina em `0`.
-- `env` é um vetor de textos `nome=valor`, terminado em `0`. Para procurar uma variável pelo nome, use `ambobter` (veja `texs.md`).
+- `amb` é um vetor de textos `nome=valor`, terminado em `0`. Para procurar uma variável pelo nome, use `ambobter` (veja `texs.md`).
 - Só a **quantidade** de parâmetros é conferida (0, 2 ou 3): qualquer outra, como um parâmetro só, é erro. Os tipos não são conferidos, então use sempre `int` e `car**` para o programa receber os valores certos.
 
 ## Parâmetros
@@ -299,7 +299,7 @@ nulo inicio() {
 - `T` pode aparecer nos parâmetros, no retorno e no corpo, inclusive como `T*`.
 - Dentro do corpo, o nome da função sem `<...>` chama a mesma instância (recursão).
 - O corpo precisa fazer sentido para o tipo usado. O erro aponta para a linha da função genérica e diz qual instância o causou: `em 'maior' com T = int, usado em main.fpb:12:13`.
-- Métodos de classe também podem ser genéricos: `estatico Texto paraTex<T>(T n)`, chamado como `Texto.paraTex<longo>(5)`. O método precisa ter o corpo dentro da classe.
+- Métodos de classe também podem ser genéricos: `estatico Texto converter<T>(T n)`, chamado como `Texto.converter<longo>(5)`. O método precisa ter o corpo dentro da classe.
 - A função genérica precisa ter corpo: não existe declaração externa.
 - Anotações (`@exportar`, `@nua`, `@excecao`) não podem ser usadas em função genérica.
 
@@ -445,7 +445,7 @@ nulo contar() {
 - Uma função `final` com laço sem fim, ou com recursão profunda demais, só dá erro quando é chamada com argumentos constantes. A declaração em si só confere as restrições de sintaxe.
 - Uma chamada `final` com argumento constante é dobrada na compilação e não passa por `bl`: não há como colocar um ponto de parada nela.
 - `final` em função não vale para tamanho de array (`int[quadrado(4)] v;` ainda é erro: o tamanho precisa ser um número) nem para métodos de classe.
-- `inicio` com 1 parâmetro, ou com mais de 3, é erro. Com 2 ou 3 os tipos não são conferidos: use `int argc, car** argv` (e `car** env`).
+- `inicio` com 1 parâmetro, ou com mais de 3, é erro. Com 2 ou 3 os tipos não são conferidos: use `int argc, car** argv` (e `car** amb`).
 - Um programa sem `inicio` e sem nenhuma função `@exportar` dá o erro "Nenhuma função raiz".
 - No topo do arquivo, `final` com um `=` antes do primeiro `(` é uma constante global, e com `(` é uma função `final`.
 - Valor padrão é avaliado no escopo de quem chama, a cada chamada: `int f(int x = n)` usa o `n` que estiver visível em cada chamada, não o da função. Prefira literais e constantes `final`.

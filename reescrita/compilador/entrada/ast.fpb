@@ -144,7 +144,7 @@ bool tipoEhPonteiro(TipoVariavel tipo) {
 }
 
 // condição de um "se"/"enquanto". COMPARACAO: esquerda OP direita. E / OU: combinação de duas condições("&&" / "||").
-#espaco Condicao {
+#classe Condicao {
     enum Tipo { COMPARACAO, E, OU }
     int tipo;
     Expressao esquerda; // só COMPARACAO
@@ -166,7 +166,7 @@ Expressao criarAcessoCampo(Texto* base, Texto* campo) {
     Expressao e;
     e.tipo = Expressao.Tipo.ACESSO_CAMPO;
     e.valor = campo;
-    e.esquerda = criarIdentificador(base);
+    e.esquerda.criar(criarIdentificador(base));
     retorne e;
 }
 
@@ -179,6 +179,7 @@ Expressao criarAcessoCampo(Texto* base, Texto* campo) {
     ChamadaSistemaCrua chamadaSistemaInicial;
     bool ehArray;
     int tamArray;
+    Vetor<int> dimensoes; // "T[N][M]": só o analisador usa(o gerador vê o array achatado, com tamArray = N*M). Vazio = array simples
     Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO ou ESPACO_PONTEIRO
     Vetor<Expressao> listaInicial; // "Nome var = { e1, e2 };"
     bool ehFinal; // valor constante em tempo de compilação: a variável não ocupa slot

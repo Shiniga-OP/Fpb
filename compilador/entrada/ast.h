@@ -155,6 +155,7 @@ struct DeclaracaoVariavel {
     ChamadaSistemaCrua chamadaSistemaInicial;
     bool ehArray = false;
     int tamArray = 0;
+    std::vector<int> dimensoes; // "T[N][M]": só o analisador usa(o gerador vê o array achatado, com tamArray = N*M). Vazio = array simples
     std::string nomeEspaco; // nome do #espaco quando tipo == ESPACO ou ESPACO_PONTEIRO
     std::vector<Expressao> listaInicial; // "Nome var = { e1, e2 };"
     bool ehFinal = false; // valor constante em tempo de compilação: a variável não ocupa slot

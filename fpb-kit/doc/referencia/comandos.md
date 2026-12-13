@@ -42,7 +42,7 @@ q.lista[i].valor = 1;
 
 Os destinos válidos são uma variável, um campo (`p.x`), uma posição (`v[i]`) e combinações como `a.b[i].c`.
 
-Operadores compostos: `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`. Além deles, `++` e `--`. `a += e` equivale a `a = a + e`, e `a++` equivale a `a = a + 1`.
+Operadores compostos: `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`. Além deles, `++` e `--`, tanto posfixos (`i++`) quanto prefixos (`++i`), que como comando fazem a mesma coisa. `a += e` equivale a `a = a + e`, e `a++` equivale a `a = a + 1`.
 
 Em um destino com chamada de função dentro (como `v[f()] += 1` ou `v[f()]++`), os compostos e `++`/`--` são erro, porque o destino seria avaliado duas vezes. Use uma variável auxiliar.
 
@@ -125,7 +125,7 @@ por(int i = 0; i < 10; i++) {
 Forma: `por(inicio; condicao; passo) bloco`.
 
 - O início pode ser uma declaração ou uma atribuição, e pode ficar vazio.
-- O passo precisa ser uma atribuição (`i = i + 1`, `i += 1`, `i++`, `p.n++`) ou uma chamada de método (`it.proximo()`), e pode ficar vazio. Uma chamada de função comum não serve como passo.
+- O passo precisa ser uma atribuição (`i = i + 1`, `i += 1`, `i++`, `++i`, `--i`, `p.n++`) ou uma chamada de método (`it.proximo()`), e pode ficar vazio. Uma chamada de função comum não serve como passo.
 - A condição é obrigatória.
 - A variável declarada no início só existe dentro do `por`.
 
@@ -347,6 +347,7 @@ nulo avisar() {
 - Em `se(x = 5)`, a condição não é uma atribuição: não use `=` onde queria `==`.
 - `pare` dentro de um `se` sem `{ }` precisa ser o comando do `se`: em `se(x) a = 1; pare;`, o `pare` roda sempre.
 - `continue` dentro de um `se` sem `{ }` tem o mesmo cuidado do `pare`: em `se(x) a = 1; continue;`, o `continue` roda sempre.
+- `++x` e `--x` valem como comando e como passo do `por`. O valor é descartado, então `++i` e `i++` são equivalentes nesses lugares.
 - Em um `enquanto`, o `continue` não executa nenhum passo. Se o avanço da variável da condição fica depois dele, o laço pode ficar preso. No `por` isso não acontece, porque o passo sempre roda.
 - `pare` dentro de um `escolher` não sai do `escolher`: ele sai do laço de fora. Para encerrar só o `escolher`, basta terminar o corpo do `caso`, porque não há queda.
 - `pare`, `continue`, `escolher`, `caso`, `tentar`, `pegar` e `lancar` são palavras reservadas: não dá pra usar como nome de variável ou função.

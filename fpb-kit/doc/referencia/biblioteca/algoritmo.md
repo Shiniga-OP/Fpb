@@ -1,6 +1,6 @@
 # algoritmo.fpb
 
-A classe `Algo`, com algoritmos genéricos sobre vetores.
+A classe `Algo`, com algoritmos genéricos sobre sequências de espaços.
 
 ```
 #incluir "~algoritmo.fpb"
@@ -10,26 +10,36 @@ A classe `Algo`, com algoritmos genéricos sobre vetores.
 
 ## A classe `Algo`
 
-Os métodos são `estatico`: chame por `Algo.metodo<T>(...)`, sempre escrevendo o tipo.
+Os métodos são `estatico`: chame por `Algo.metodo<...>(...)`, sempre escrevendo os tipos.
 
 | Método | O que faz |
 |---|---|
-| `int procurar<T>(T* v, int tam, T valor)` | índice do primeiro elemento de `v` igual a `valor`, ou `-1` se não existe |
+| `E procurar<E, V>(E p, E u, V* v)` | percorre de `p` até `u` (sem incluir `u`) e devolve o primeiro `p` que é igual a `v`, ou `u` se nenhum for |
+
+`E` é o tipo do percurso e `V` é o tipo do elemento. O percurso avança com `++p` e para quando `p == u`, então `E` precisa ser um `Nome*` de espaço ou classe, em que `++p` anda um corpo inteiro (veja `operadores.md`).
 
 ```
-int[4] v = { 10, 20, 30, 20 };
-int a = Algo.procurar<int>(v, 4, 20);   // 1
-int b = Algo.procurar<int>(v, 4, 50);   // -1
+#espaco Ponto {
+    int x, y;
+}
+
+nulo inicio() {
+    Ponto* pontos = novo Ponto;
+    Ponto* alvo = pontos + 2;
+    Ponto* achado = Algo.procurar<Ponto*, Ponto>(pontos, pontos + 4, alvo);
+    se(achado != pontos + 4) {
+        escreverl("achou");
+    }
+}
 ```
 
-Com um `Vetor<T>`, passe o campo `dados` e o campo `tam`:
-
-```
-int i = Algo.procurar<Texto>(nomes.dados, nomes.tam, nome);
-```
+Aqui `E` é `Ponto*` e `V` é `Ponto`. O resultado é `alvo`, porque é o corpo da posição 2.
 
 ## Armadilhas
 
-- O resultado é um **índice**, não um ponteiro: compare com `-1`.
-- `tam` é a quantidade de elementos. Ele não é conferido contra o tamanho real do vetor.
-- A comparação é o `==` do tipo `T`. Com `car*`, ele compara endereços, não o conteúdo: para textos, use `texcomp`.
+- A comparação é `p == v`, entre **endereços**: ela procura o corpo que mora naquele endereço, e não um elemento com o mesmo conteúdo. Para comparar o conteúdo, escreva o laço com `p[i]` e compare os campos (textos, com `texcomp`).
+- O resultado é o próprio `p` (um ponteiro), e não um índice. Quando não acha, devolve `u`: compare com `u`, e não com `-1`.
+- `E` precisa ser `Nome*`. Com `int*`, `car*` e os outros ponteiros de valor, `++p` soma 1 **byte**, e o percurso não anda por elementos.
+- Se a classe de `E` tem o método `somar`, `p + n` chama o método em vez de avançar o ponteiro, e `u` costuma não ser calculável assim: monte `u` de outro jeito, ou use `p[i]`.
+- `p` e `u` precisam apontar para o mesmo bloco, com `u` depois de `p`: se `u` ficar antes, o laço só termina fora do bloco.
+- Os tipos são sempre escritos na chamada: `Algo.procurar(a, b, c)` não existe. Se a instância não é usada, o erro do corpo nem aparece (veja `funcoes.md`).

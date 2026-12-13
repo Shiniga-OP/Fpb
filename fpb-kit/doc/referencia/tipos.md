@@ -43,7 +43,7 @@ car* texto = "ola";
 car primeira = texto[0];
 ```
 
-`car**` existe para os argumentos de `inicio` (`car** argv`, `car** env`: veja `funcoes.md`) e para vetores de textos. `argv[1]` é um `car*`, e `argv[1][0]` é o primeiro caractere dele. Qualquer outro ponteiro duplo (`int**`, `Nome**`) é erro.
+`car**` existe para os argumentos de `inicio` (`car** argv`, `car** amb`: veja `funcoes.md`) e para vetores de textos. `argv[1]` é um `car*`, e `argv[1][0]` é o primeiro caractere dele. Qualquer outro ponteiro duplo (`int**`, `Nome**`) é erro.
 
 `nulo` sozinho não é tipo de valor: serve apenas como tipo de retorno (função sem retorno) ou em `nulo*`. Em uma expressão, `nulo` vale 0.
 

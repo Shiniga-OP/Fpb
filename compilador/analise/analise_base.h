@@ -210,7 +210,10 @@ inline void Analisador::sincronizar(size_t inicio, bool topo) {
             if(parenteses > 0) parenteses--;
         } else if(t == TipoToken::FECHA_CHAVE) {
             if(chaves > 0) chaves--;
-            if(chaves == 0 && parenteses == 0) return;
+            if(chaves == 0 && parenteses == 0) {
+                pularPontoVirgula(); // "T x = { ... };": o ';' depois do '}' é do mesmo comando, senão vira um segundo erro
+                return;
+            }
         } else if(t == TipoToken::PONTO_VIRGULA && chaves == 0 && parenteses == 0) {
             return;
         }

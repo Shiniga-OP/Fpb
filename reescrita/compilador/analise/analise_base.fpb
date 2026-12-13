@@ -57,7 +57,7 @@ Programa* Analisador.analisar() {
             } senao se(ehAnotacao("alinhado")) {
                 pos += 2;
                 consumir(TipoToken.ABRE_PARENTESE, "esperado '(' depois de '@alinhado'");
-                int alinhamento = Numeros.valorint(consumir(TipoToken.NUMERO, "esperado o alinhamento em bytes, ex: @alinhado(2048)").valor);
+                int alinhamento = Numeros.valorInt(consumir(TipoToken.NUMERO, "esperado o alinhamento em bytes, ex: @alinhado(2048)").valor);
                 int resto = alinhamento & (alinhamento - 1);
                 se(alinhamento <= 0 || resto != 0) {
                     pos--;
@@ -219,7 +219,10 @@ nulo Analisador.sincronizar(int inicio, bool topo) {
             se(parenteses > 0) parenteses--;
         } senao se(t == TipoToken.FECHA_CHAVE) {
             se(chaves > 0) chaves--;
-            se(chaves == 0 && parenteses == 0) retorne;
+            se(chaves == 0 && parenteses == 0) {
+                pularPontoVirgula(); // "T x = { ... };": o ';' depois do '}' é do mesmo comando, senão vira um segundo erro
+                retorne;
+            }
         } senao se(t == TipoToken.PONTO_VIRGULA && chaves == 0 && parenteses == 0) {
             retorne;
         }

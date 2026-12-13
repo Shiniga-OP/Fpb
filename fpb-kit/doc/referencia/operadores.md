@@ -49,6 +49,32 @@ Como `&`, `|` e `^` são mais fortes que a comparação, `a & 1 == 0` lê-se `(a
 - Se um dos lados é `flu` ou `dobro`, o outro é convertido.
 - Texto literal não pode ser comparado.
 
+### Comparação de ponteiros
+
+Quando **os dois lados** são ponteiros de valor (`int*`, `longo*`, `curto*`, `byte*`, `car*`, `bool*`, `flu*`, `dobro*`, `nulo*`), a comparação é feita pelo **conteúdo**: o compilador lê o elemento para onde cada ponteiro aponta e compara os dois valores. Vale para os seis operadores, e a leitura tem a largura e o sinal do elemento.
+
+```
+int[2] a = { 7, 7 };
+int* p = a;
+int* q = p + 1;
+se(p == q) { }
+```
+
+Aqui `p == q` é verdadeiro, porque `p[0]` e `q[0]` valem 7, mesmo que os endereços sejam diferentes.
+
+Para comparar os **endereços**, use `@` em um dos lados (ou nos dois, por clareza): `@p == @q` compara onde `p` e `q` apontam, e `@p != @fim` serve de teste de fim de laço.
+
+```
+por(; @p != @fim; ++p) {
+    se(p == alvo) pare;
+}
+```
+
+- Não mudam, e comparam o endereço como sempre: `Nome*` (espaço ou classe), `nulo` e qualquer número. `p != nulo` e `se(p)` continuam testando se o ponteiro é nulo.
+- Misturar um ponteiro de valor com um número (`p == 5`) também não lê o conteúdo: o ponteiro entra como endereço.
+- `nulo*` entra na regra e lê 1 byte por elemento, como em `p[i]` (veja `tipos.md`). Para comparar endereços de `nulo*`, use `@`.
+- Os dois lados são lidos antes da comparação. Se o ponteiro não aponta para memória válida, a leitura falha como qualquer `p[0]`.
+
 ## Lógicos
 
 | Operador | Significado |
@@ -82,7 +108,11 @@ Um número negativo escrito direto (`-5`) já é um literal, sem conta.
 | `x++` | o valor antigo | `(x = x + 1) - 1` |
 | `x--` | o valor antigo | `(x = x - 1) + 1` |
 
+Como comando (inclusive no passo do `por`), `++x;` e `x++;` são equivalentes, porque o valor é descartado.
+
 O destino pode ser uma variável, um campo ou uma posição de array. Se o destino tem chamada de função dentro (`v[f()]++`), é erro, porque seria avaliado duas vezes.
+
+Em um ponteiro, `++p` e `--p` andam um elemento (veja Soma com ponteiros).
 
 ## Atribuição
 
@@ -115,9 +145,10 @@ Se a condição usa `&&` ou `||`, o ternário continua sendo resolvido na execu�
 
 | Forma | Vale |
 |---|---|
-| `@nome` | o endereço da variável escalar `nome`. Se `nome` é ponteiro ou objeto, vale o conteúdo dele |
+| `@nome` | o endereço da variável escalar `nome`. Se `nome` é ponteiro ou objeto, vale o conteúdo dele: o endereço para onde ele aponta |
 | `@nome.campo` | o endereço do campo dentro do objeto |
 | `@a.b.c` | o endereço do campo `c` do espaço `b` que está em `a` (encadeia em qualquer profundidade) |
+| `@p[i]` | o endereço do elemento `i`, sem ler o elemento |
 | `@funcao` | o endereço da função |
 | `@(expr)` | o valor de `expr` tratado como endereço de 8 bytes |
 
@@ -125,6 +156,7 @@ Se a condição usa `&&` ou `||`, o ternário continua sendo resolvido na execu�
 - Em `@a.b.c`, cada nome antes do último campo precisa ser um espaço (por valor ou `Nome*`). Não aceita índice no meio (`@a.b[i].c`) nem chamada de método.
 - `final` não tem endereço: `@MAXIMO` é erro.
 - `nome[i]` sobre `@x` anda de largura em largura do próprio `x`.
+- Numa comparação entre ponteiros de valor, o `@` em um dos lados faz comparar os endereços em vez do conteúdo (veja Comparação de ponteiros).
 
 ## Acesso
 
@@ -156,27 +188,39 @@ Quando o lado esquerdo é um objeto de uma `#classe`, os operadores aritméticos
 
 ## Soma com ponteiros
 
-O que `p + n` faz depende do tipo de `p`:
+`p + n` e `p - n` andam `n` **elementos**, como em C++, e o resultado continua do mesmo tipo de ponteiro. O tamanho do passo depende do tipo de `p`:
 
 | Tipo de `p` | O que `p + n` faz | Tipo do resultado |
 |---|---|---|
 | `Nome*` (espaço ou classe) | avança `n` corpos: soma `n * bytes(Nome)` bytes | continua `Nome*` |
-| `int*`, `car*`, `longo*` e os outros ponteiros de valor | soma `n` **bytes**, sem escalar | perde o tipo de ponteiro |
+| `int*`, `longo*`, `curto*`, `car*` e os outros ponteiros de valor | avança `n` elementos: soma `n * tamanho do elemento` bytes | continua do mesmo tipo |
+| `nulo*` | sem tamanho de elemento, anda de 1 em 1 byte | continua `nulo*` |
 
-Com `Nome*`, o resultado pode ser indexado ou guardado direto em outro `Nome*`:
+Com `int* p`, `p + 1` soma 4 bytes. O resultado pode ser indexado ou guardado direto em outro ponteiro:
 
 ```
-Ponto* q = p + 2;
-int x = q[0].x;
+int* q = p + 2;
+int x = q[0];
+
+Ponto* r = pontos + 2;
+int y = r[0].x;
 ```
+
+- `++p` e `--p` andam um elemento, porque equivalem a `p = p + 1` e `p = p - 1`.
+- O lado direito precisa ser um inteiro. `p + 1.5` ou `p + q` (com `q` ponteiro) não andam elementos.
+- `p - q`, com os dois ponteiros, vale a diferença em **bytes**, sem dividir pelo tamanho do elemento.
+- Para andar em bytes num ponteiro de valor, converta antes para `car*`: `(int*)((car*)p + 4)`.
 
 Se a classe tem o método `somar`, `p + n` chama o método (veja a seção anterior) em vez de avançar o ponteiro. Para andar pelos corpos de uma classe assim, use `p[i]`.
 
 ## Armadilhas
 
-- Somar a um ponteiro de valor (`int*`, `car*`...) soma **bytes**, sem escalar pelo tamanho do elemento. Para andar por elementos, use `p[i]`. O resultado da soma não carrega o tipo de ponteiro: para indexar, guarde-o antes numa variável do tipo certo, como em `int* q = (int*)(p + 8);` e depois use `q[0]`. Só `Nome*` escala e mantém o tipo (veja Soma com ponteiros).
+- `p + n` em ponteiro de valor anda `n` **elementos**, não bytes: `int* p; p + 1` avança 4 bytes. Código que somava bytes a um `int*` precisa converter para `car*` antes (veja Soma com ponteiros).
+- `p == q` entre dois ponteiros de valor compara o **conteúdo**, não os endereços. Um teste de fim de laço como `p != fim` precisa ser `@p != @fim`. Com `Nome*` e com `nulo` a comparação continua sendo de endereço.
+- `p < q` e os outros operadores de ordem também leem o conteúdo quando os dois lados são ponteiros de valor: para ordenar endereços, use `@p < @q`.
 - Como valor, `a == b` e `a && b` valem 1 ou 0. Dentro de outra comparação precisam de parênteses: `(a == b) == 1`. Sem eles, `a == b == 1` é erro.
 - Operador composto em destino com chamada de função dentro é erro: use uma variável auxiliar.
+- Texto literal e `@funcao` não entram em conta: `"abc" + nome` é erro. Para juntar textos, use `texjuntar`, ou deixe um `Texto` à esquerda (`t + "abc"`). Dois literais (`"a" + "b"`) continuam valendo.
 - `!x` fora de condição vale 1 ou 0. Dentro de condição, inverte o operador (`==` vira `!=`, `<` vira `>=`) e troca `&&` por `||`.
 - Um deslocamento maior ou igual à largura do tipo não é calculado na compilação e segue para a execução.
 - Em `se(x = 5)`, a condição não é uma atribuição: use `==` para comparar.

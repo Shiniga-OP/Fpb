@@ -142,39 +142,20 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
         bool inteiroNaDireita = direita.tipo == ArgumentoIR::Tipo::IMEDIATO || (direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
         std::string nomeOperador;
         if(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante && !buscarMetodo(esquerda.idEspaco, nomeMetodoOperador(op), nomeOperador)) {
-            long tamanho = tamDoEspaco(esquerda.idEspaco);
-            ArgumentoIR pos;
-            if(direita.tipo == ArgumentoIR::Tipo::IMEDIATO) {
-                pos = direita;
-                pos.imediato = inteiroDoImediato(direita) * tamanho;
-                pos.larguraBytes = 8;
-            } else {
-                if(direita.larguraBytes < 8) {
-                    int slotLargo = ctx.variaveisLocais.proximoSlot++;
-                    empurrarReatribuicao(saida, slotLargo, direita, 8);
-                    direita.registrador = slotLargo;
-                    direita.larguraBytes = 8;
-                }
-                pos = direita;
-                if(tamanho != 1) {
-                    ArgumentoIR passo = imediatoInt(tamanho);
-                    passo.larguraBytes = 8;
-                    int slotPos = ctx.variaveisLocais.proximoSlot++;
-                    empurrarOperacao(saida, slotPos, direita, OperadorAritmetico::MULTIPLICACAO, passo);
-                    pos = argumentoSlotLargura(slotPos, 8);
-                }
-            }
-            int slotPonteiro = ctx.variaveisLocais.proximoSlot++;
-            empurrarOperacao(saida, slotPonteiro, esquerda, op, pos);
-            ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, 8);
-            resultado.ehPonteiro = esquerda.ehPonteiro;
-            resultado.larguraElemento = esquerda.larguraElemento;
-            resultado.elementoSinalizado = esquerda.elementoSinalizado;
-            resultado.elementoFlutuante = esquerda.elementoFlutuante;
-            resultado.idEspaco = esquerda.idEspaco;
-            return resultado;
+            return somarComPasso(op, esquerda, direita, tamDoEspaco(esquerda.idEspaco), saida, ctx);
         }
         return resolverOperadorEspaco(op, esquerda, direita, saida, ctx);
+    }
+    if(esquerda.tipo == ArgumentoIR::Tipo::REGISTRADOR && esquerda.ehPonteiro && esquerda.idEspaco < 0 && !esquerda.espacoPorValor && esquerda.larguraElemento > 0) {
+        // ponteiro pra valor(int*, car*...): "p + n" anda n elementos, não n bytes
+        bool ehSomaOuSubtracao = expressao.operadorAritmetico == OperadorAritmetico::SOMA || expressao.operadorAritmetico == OperadorAritmetico::SUBTRACAO;
+        bool inteiroNaDireita = direita.tipo == ArgumentoIR::Tipo::IMEDIATO || (direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
+        if(ehSomaOuSubtracao && inteiroNaDireita && !direita.ehFlutuante) {
+            return somarComPasso(expressao.operadorAritmetico, esquerda, direita, esquerda.larguraElemento, saida, ctx);
+        }
+    }
+    if(esquerda.tipo == ArgumentoIR::Tipo::SIMBOLO_TEXTO || direita.tipo == ArgumentoIR::Tipo::SIMBOLO_TEXTO) {
+        falhar("Texto literal (ou '@funcao') não pode ser usado em conta: para juntar textos use 'texjuntar'");
     }
     promoverFlutuantes(esquerda, direita, saida, ctx);
     bool ehFlutuante = esquerda.ehFlutuante;
@@ -194,6 +175,40 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
     if(expressao.operadorAritmetico == OperadorAritmetico::DESL_ESQ || expressao.operadorAritmetico == OperadorAritmetico::DESL_DIR) larguraResultado = esquerda.larguraBytes;
     if(larguraResultado < 4) larguraResultado = 4;
     return argumentoSlotLargura(slot, larguraResultado, ehFlutuante);
+}
+
+// "ponteiro + n" / "ponteiro - n": anda n elementos de "tamanho" bytes e mantém o tipo do ponteiro(como o "+"/"-" do C++).
+inline ArgumentoIR GeradorIR::somarComPasso(OperadorAritmetico op, const ArgumentoIR& esquerda, ArgumentoIR direita, long tamanho, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
+    ArgumentoIR pos;
+    if(direita.tipo == ArgumentoIR::Tipo::IMEDIATO) {
+        pos = direita;
+        pos.imediato = inteiroDoImediato(direita) * tamanho;
+        pos.larguraBytes = 8;
+    } else {
+        if(direita.larguraBytes < 8) {
+            int slotLargo = ctx.variaveisLocais.proximoSlot++;
+            empurrarReatribuicao(saida, slotLargo, direita, 8);
+            direita.registrador = slotLargo;
+            direita.larguraBytes = 8;
+        }
+        pos = direita;
+        if(tamanho != 1) {
+            ArgumentoIR passo = imediatoInt(tamanho);
+            passo.larguraBytes = 8;
+            int slotPos = ctx.variaveisLocais.proximoSlot++;
+            empurrarOperacao(saida, slotPos, direita, OperadorAritmetico::MULTIPLICACAO, passo);
+            pos = argumentoSlotLargura(slotPos, 8);
+        }
+    }
+    int slotPonteiro = ctx.variaveisLocais.proximoSlot++;
+    empurrarOperacao(saida, slotPonteiro, esquerda, op, pos);
+    ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, 8);
+    resultado.ehPonteiro = esquerda.ehPonteiro;
+    resultado.larguraElemento = esquerda.larguraElemento;
+    resultado.elementoSinalizado = esquerda.elementoSinalizado;
+    resultado.elementoFlutuante = esquerda.elementoFlutuante;
+    resultado.idEspaco = esquerda.idEspaco;
+    return resultado;
 }
 
 inline ArgumentoIR GeradorIR::converterParaTipo(ArgumentoIR valor, bool destinoFlutuante, int larguraDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {

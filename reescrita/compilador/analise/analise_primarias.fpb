@@ -1,0 +1,277 @@
+// compilador/analise/analise_primarias.fpb
+
+// "#ler_reg<NOME>" ou "#escrever_reg<NOME, valor>".
+Expressao Analisador.analisarRegistradorSistema() {
+    // O valor é lido sem ternário pois o '>' que fecha seria tomado como comparação: use parênteses se precisar
+    bool escrever = verificar(TipoToken.ESCREVER_REG);
+    pos++;
+    consumir(TipoToken.MENOR, "esperado '<' após a diretiva de registrador");
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do registrador");
+    Expressao e;
+    e.tipo = Expressao.Tipo.REGISTRADOR_SISTEMA;
+    e.valor = nome.valor;
+    se(escrever) {
+        consumir(TipoToken.VIRGULA, "esperado ',' e o valor em '#escrever_reg'");
+        e.esquerda.def(expressaoNova(analisarExpressaoSemTernario()));
+    }
+    consumir(TipoToken.MAIOR, "esperado '>' para fechar a diretiva de registrador");
+    retorne e;
+}
+
+// "{ a, b, c }": lista de elementos(itens podem ser outras listas).
+Expressao Analisador.analisarLista() {
+    pos++;
+    Expressao e = montarComArgumentos(Expressao.Tipo.LISTA, "");
+    enquanto(!verificar(TipoToken.FECHA_CHAVE)) {
+        e.argumentosFuncao.add(analisarExpressaoAditiva());
+        se(verificar(TipoToken.VIRGULA)) pos++;
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar a lista");
+    retorne e;
+}
+
+// "novo Nome(args)" ou "novo Nome": objeto no heap. O GeradorIR aloca e chama o construtor.
+Expressao Analisador.analisarNovo() {
+    pos++;
+    Token* nomeClasse = consumir(TipoToken.IDENTIFICADOR, "esperado nome da classe após 'novo'");
+    se(verificar(TipoToken.MENOR)) erro("tipos genéricos (Nome<tipo>) ainda não são suportados");
+    Expressao e = montarComArgumentos(Expressao.Tipo.NOVO, nomeClasse.valor);
+    se(verificar(TipoToken.ABRE_PARENTESE)) {
+        pos++;
+        analisarArgumentos(@e.argumentosFuncao);
+    }
+    retorne continuarCadeia(e);
+}
+
+// "@(expr)": o valor de expr é tratado como endereço. "@nome": endereço da variável "nome". "@nome.campo": endereço do campo.
+Expressao Analisador.analisarEndereco() {
+    pos++;
+    Expressao e;
+    e.tipo = Expressao.Tipo.ENDERECO;
+    se(verificar(TipoToken.ABRE_PARENTESE)) {
+        e.enderecoDeValor = verdade;
+        e.esquerda.def(expressaoNova(analisarExpressaoParentesizada()));
+    } senao {
+        e.enderecoDeValor = falso;
+        Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da variável ou '(' após '@'");
+        se(verificar(TipoToken.PONTO)) {
+            pos++; // consome '.'
+            Token* campo = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo após '.'");
+            Expressao acesso = montarAcessoCampo(nome.valor, campo.valor);
+            // "@a.b.c": cada ".campo" seguinte embrulha o acesso anterior(chamada de método não entra: "@a.m()" não tem endereço)
+            enquanto(verificar(TipoToken.PONTO) && tipoEm(1) == TipoToken.IDENTIFICADOR && tipoEm(2) != TipoToken.ABRE_PARENTESE) {
+                pos++;
+                Token* proximo = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo após '.'");
+                Expressao embrulho;
+                embrulho.tipo = Expressao.Tipo.ACESSO_CAMPO;
+                embrulho.valor = proximo.valor;
+                embrulho.esquerda.def(expressaoNova(acesso));
+                acesso = embrulho;
+            }
+            e.esquerda.def(expressaoNova(analisarIndices(acesso)));
+        } senao se(verificar(TipoToken.ABRE_COLCHETE)) {
+            // "@nome[i]": endereço do elemento
+            e.esquerda.def(expressaoNova(analisarIndices(montarIdentificador(nome.valor))));
+        } senao {
+            e.esquerda.def(expressaoNova(montarIdentificador(nome.valor)));
+        }
+    }
+    retorne e;
+}
+
+// "++x" / "--x" pré-fixo: devolve o valor NOVO, ou seja, "x = x + 1".
+Expressao Analisador.analisarIncrementoPrefixo() {
+    bool soma = verificar(TipoToken.MAIS_MAIS);
+    pos++;
+    Expressao alvo = analisarPrimariaSemPosfixo();
+    se(!ehDestinoAtribuicao(@alvo)) erro("'++'/'--' só vale em variável, campo ou posição de array");
+    OperadorAritmetico op = OperadorAritmetico.SUBTRACAO;
+    se(soma) op = OperadorAritmetico.SOMA;
+    retorne montarIncremento(@alvo, op);
+}
+
+// "~x" vira "x ^ -1" (-1 tem todos os bits em 1): sem nó novo na AST nem instrução nova no IR.
+Expressao Analisador.analisarComplemento() {
+    pos++;
+    Expressao operando = analisarExpressaoPrimaria();
+    retorne montarBinaria(OperadorAritmetico.XOU, expressaoNova(operando), expressaoNova(montarNumeroLiteral("-1")));
+}
+
+// "-1", "-2.5".
+Expressao Analisador.analisarNumeroNegativo() {
+    pos++; // consome '-'
+    Token* t = atual();
+    pos++;
+    car* valorNegativo = texjuntar("-", t.valor);
+    Expressao.Tipo tipoLiteral = Expressao.Tipo.NUMERO_LITERAL;
+    se(t.tipo == TipoToken.DECIMAL) tipoLiteral = Expressao.Tipo.DECIMAL_LITERAL;
+    retorne montarLiteral(tipoLiteral, valorNegativo);
+}
+
+// "-x" vira "0 - x": sem nó novo na AST nem instrução nova no IR.
+Expressao Analisador.analisarMenosUnario() {
+    pos++;
+    Expressao operando = analisarExpressaoPrimaria();
+    retorne montarBinaria(OperadorAritmetico.SUBTRACAO, expressaoNova(montarNumeroLiteral("0")), expressaoNova(operando));
+}
+
+// "!x" como valor vira "x == 0 ? 1 : 0". Dentro de condição, quem trata o "!" é analisarCondicaoBase.
+Expressao Analisador.analisarNegacao() {
+    pos++;
+    Expressao e;
+    e.tipo = Expressao.Tipo.TERNARIA;
+    Condicao* c = novo Condicao;
+    c.tipo = Condicao.Tipo.COMPARACAO;
+    c.esquerda = analisarExpressaoPrimaria();
+    c.operador = OperadorComparacao.IGUAL;
+    c.direita = montarNumeroLiteral("0");
+    e.condicaoTernaria.def(c);
+    e.esquerda.def(expressaoNova(montarNumeroLiteral("1")));
+    e.direita.def(expressaoNova(montarNumeroLiteral("0")));
+    retorne e;
+}
+
+Expressao Analisador.analisarPrimariaSemPosfixo() {
+    se(verificar(TipoToken.LER_REG) || verificar(TipoToken.ESCREVER_REG)) retorne analisarRegistradorSistema();
+    se(verificar(TipoToken.ABRE_CHAVE)) retorne analisarLista();
+    se(verificar(TipoToken.NOVO)) retorne analisarNovo();
+    se(verificar(TipoToken.CHAMADA_SISTEMA)) {
+        Expressao e;
+        e.tipo = Expressao.Tipo.CHAMADA_SISTEMA;
+        ChamadaSistemaCrua* chamada = novo ChamadaSistemaCrua;
+        chamada[0] = analisarNucleoChamadaSistema();
+        e.chamadaSistema.def(chamada);
+        retorne e;
+    }
+    se(verificar(TipoToken.ARROBA)) retorne analisarEndereco();
+    se(verificar(TipoToken.MAIS_MAIS) || verificar(TipoToken.MENOS_MENOS)) retorne analisarIncrementoPrefixo();
+    se(verificar(TipoToken.TIL)) retorne analisarComplemento();
+    se(verificar(TipoToken.MENOS) && (tipoEm(1) == TipoToken.NUMERO || tipoEm(1) == TipoToken.DECIMAL)) retorne analisarNumeroNegativo();
+    se(verificar(TipoToken.MENOS)) retorne analisarMenosUnario();
+    se(verificar(TipoToken.EXCLAMACAO)) retorne analisarNegacao();
+    se(verificar(TipoToken.NULO)) {
+        pos++;
+        retorne montarNumeroLiteral("0");
+    }
+    bool ehConversaoEspaco = tipoEm(1) == TipoToken.IDENTIFICADOR && tipoEm(2) == TipoToken.VEZES && tipoEm(3) == TipoToken.FECHA_PARENTESE;
+    se(verificar(TipoToken.ABRE_PARENTESE) && (ehTokenTipoValor(tipoEm(1)) || tipoEm(1) == TipoToken.NULO || ehConversaoEspaco)) {
+        retorne analisarConversao();
+    }
+    se(verificar(TipoToken.ABRE_PARENTESE)) {
+        retorne analisarExpressaoParentesizada();
+    }
+    se(verificar(TipoToken.IDENTIFICADOR) && texcomp(atual().valor, "bytes") && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
+        retorne analisarBytes();
+    }
+    se(verificar(TipoToken.TEXTO) || verificar(TipoToken.NUMERO) || verificar(TipoToken.DECIMAL)) {
+        Token* literal = atual();
+        pos++;
+        Expressao.Tipo tipoLiteral = Expressao.Tipo.NUMERO_LITERAL;
+        se(literal.tipo == TipoToken.TEXTO) tipoLiteral = Expressao.Tipo.TEXTO_LITERAL;
+        senao se(literal.tipo == TipoToken.DECIMAL) tipoLiteral = Expressao.Tipo.DECIMAL_LITERAL;
+        retorne montarLiteral(tipoLiteral, literal.valor);
+    }
+    se(ehChamadaMetodo()) {
+        retorne continuarCadeia(analisarChamadaMetodoComoExpressao());
+    }
+    se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.PONTO) {
+        Token* nome = atual();
+        pos++;
+        pos++; // consome '.'
+        Token* campo = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo após '.'");
+        retorne continuarCadeia(analisarIndices(montarAcessoCampo(nome.valor, campo.valor)));
+    }
+    se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
+        retorne continuarCadeia(analisarChamadaFuncaoComoExpressao());
+    }
+    se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.ABRE_COLCHETE) {
+        retorne continuarCadeia(analisarIndexacao());
+    }
+    se(verificar(TipoToken.IDENTIFICADOR)) {
+        Token* nome = atual();
+        pos++;
+        retorne montarIdentificador(nome.valor);
+    }
+    erro("esperado expressão (texto, identificador, número ou chamada de função)");
+    // erro() não retorna: este retorne só existe porque a função tipada precisa terminar em 'retorne'
+    Expressao vazia;
+    retorne vazia;
+}
+
+// "base.campo", "base.campo[i]" e "base.metodo(args)" encadeados sobre qualquer expressão (a.b.c, a.b.dados[i], a.b.metodo()).
+// Método sobre expressão vira CHAMADA_FUNCAO de nome ".metodo" com o receptor em argumentosFuncao[0].
+Expressao Analisador.continuarCadeia(Expressao base) {
+    // "f()[i]" e "a.m()[i]": índices logo depois da primária, antes de qualquer ".membro"
+    base = analisarIndices(base);
+    enquanto(verificar(TipoToken.PONTO) && tipoEm(1) == TipoToken.IDENTIFICADOR) {
+        pos++;
+        Token* membro = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo ou método após '.'");
+        Expressao e;
+        se(verificar(TipoToken.ABRE_PARENTESE)) {
+            e = montarComArgumentos(Expressao.Tipo.CHAMADA_FUNCAO, texjuntar(".", membro.valor));
+            e.argumentosFuncao.add(base);
+            pos++;
+            analisarArgumentos(@e.argumentosFuncao);
+        } senao {
+            e.tipo = Expressao.Tipo.ACESSO_CAMPO;
+            e.valor = membro.valor;
+            e.esquerda.def(expressaoNova(base));
+        }
+        base = analisarIndices(e);
+    }
+    retorne base;
+}
+
+// "[i]", "[i][j]"...: cada par de colchetes que vem agora vira uma INDEXACAO sobre "base".
+Expressao Analisador.analisarIndices(Expressao base) {
+    se(base.tipo == Expressao.Tipo.IDENTIFICADOR && verificar(TipoToken.ABRE_COLCHETE)) {
+        DeclaracaoRegistrada* vista = declaracaoVisivel(base.valor, pos);
+        se(vista != nulo && vista.dimensoes.tam > 1) {
+            Vetor<int> dimensoes = vista.dimensoes;
+            retorne analisarIndicesMulti(base, @dimensoes);
+        }
+    }
+    enquanto(verificar(TipoToken.ABRE_COLCHETE)) {
+        pos++;
+        Expressao indice = analisarExpressaoAditiva();
+        consumir(TipoToken.FECHA_COLCHETE, "esperado ']' apos indice");
+        base = montarIndexacao(expressaoNova(base), expressaoNova(indice));
+    }
+    retorne base;
+}
+
+// "m[i][j]" de um array declarado "T[N][M]" vira "m[i * M + j]"(com 3 dimensões: "(i * D1 + j) * D2 + k"). Os índices vêm todos juntos: não existe "linha" solta como ponteiro.
+Expressao Analisador.analisarIndicesMulti(Expressao base, Vetor<int>* dimensoes) {
+    Expressao linear;
+    por(int k = 0; k < dimensoes.tam; k++) {
+        consumir(TipoToken.ABRE_COLCHETE, "array multidimensional precisa de um índice por dimensão: 'm[i][j]'");
+        Expressao indice = analisarExpressaoAditiva();
+        consumir(TipoToken.FECHA_COLCHETE, "esperado ']' apos indice");
+        se(k == 0) {
+            linear = indice;
+        } senao {
+            car* txt = malocar(24);
+            inttex(dimensoes.dados[k], txt);
+            Expressao tamanho = montarNumeroLiteral(txt);
+            Expressao produto = montarBinaria(OperadorAritmetico.MULTIPLICACAO, expressaoNova(linear), expressaoNova(tamanho));
+            linear = montarBinaria(OperadorAritmetico.SOMA, expressaoNova(produto), expressaoNova(indice));
+        }
+    }
+    retorne montarIndexacao(expressaoNova(base), expressaoNova(linear));
+}
+
+// analisa "nome[indice]" como expressao de leitura(ex: "int b = txt[i];" ou "se(txt[i] == 0)").
+// "esquerda" guarda o ponteiro(identificador), "direita" guarda a expressao de indice.
+Expressao Analisador.analisarIndexacao() {
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do ponteiro");
+    retorne analisarIndices(montarIdentificador(nome.valor));
+}
+
+// monta "nome.campo" como expressao: "esquerda" guarda a variavel(identificador), "valor" guarda o nome do campo.
+Expressao Analisador.montarAcessoCampo(car* nome, car* campo) {
+    Expressao e;
+    e.tipo = Expressao.Tipo.ACESSO_CAMPO;
+    e.valor = campo;
+    e.esquerda.def(expressaoNova(montarIdentificador(nome)));
+    retorne e;
+}

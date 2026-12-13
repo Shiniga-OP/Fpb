@@ -1,0 +1,155 @@
+// compilador/analise/analise_expressoes.fpb
+
+// operador binario do nivel dado, se o token atual pertencer a ele. Niveis, do mais fraco ao mais forte:
+// 0 "|", 1 "^", 2 "&", 3 "<<" ">>", 4 "+" "-", 5 "*" "/" "%". O nivel 6 e a expressao primaria.
+// "op" recebe o operador achado(OperadorAritmetico é int).
+bool Analisador.operadorDoNivel(int nivel, int* op) {
+    int t = atual().tipo;
+    se(nivel == 0 && t == TipoToken.OU) op[0] = OperadorAritmetico.OU_BIT;
+    senao se(nivel == 1 && t == TipoToken.CIRCUNFLEXO) op[0] = OperadorAritmetico.XOU;
+    senao se(nivel == 2 && t == TipoToken.TAMBEM) op[0] = OperadorAritmetico.E_BIT;
+    senao se(nivel == 3 && t == TipoToken.MENOR_MENOR) op[0] = OperadorAritmetico.DESL_ESQ;
+    senao se(nivel == 3 && t == TipoToken.MAIOR_MAIOR) op[0] = OperadorAritmetico.DESL_DIR;
+    senao se(nivel == 4 && t == TipoToken.MAIS) op[0] = OperadorAritmetico.SOMA;
+    senao se(nivel == 4 && t == TipoToken.MENOS) op[0] = OperadorAritmetico.SUBTRACAO;
+    senao se(nivel == 5 && t == TipoToken.VEZES) op[0] = OperadorAritmetico.MULTIPLICACAO;
+    senao se(nivel == 5 && t == TipoToken.DIVIDIR) op[0] = OperadorAritmetico.DIVISAO;
+    senao se(nivel == 5 && t == TipoToken.PORCENTAGEM) op[0] = OperadorAritmetico.MODULO;
+    senao retorne falso;
+    retorne verdade;
+}
+
+// analisa uma expressao binaria no nivel de precedencia dado: cada nivel chama o proximo mais forte pros
+// operandos e empilha pra esquerda a cada operador do proprio nivel (associativo a esquerda).
+Expressao Analisador.analisarBinaria(int nivel) {
+    se(nivel == 6) retorne analisarExpressaoPrimaria();
+    Expressao esquerda = analisarBinaria(nivel + 1);
+    int op = OperadorAritmetico.SOMA;
+    enquanto(operadorDoNivel(nivel, @op)) {
+        pos++;
+        Expressao direita = analisarBinaria(nivel + 1);
+
+        se(op == OperadorAritmetico.SOMA && esquerda.tipo == Expressao.Tipo.TEXTO_LITERAL && direita.tipo == Expressao.Tipo.TEXTO_LITERAL) {
+            esquerda.valor = texjuntar(esquerda.valor, direita.valor);
+            continue;
+        }
+        esquerda = montarBinaria(op, expressaoNova(esquerda), expressaoNova(direita));
+    }
+    retorne esquerda;
+}
+
+// ponto de entrada de qualquer expressao: operadores aritmeticos e de bit, e "cond ? a : b" no nivel mais fraco(associativo a direita).
+// le primeiro como expressao comum; se logo depois vem comparacao, "&&", "||" ou "?", era a condicao de um ternario: volta ao inicio e le como condicao.
+// se a leitura comum falhar(ex: "(a == 1 || b == 2) ? x : y", onde o parentese tem uma condicao), tambem tenta como condicao.
+Expressao Analisador.analisarExpressaoAditiva() {
+    int inicio = pos;
+    Expressao base;
+    bool leu = verdade;
+    tentar {
+        base = analisarBinaria(0);
+    } pegar(ErroCompilacao* falha) {
+        leu = falso;
+        apagar falha;
+    }
+    se(leu && verificar(TipoToken.IGUAL) && ehDestinoAtribuicao(@base)) {
+        // "destino = expr": associativo a direita. "a = b = c = 0" vira a = (b = (c = 0)).
+        pos++;
+        retorne montarAtribuicao(expressaoNova(base), expressaoNova(analisarExpressaoAditiva()));
+    }
+    se(leu && !ehTokenComparacao(atual().tipo) && !verificar(TipoToken.OU_OU) && !verificar(TipoToken.TAMBEM_TAMBEM) && !verificar(TipoToken.INTERROGACAO)) {
+        retorne base;
+    }
+    pos = inicio;
+    Expressao e;
+    e.tipo = Expressao.Tipo.TERNARIA;
+    e.condicaoTernaria.def(condicaoNova(analisarCondicao("?")));
+    se(!verificar(TipoToken.INTERROGACAO)) {
+        // sem "?": a condição vale como valor, "cond ? 1 : 0"
+        e.esquerda.def(expressaoNova(montarNumeroLiteral("1")));
+        e.direita.def(expressaoNova(montarNumeroLiteral("0")));
+        retorne e;
+    }
+    pos++;
+    e.esquerda.def(expressaoNova(analisarExpressaoAditiva()));
+    consumir(TipoToken.DOIS_PONTOS, "esperado ':' no operador ternário");
+    e.direita.def(expressaoNova(analisarExpressaoAditiva()));
+    retorne e;
+}
+
+// expressao sem ternario: usada pelos dois lados de uma comparacao em analisarCondicaoBase(senao "a < b ? x : y" entraria em loop).
+Expressao Analisador.analisarExpressaoSemTernario() {
+    retorne analisarBinaria(0);
+}
+
+// analisa uma conversão de tipo: (car)expr, (int)expr, (car*)expr, (nulo*)expr
+// ou (Nome*)expr(ponteiro pra espaço). So chamada quando já detectamos "(" seguido de
+// um tipo(distingue de uma expressão parentesizada comum, ver analisarExpressaoParentesizada).
+Expressao Analisador.analisarConversao() {
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' no inicio da conversao de tipo");
+    TipoVariavel tipoAlvo;
+    car* nomeEspaco = ""; // "(Nome*)expr": o resultado carrega o espaço, então "((Nome*)p).metodo()" e "((Nome*)p).campo" funcionam
+    se(verificar(TipoToken.NULO)) {
+        pos++;
+        consumir(TipoToken.VEZES, "esperado '*' apos 'nulo' na conversao de tipo(nulo sozinho nao e' um tipo de valor valido)");
+        tipoAlvo = TipoVariavel.NULO_PONTEIRO;
+    } senao se(verificar(TipoToken.IDENTIFICADOR)) {
+        // "(Nome*)expr": ponteiro pra espaço. Em tempo de execução é só um endereço de 8 bytes, igual a "(nulo*)expr"
+        nomeEspaco = atual().valor;
+        pos++;
+        consumir(TipoToken.VEZES, "esperado '*' apos o nome do espaço na conversao de tipo");
+        tipoAlvo = TipoVariavel.NULO_PONTEIRO;
+    } senao {
+        tipoAlvo = analisarTipoValor("esperado 'int', 'longo', 'car', 'bool', 'byte', 'curto' ou 'nulo' na conversao de tipo");
+    }
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' apos tipo da conversao");
+
+    Expressao e;
+    e.tipo = Expressao.Tipo.CONVERSAO;
+    e.valor = nomeEspaco;
+    e.tipoConversao = tipoAlvo;
+    e.esquerda.def(expressaoNova(analisarExpressaoPrimaria()));
+    // e.direita já nasce vazio
+    retorne e;
+}
+
+// analisa "(expr)": parenteses de agrupamento, usados pra forcar precedencia(ex: "se((c % d) == 0)") ou so por clareza.
+// So chamada quando ja descartamos conversao de tipo(analisarPrimariaSemPosfixo checa "(" seguido de tipo primeiro).
+// O parentese em si nao gera no na AST: o resultado e devolvido direto, como se os parenteses nunca tivessem existido.
+Expressao Analisador.analisarExpressaoParentesizada() {
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' no inicio da expressao parentesizada");
+    Expressao e = analisarExpressaoAditiva();
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' para fechar a expressao parentesizada");
+    retorne e;
+}
+
+// analisa "bytes(int|car|car*|variavel)" e "bytes(variavel[indice])"(tamanho de UM elemento do array; o índice fica em "esquerda"):
+// tamanho em tempo de compilação, resolvido de verdade no GeradorIR(que ja sabe o tipo de cada variável).
+// aqui só monta o no da AST guardando se veio de um tipo literal ou de um identificador.
+Expressao Analisador.analisarBytes() {
+    pos++; // consome "bytes"
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' apos 'bytes'");
+
+    Expressao e;
+    e.tipo = Expressao.Tipo.BYTES;
+
+    se(ehTokenTipoValor(atual().tipo)) {
+        e.bytesEhTipoLiteral = verdade;
+        e.bytesTipoLiteral = analisarTipoValor("esperado tipo dentro de 'bytes(...)'");
+    } senao {
+        Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado tipo(int/longo/car/car*/longo*), espaço ou variavel dentro de 'bytes(...)'");
+        e.bytesEhTipoLiteral = falso;
+        e.bytesNomeVariavel = nome.valor;
+        se(verificar(TipoToken.ABRE_COLCHETE)) {
+            pos++;
+            e.esquerda.def(expressaoNova(analisarExpressaoAditiva()));
+            consumir(TipoToken.FECHA_COLCHETE, "esperado ']' depois do índice em 'bytes(nome[indice])'");
+        }
+    }
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' apos argumento de 'bytes'");
+    retorne e;
+}
+
+// ponto de entrada das expressões primárias: primária + "++"/"--" pós-fixo opcional.
+Expressao Analisador.analisarExpressaoPrimaria() {
+    retorne analisarPosfixo(analisarPrimariaSemPosfixo());
+}

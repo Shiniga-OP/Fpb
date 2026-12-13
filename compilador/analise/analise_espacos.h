@@ -2,13 +2,22 @@
 #pragma once
 #include "analisador.h"
 
-// true se o comando/parte do "por" comeca com "Nome nome" ou "Nome* nome": dois identificadores seguidos(ou identificador, '*', identificador) nunca
-// formam uma expressao valida no inicio de um comando, entao e sempre uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui:
-// quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
+// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
+// identificador-'*'-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
+// uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui: quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
 inline bool Analisador::ehInicioDeclaracaoEspaco() {
     if(!verificar(TipoToken::IDENTIFICADOR)) return false;
     if(tipoEm(1) == TipoToken::IDENTIFICADOR) return true;
-    return tipoEm(1) == TipoToken::VEZES && tipoEm(2) == TipoToken::IDENTIFICADOR;
+    if(tipoEm(1) == TipoToken::VEZES && tipoEm(2) == TipoToken::IDENTIFICADOR) return true;
+    int adiante = 1;
+    bool achouColchetes = false;
+    while(tipoEm(adiante) == TipoToken::ABRE_COLCHETE) {
+        if(tipoEm(adiante + 1) == TipoToken::FECHA_COLCHETE) adiante += 2;
+        else if(tipoEm(adiante + 1) == TipoToken::NUMERO && tipoEm(adiante + 2) == TipoToken::FECHA_COLCHETE) adiante += 3;
+        else return false;
+        achouColchetes = true;
+    }
+    return achouColchetes && tipoEm(adiante) == TipoToken::IDENTIFICADOR;
 }
 
 // true se o membro "estatico" que vem a seguir(os modificadores já foram consumidos) é um campo e não um método: o método tem '(' antes de ';', '=' ou '['.

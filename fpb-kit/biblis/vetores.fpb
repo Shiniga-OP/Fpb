@@ -107,4 +107,29 @@
             este.add(o.dados[i]);
         }
     }
+
+    // remove os elementos de "de" até "ate"(exclusivo), deslocando os seguintes. Faixa vazia ou fora do vetor é ajustada/ignorada
+    nulo rmFaixa(int de, int ate) {
+        se(de < 0) de = 0;
+        se(ate > este.tam) ate = este.tam;
+        se(de >= ate) retorne;
+        int n = ate - de;
+        por(int j = de; j + n < este.tam; j++) {
+            este.dados[j] = este.dados[j + n];
+        }
+        este.tam -= n;
+    }
+
+    // insere n elementos de "origem" a partir da posição i(0 a tam), deslocando os seguintes. "origem" não pode ser deste mesmo vetor
+    nulo inserirTodos(int i, T* origem, int n) {
+        se(i < 0 || i > este.tam || n <= 0) retorne;
+        int antigo = este.tam;
+        este.redimensionar(antigo + n);
+        por(int j = antigo - 1; j >= i; j--) {
+            este.dados[j + n] = este.dados[j];
+        }
+        por(int j = 0; j < n; j++) {
+            este.dados[i + j] = origem[j];
+        }
+    }
 }

@@ -6,7 +6,7 @@ A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*`
 #incluir "~texs.fpb"
 ```
 
-`texs.fpb` não inclui nenhuma biblioteca, mas `Texto` usa `malocar` e `mliberar`: inclua também `~mem.fpb` (incluir `~impressao.fpb` não basta, ele não traz `mem.fpb`).
+`texs.fpb` inclui `mat.fpb`, mas `Texto` usa `malocar` e `mliberar`: inclua também `~mem.fpb` (incluir `~impressao.fpb` não basta, ele não traz `mem.fpb`).
 
 ## Funções sobre `car*`
 
@@ -23,6 +23,7 @@ A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*`
 | `nulo dobrotex(dobro numero, int casas, car* buffer)` | escreve o decimal com `casas` casas |
 | `int ler_car()` | lê um byte da entrada padrão; `-1` se não houver |
 | `car* ambobter(car** amb, car* nome)` | procura `nome` nas variáveis de ambiente `amb` |
+| `car* texjuntar(car* a, car* b)` | junta os dois num texto novo, alocado com `malocar`: libere com `mliberar` |
 
 ```
 int n = textam("ola");         // 3
@@ -52,8 +53,8 @@ Faz uma chamada `LER` no descritor `0`, pedindo 1 byte. Devolve o byte (0 a 255)
 Procura em um vetor de variáveis de ambiente (cada uma no formato `nome=valor`, e o vetor termina em `0`) a que tem o nome pedido. Devolve o endereço do valor, logo depois do `=`, dentro do próprio vetor (sem cópia), ou `0` se não existe. O vetor vem do terceiro parâmetro de `inicio` (veja `funcoes.md`).
 
 ```
-nulo inicio(int argc, car** argv, car** env) {
-    car* casa = ambobter(env, "HOME");
+nulo inicio(int argc, car** argv, car** amb) {
+    car* casa = ambobter(amb, "HOME");
     se(casa != nulo) escreverl(casa);
 }
 ```
@@ -64,28 +65,28 @@ Converte texto em número. Os métodos são `estatico`: chame por `Numeros.metod
 
 | Método | O que faz |
 |---|---|
-| `int valorint(car* txt)` | lê um inteiro do começo do texto |
-| `dobro valordobro(car* txt)` | lê um decimal do começo do texto |
-| `longo valorlongo(car* txt, int base)` | lê um inteiro de 64 bits na base dada (2 a 36), ou decide pelo prefixo se a base for `0` |
+| `int valorInt(car* txt)` | lê um inteiro do começo do texto |
+| `dobro valorDobro(car* txt)` | lê um decimal do começo do texto |
+| `longo valorLongo(car* txt, int base)` | lê um inteiro de 64 bits na base dada (2 a 36), ou decide pelo prefixo se a base for `0` |
 
 ```
-int n = Numeros.valorint("  -42abc");
-dobro d = Numeros.valordobro("3.5e2");
+int n = Numeros.valorInt("  -42abc");
+dobro d = Numeros.valorDobro("3.5e2");
 ```
 
 Aqui `n` vale -42 e `d` vale 350.0.
 
-- `valorint` pula espaços do começo (espaço e os caracteres de 9 a 13), aceita um `+` ou `-` e lê dígitos até o primeiro caractere que não seja dígito. Sem dígitos, vale 0. Não confere estouro.
-- `valordobro` aceita `[espaços][+-]dígitos[.dígitos][e[+-]dígitos]` e para no primeiro caractere que não cabe nessa forma. Sem dígitos, vale 0.
-- O resultado de `valordobro` é exato quando a mantissa vai até 2^53 e o expoente decimal fica entre -22 e 22. Fora disso, ele pode errar no último bit. Só os 18 primeiros dígitos significativos entram na conta.
+- `valorInt` pula espaços do começo (espaço e os caracteres de 9 a 13), aceita um `+` ou `-` e lê dígitos até o primeiro caractere que não seja dígito. Sem dígitos, vale 0. Não confere estouro.
+- `valorDobro` aceita `[espaços][+-]dígitos[.dígitos][e[+-]dígitos]` e para no primeiro caractere que não cabe nessa forma. Sem dígitos, vale 0.
+- O resultado de `valorDobro` é exato quando a mantissa vai até 2^53 e o expoente decimal fica entre -22 e 22. Fora disso, ele pode errar no último bit. Só os 18 primeiros dígitos significativos entram na conta.
 
-- `valorlongo` pula espaços, aceita `+` ou `-` e lê dígitos (`0`-`9`, `a`-`z`, `A`-`Z`) até o primeiro que não pertence à base. Com base `0`: `0x` ou `0X` é hexadecimal, um `0` na frente é octal, senão é decimal. Com base `16`, o prefixo `0x` também é aceito. Sem dígitos, vale 0. Não confere estouro.
+- `valorLongo` pula espaços, aceita `+` ou `-` e lê dígitos (`0`-`9`, `a`-`z`, `A`-`Z`) até o primeiro que não pertence à base. Com base `0`: `0x` ou `0X` é hexadecimal, um `0` na frente é octal, senão é decimal. Com base `16`, o prefixo `0x` também é aceito. Sem dígitos, vale 0. Não confere estouro.
 
 ```
-longo a = Numeros.valorlongo("  -123abc", 10);  // -123
-longo b = Numeros.valorlongo("0x1F", 0);         // 31
-longo c = Numeros.valorlongo("017", 0);          // 15 (octal)
-longo d = Numeros.valorlongo("1011", 2);         // 11
+longo a = Numeros.valorLongo("  -123abc", 10);  // -123
+longo b = Numeros.valorLongo("0x1F", 0);         // 31
+longo c = Numeros.valorLongo("017", 0);          // 15 (octal)
+longo d = Numeros.valorLongo("1011", 2);         // 11
 ```
 
 ## A classe `Texto`
@@ -104,10 +105,10 @@ Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao 
 | `Texto(car* lit)` | copia `lit` para uma área nova |
 | `nulo copiar(Texto* origem)` | usado pela cópia `b = a`; libera o texto anterior antes de copiar |
 | `~Texto()` | libera a área |
-| `nulo preencher(car* lit)` | copia `lit` para uma área nova (uso interno; não libera a anterior) |
+| `nulo preencher(car* lit)` | copia `lit` para uma área nova; com `lit` nulo, deixa o texto vazio (uso interno; não libera a anterior) |
 | `Texto* somar(Texto* outro)` | junta os dois, num texto novo |
 | `bool igual(Texto* outro)` | compara o conteúdo |
-| `estatico Texto paraTex<T>(T n)` | converte um número em `Texto` |
+| `estatico Texto converter<T>(T n)` | converte um número em `Texto` |
 
 ```
 Texto nome = "Ana";
@@ -123,11 +124,11 @@ se(nome.igual(sobrenome)) { escreverl("iguais"); }
 - Como tem `dados` e `tam`, um `Texto` pode ser percorrido com `por(car c : t) { ... }` (veja `comandos.md`).
 - `nome + sobrenome` usa `somar`: o resultado é um temporário que passa para quem recebe, sem cópia.
 
-### `paraTex`
+### `converter`
 
 ```
-Texto a = Texto.paraTex<longo>(-42);    // "-42"
-Texto b = Texto.paraTex<dobro>(3.14);   // "3.140000"
+Texto a = Texto.converter<longo>(-42);    // "-42"
+Texto b = Texto.converter<dobro>(3.14);   // "3.140000"
 ```
 
 - O tipo é sempre escrito na chamada.
@@ -162,12 +163,13 @@ car m = Car.minuscula('Q');   // 'q'
 - `texcomp` só diz se são iguais; não ordena.
 - `texacha` e `texcontem` buscam em textos terminados em 0: não enxergam bytes 0 no meio. Para buscar em um `Acumulador`, use `acha` e `contem` dele.
 - `ambobter` compara o nome inteiro, até o `=`: `"HOM"` não acha `HOME`.
-- `Texto c;` (sem valor) deixa `dados` e `tam` em zero: pode ser destruído com segurança, mas não pode ser lido.
+- `Texto c;` (sem valor) deixa `dados` e `tam` em zero: pode ser copiado e destruído com segurança, mas não pode ser lido nem passado a funções de `car*` (`textam`, `texcomp`...).
+- Para comparar o conteúdo, não use `==` nem `!=`: use `texcomp(t, "abc")` ou `t.igual(outro)`.
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
-- `somar` e `igual` recebem `Texto*`; comparar um `Texto` com um `car*` exige criar antes um `Texto`.
+- `somar` e `igual` recebem `Texto*`. Para comparar um `Texto` com um `car*`, use `texcomp`.
 - `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.
 - `a = a` com `Texto` (copiar para si mesmo) libera o texto antes de ler a origem: não faça.
 - Chamar `preencher` de novo num `Texto` que já tem conteúdo vaza o anterior: use `copiar`, que libera antes.
-- `valorint` e `valordobro` não avisam quando não havia número: o texto `"abc"` vale 0.
-- `valorlongo` exige a base como argumento (não há argumento padrão): passe `10` para decimal comum.
+- `valorInt` e `valorDobro` não avisam quando não havia número: o texto `"abc"` vale 0.
+- `valorLongo` exige a base como argumento (não há argumento padrão): passe `10` para decimal comum.
 - `Car` só conhece ASCII: um byte de 128 a 255 (parte de uma letra acentuada em UTF-8) não é letra, nem maiúscula, nem minúscula.

@@ -1,0 +1,129 @@
+// compilador/analise/analise_funcoes.fpb
+#incluir "analisador.fpb"
+
+// analisa os parâmetros "(...)" e o corpo "{ ... }" de uma função, a partir do '('. Usada por analisarFuncao e pelos métodos de #classe.
+nulo Analisador.analisarParametrosECorpo(DeclaracaoFuncao* funcao) {
+    consumir(TipoToken.ABRE_PARENTESE, "esperado '(' após nome da função");
+    enq(!verificar(TipoToken.FECHA_PARENTESE)) {
+        se(funcao.ehVariadica) erro("'...' só pode ser o último parâmetro");
+        Parametro parametro = analisarParametro();
+        se(funcao.parametros.tam != 0 && funcao.parametros[funcao.parametros.tam - 1].temPadrao && !parametro.temPadrao) {
+            erro("depois de um parâmetro com valor padrão, todos os seguintes precisam ter valor padrão (e não pode haver '...')");
+        }
+        se(parametro.ehVariadico) funcao.ehVariadica = verdade;
+        funcao.parametros.add(parametro);
+        se(verificar(TipoToken.VIRGULA)) pos++;
+    }
+    consumir(TipoToken.FECHA_PARENTESE, "esperado ')' apos parâmetros");
+
+    se(verificar(TipoToken.PONTO_VIRGULA)) {
+        pos++;
+        funcao.ehExterna = verdade;
+        retorne;
+    }
+    consumir(TipoToken.ABRE_CHAVE, "esperado '{' para iniciar corpo da função");
+    enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
+        analisarComandoSeguro(funcao.corpo);
+    }
+    consumir(TipoToken.FECHA_CHAVE, "esperado '}' para fechar corpo da função");
+}
+
+// analisa: nulo nome(...) { corpo }
+// ou: int/car/car* nome(...) { corpo }(funcao tipada, exige 'retorne' no corpo)
+// corpo pode conter #chamada_sistema cru(direto no corpo) pra chamar o sistema.
+DeclaracaoFuncao Analisador.analisarFuncao() {
+    bool ehFinal = falso;
+    se(verificar(TipoToken.FINAL)) {
+        pos++;
+        ehFinal = verdade;
+    }
+    TipoRetorno tipoRetorno = analisarTipoRetorno();
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome da função");
+
+    DeclaracaoFuncao funcao;
+    funcao.nome = nome.valor;
+    funcao.tipoRetorno = tipoRetorno;
+    funcao.ehFinal = ehFinal;
+    // a posição da função é o nome: é ele que o erro da função inteira sublinha(ex: faltou "retorne")
+    funcao.arquivo = nome.arquivo;
+    funcao.linha = nome.linha;
+    funcao.coluna = nome.coluna;
+    funcao.tam = nome.tam;
+    analisarParametrosECorpo(funcao);
+    retorne funcao;
+}
+
+// analisa o tipo de retorno no início de uma declaração de função:
+// "nulo"(sem retorno), "nulo*"(ponteiro generico), int/int*(32 bits, elemento de 4 bytes), longo/longo*(64 bits, elemento de 8 bytes) ou car/car*(1 byte).
+TipoRetorno Analisador.analisarTipoRetorno() {
+    TipoRetorno tr;
+    se(verificar(TipoToken.NULO)) {
+        pos++;
+        se(verificar(TipoToken.VEZES)) {
+            pos++;
+            tr.ehNulo = falso;
+            tr.tipo = TipoVariavel.NULO_PONTEIRO;
+            retorne tr;
+        }
+        tr.ehNulo = verdade;
+        tr.tipo = TipoVariavel.INT; // valor irrelevante, ehNulo == true
+        retorne tr;
+    }
+    se(verificar(TipoToken.IDENTIFICADOR)) {
+        // "Nome*": ponteiro pra espaco(struct). "Nome": espaço por valor(o chamador passa o endereço do corpo como primeiro argumento oculto).
+        // O nome do espaço fica em nomeEspaco, pra cadeia a.b.c saber o tipo do retorno.
+        tr.nomeEspaco = atual().valor;
+        pos++;
+        tr.ehNulo = falso;
+        se(verificar(TipoToken.VEZES)) {
+            pos++;
+            tr.tipo = TipoVariavel.ESPACO_PONTEIRO;
+        } senao {
+            tr.tipo = TipoVariavel.ESPACO;
+        }
+        retorne tr;
+    }
+    tr.ehNulo = falso;
+    tr.tipo = analisarTipoValor("esperado 'nulo', 'int', 'longo', 'car', 'bool', 'byte' ou 'curto' no tipo de retorno da função");
+    retorne tr;
+}
+
+// analisa um parâmetro formal: Nome nome(espaço por valor), Nome* nome(ponteiro pra espaço), int nome, int* nome(ponteiro de 8 bytes), car nome(caractere), car* nome(ponteiro de texto), nulo* nome(ponteiro generico) ou longo... nome(variádico, só como último)
+// qualquer um, menos o variádico, aceita "= valor" no fim: o chamador completa o argumento que faltar.
+Parametro Analisador.analisarParametro() {
+    Parametro par;
+    se(verificar(TipoToken.NULO)) {
+        pos++;
+        consumir(TipoToken.VEZES, "esperado '*' apos 'nulo' no tipo do parametro(nulo sozinho nao e' um tipo de valor valido)");
+        par.tipo = TipoVariavel.NULO_PONTEIRO;
+    } senao se(verificar(TipoToken.IDENTIFICADOR)) {
+        par.nomeEspaco = atual().valor;
+        pos++;
+        // "Nome nome" = espaço por valor(o chamador passa uma cópia); "Nome* nome" = ponteiro pra espaço.
+        se(verificar(TipoToken.VEZES)) {
+            pos++;
+            par.tipo = TipoVariavel.ESPACO_PONTEIRO;
+        } senao {
+            par.tipo = TipoVariavel.ESPACO;
+        }
+    } senao {
+        par.tipo = analisarTipoValor("esperado 'int', 'longo', 'car', 'bool', 'byte' ou 'curto' no tipo do parametro");
+    }
+    par.ehVariadico = falso;
+    se(verificar(TipoToken.RETICENCIAS)) {
+        // "longo... nome": cada argumento extra da chamada ocupa 8 bytes num array, e dentro da função "nome" é um longo*
+        se(par.tipo != TipoVariavel.LONGO) erro("'...' só aceita o tipo 'longo' (cada argumento extra ocupa 8 bytes), ex: longo... args");
+        pos++;
+        par.ehVariadico = verdade;
+        par.tipo = TipoVariavel.LONGO_PONTEIRO;
+    }
+    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do parametro");
+    par.nome = nome.valor;
+    se(verificar(TipoToken.IGUAL)) {
+        se(par.ehVariadico) erro("parâmetro variádico não pode ter valor padrão");
+        pos++;
+        par.valorPadrao = analisarExpressaoAditiva();
+        par.temPadrao = verdade;
+    }
+    retorne par;
+}

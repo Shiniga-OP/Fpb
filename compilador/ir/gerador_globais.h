@@ -35,7 +35,7 @@ inline void GeradorIR::registrarGlobaisDeclaradas(const Programa& programa) {
                     if(!corposFuncoesUsuario.buscar(item.esquerda->valor, &declarada)) falhar("Variável global '", nomeStr, "': a função '", item.esquerda->valor, "' não foi declarada");
                     continue;
                 }
-                if(decl.tipo == TipoVariavel::CAR_PONTEIRO2 && item.tipo == Expressao::Tipo::TEXTO_LITERAL) continue; // array de textos: o endereço é gravado em _iniciar_globais
+                if(infoTipo(decl.tipo).elemento == TipoVariavel::CAR_PONTEIRO && item.tipo == Expressao::Tipo::TEXTO_LITERAL) continue; // array de textos(car*[N]): o endereço é gravado em _iniciar_globais
                 if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) {
                     falhar("Variável global '", nomeStr, "': os valores da lista de um array global precisam ser números constantes ou '@funcao'");
                 }
@@ -145,7 +145,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dado
             emitirLiberacaoTemporarios(marcaTemp, true, f.instrucoes, ctx);
             continue;
         }
-        if(g.ehArray && g.tipo == TipoVariavel::CAR_PONTEIRO2) {
+        if(g.ehArray && infoTipo(g.tipo).elemento == TipoVariavel::CAR_PONTEIRO) {
             // "estatico car*[] nomes = { "a", "b" };": o endereço de cada texto não é constante no .data(PIE), então é gravado aqui. Item que não é texto fica zero
             std::string simbolo = simboloGlobal(g.nome.c_str());
             registrarArrayGlobal(g, simbolo);
@@ -201,7 +201,7 @@ inline FuncaoIR GeradorIR::gerarIniciarGlobais(std::vector<DadoEstaticoIR>& dado
 inline int GeradorIR::idEspacoDaGlobal(const char* nome) {
     for(size_t i = 0; i < globaisDeclarados.size(); i++) {
         const DeclaracaoVariavel& g = *globaisDeclarados[i];
-        if(g.tipo != TipoVariavel::ESPACO_PONTEIRO || g.nomeEspaco.empty() || g.nome != nome) continue;
+        if(niveisPonteiroEspaco(g.tipo) < 0 || g.nomeEspaco.empty() || g.nome != nome) continue;
         return obterIdEspaco(g.nomeEspaco.c_str());
     }
     return -1;

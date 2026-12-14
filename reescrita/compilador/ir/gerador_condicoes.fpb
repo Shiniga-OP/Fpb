@@ -1,0 +1,76 @@
+// compilador/ir/gerador_condicoes.fpb
+#incluir "geradorir.fpb"
+
+// ponteiro pra valor(int*, car*, longo*...): o único que a comparação lê pelo conteúdo. Nome*, imediatos e texto literal ficam de fora.
+bool ehPonteiroDeValor(ArgumentoIR* arg) {
+    retorne arg.tipo == ArgumentoIR.Tipo.REGISTRADOR && arg.ehPonteiro && arg.idEspaco < 0 && !arg.espacoPorValor && arg.larguraElemento > 0;
+}
+
+// lê o elemento apontado sem reavaliar a expressão: mesmo caminho do "p[0]" em resolverIndexacao.
+ArgumentoIR GeradorIR.lerConteudo(ArgumentoIR* ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(0));
+    ArgumentoIR leitura = argumentoSlotLargura(slot, ponteiro.larguraElemento, ponteiro.elementoFlutuante);
+    leitura.sinalizado = ponteiro.elementoSinalizado;
+    retorne leitura;
+}
+
+// os dois lados de uma comparação. Dois ponteiros de valor comparam o conteúdo; "@" em qualquer lado força o endereço.
+nulo GeradorIR.resolverOperandosComparacao(Condicao* cond, ArgumentoIR* esquerda, ArgumentoIR* direita, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    esquerda[0] = resolverExpressao(cond.esquerda, saida, ctx);
+    direita[0] = resolverExpressao(cond.direita, saida, ctx);
+    bool porEndereco = cond.esquerda.tipo == Expressao.Tipo.ENDERECO || cond.direita.tipo == Expressao.Tipo.ENDERECO;
+    se(!porEndereco && ehPonteiroDeValor(esquerda) && ehPonteiroDeValor(direita)) {
+        esquerda[0] = lerConteudo(esquerda, saida, ctx);
+        direita[0] = lerConteudo(direita, saida, ctx);
+    }
+    promoverFlutuantes(esquerda, direita, saida, ctx);
+}
+
+nulo GeradorIR.atribuirMarcacao(int slot, longo valor, Vetor<ComandoIR>* saida) {
+    empurrarReatribuicao(saida, slot, imediatoInt(valor), 4);
+}
+
+// invariante: a marcação "slot" vale 0 na entrada. Na saída vale 1 se "cond" é verdadeira, 0 senão.
+// operandos com efeito colateral(chamadas) vão pro bloco onde só executam quando necessário(curto-circuito).
+nulo GeradorIR.marcarSeVerdadeira(Condicao* cond, int slot, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.SE;
+
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        resolverOperandosComparacao(cond, @comandoIR.instrucaoSe.esquerda, @comandoIR.instrucaoSe.direita, saida, ctx);
+        comandoIR.instrucaoSe.operador = cond.operador;
+        atribuirMarcacao(slot, 1, @comandoIR.instrucaoSe.entao);
+        saida.addMover(comandoIR);
+        retorne;
+    }
+    marcarSeVerdadeira(cond.condEsquerda, slot, saida, ctx);
+    comandoIR.instrucaoSe.esquerda = referenciaSlotInt(slot);
+    comandoIR.instrucaoSe.direita = imediatoInt(0);
+    se(cond.tipo == Condicao.Tipo.E) {
+        // esquerda foi verdadeira: zera e deixa só a direita decidir
+        comandoIR.instrucaoSe.operador = OperadorComparacao.DIFERENTE;
+        atribuirMarcacao(slot, 0, @comandoIR.instrucaoSe.entao);
+    } senao {
+        // esquerda foi falsa: a direita decide
+        comandoIR.instrucaoSe.operador = OperadorComparacao.IGUAL;
+    }
+    marcarSeVerdadeira(cond.condDireita, slot, @comandoIR.instrucaoSe.entao, ctx);
+    saida.addMover(comandoIR);
+}
+
+// comparação simples continua igual a antes(sem custo extra). && / || viram uma marcação temporária comparada com 0.
+// "operador" recebe um OperadorComparacao
+nulo GeradorIR.resolverCondicao(Condicao* cond, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, ArgumentoIR* esquerda, int* operador, ArgumentoIR* direita) {
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        resolverOperandosComparacao(cond, esquerda, direita, saida, ctx);
+        operador[0] = cond.operador;
+        retorne;
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    atribuirMarcacao(slot, 0, saida);
+    marcarSeVerdadeira(cond, slot, saida, ctx);
+    esquerda[0] = referenciaSlotInt(slot);
+    operador[0] = OperadorComparacao.DIFERENTE;
+    direita[0] = imediatoInt(0);
+}

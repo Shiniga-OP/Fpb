@@ -352,7 +352,7 @@ inline void GeradorIR::registrarArrayGlobal(const DeclaracaoVariavel& g, const s
     global.ehArray = true;
     global.quantidade = g.tamArray;
     global.alinhamento = g.alinhamento;
-    int totalValores = g.tipo == TipoVariavel::CAR_PONTEIRO2 ? 0 : (int)g.listaInicial.size(); // array de textos começa zerado(.bss): os endereços entram em _iniciar_globais
+    int totalValores = tipoElemento == TipoVariavel::CAR_PONTEIRO ? 0 : (int)g.listaInicial.size(); // array de textos(car*[N]) começa zerado(.bss): os endereços entram em _iniciar_globais
     if(totalValores > 0) {
         global.valores.resize(totalValores);
         global.simbolosValores.resize(totalValores);

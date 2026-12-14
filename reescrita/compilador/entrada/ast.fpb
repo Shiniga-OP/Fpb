@@ -74,8 +74,17 @@ final bool tabelaTiposEmOrdem() {
 
 // static_assert(tabelaTiposEmOrdem(), "TABELA_TIPOS fora da ordem do enum TipoVariavel");
 
+// com níveis extras de ponteiro(tipo >= PASSO_NIVEL_PONTEIRO) o resultado é um buffer único: não guarde o ponteiro entre duas chamadas.
 InfoTipo* infoTipo(TipoVariavel tipo) {
-    retorne TABELA_TIPOS[(int)tipo];
+    se(tipo < PASSO_NIVEL_PONTEIRO) retorne TABELA_TIPOS[(int)tipo];
+    infoMultinivel.tipo = tipo;
+    infoMultinivel.largura = 8;
+    infoMultinivel.sinalizado = verdade;
+    infoMultinivel.flutuante = falso;
+    infoMultinivel.ehPonteiro = verdade;
+    infoMultinivel.ponteiro = apontadorPara(tipo);
+    infoMultinivel.elemento = tipo - PASSO_NIVEL_PONTEIRO;
+    retorne infoMultinivel;
 }
 
 // verdade se "tipo" é um ponteiro com elemento tipado(car*, int*, ...): nulo* e Nome* não contam.
@@ -90,6 +99,28 @@ TipoVariavel ponteiroDoTipo(TipoVariavel tipo) {
 
 bool tipoEhPonteiro(TipoVariavel tipo) {
     retorne infoTipo(tipo).ehPonteiro;
+}
+
+// ponteiro de qualquer nível: cada '*' além do primeiro soma PASSO_NIVEL_PONTEIRO ao tipo do ponteiro base.
+// int* = INT_PONTEIRO, int** = INT_PONTEIRO + 32, int*** = INT_PONTEIRO + 64. Nome* = ESPACO_PONTEIRO, Nome** = ESPACO_PONTEIRO + 32.
+// car** continua sendo CAR_PONTEIRO2(o primeiro nível extra de car*), e car*** = CAR_PONTEIRO2 + 32.
+final int PASSO_NIVEL_PONTEIRO = 32;
+
+// buffer de infoTipo pros tipos de ponteiro com níveis extras(fora da tabela): vale até a próxima chamada de infoTipo
+estatico InfoTipo* infoMultinivel = novo InfoTipo;
+
+// o tipo que aponta pra "tipo": INT -> INT_PONTEIRO, INT_PONTEIRO -> int**, Nome* -> Nome**
+TipoVariavel apontadorPara(TipoVariavel tipo) {
+    se(tipo == TipoVariavel.CAR_PONTEIRO) retorne TipoVariavel.CAR_PONTEIRO2;
+    se(tipo == TipoVariavel.ESPACO) retorne TipoVariavel.ESPACO_PONTEIRO;
+    se(tipo < PASSO_NIVEL_PONTEIRO && !tipoEhPonteiro(tipo)) retorne ponteiroDoTipo(tipo);
+    retorne tipo + PASSO_NIVEL_PONTEIRO;
+}
+
+// -1 se "tipo" não é ponteiro de espaço, 0 em Nome*, 1 em Nome**, 2 em Nome***...
+int niveisPonteiroEspaco(TipoVariavel tipo) {
+    se(tipo % PASSO_NIVEL_PONTEIRO != TipoVariavel.ESPACO_PONTEIRO) retorne -1;
+    retorne tipo / PASSO_NIVEL_PONTEIRO;
 }
 
 // tipo de retorno de uma função: "nulo" = sem retorno, os demais reusam TipoVariavel.

@@ -136,6 +136,15 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
     // so sobra BINARIA daqui pra baixo.
     ArgumentoIR esquerda = resolverExpressao(*expressao.esquerda, saida, ctx);
     ArgumentoIR direita = resolverExpressao(*expressao.direita, saida, ctx);
+    if(esquerda.tipo == ArgumentoIR::Tipo::REGISTRADOR && nivelEspaco(esquerda) > 0) {
+        // Nome**: "p + n" anda n endereços de 8 bytes
+        OperadorAritmetico opNivel = expressao.operadorAritmetico;
+        bool inteiroNivel = direita.tipo == ArgumentoIR::Tipo::IMEDIATO || (direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
+        if((opNivel == OperadorAritmetico::SOMA || opNivel == OperadorAritmetico::SUBTRACAO) && inteiroNivel && !direita.ehFlutuante) {
+            return somarComPasso(opNivel, esquerda, direita, 8, saida, ctx);
+        }
+        falhar("Ponteiro de ponteiro de espaço(Nome**) só aceita '+' e '-' com um inteiro");
+    }
     if(esquerda.tipo == ArgumentoIR::Tipo::REGISTRADOR && esquerda.idEspaco >= 0) {
         OperadorAritmetico op = expressao.operadorAritmetico;
         bool ehSomaOuSubtracao = op == OperadorAritmetico::SOMA || op == OperadorAritmetico::SUBTRACAO;
@@ -207,6 +216,7 @@ inline ArgumentoIR GeradorIR::somarComPasso(OperadorAritmetico op, const Argumen
     resultado.larguraElemento = esquerda.larguraElemento;
     resultado.elementoSinalizado = esquerda.elementoSinalizado;
     resultado.elementoFlutuante = esquerda.elementoFlutuante;
+    resultado.tipoPonteiro = esquerda.tipoPonteiro;
     resultado.idEspaco = esquerda.idEspaco;
     return resultado;
 }
@@ -405,6 +415,7 @@ inline ArgumentoIR GeradorIR::resolverConversao(const Expressao& expressao, std:
     valor.elementoSinalizado = elementoEhSinalizado(expressao.tipoConversao);
     valor.larguraElemento = larguraElementoApontado(expressao.tipoConversao);
     valor.elementoFlutuante = elementoEhFlutuante(expressao.tipoConversao);
+    if(tipoEhPonteiro(expressao.tipoConversao)) valor.tipoPonteiro = expressao.tipoConversao;
     if(!expressao.valor.empty() && valor.tipo == ArgumentoIR::Tipo::REGISTRADOR) {
         valor.idEspaco = obterIdEspaco(expressao.valor.c_str());
         valor.espacoPorValor = false;
@@ -482,6 +493,7 @@ inline ArgumentoIR GeradorIR::resolverTernaria(const Expressao& expressao, std::
     referenciaSlot.larguraElemento = modelo.larguraElemento;
     referenciaSlot.elementoSinalizado = modelo.elementoSinalizado;
     referenciaSlot.elementoFlutuante = modelo.elementoFlutuante;
+    referenciaSlot.tipoPonteiro = modelo.tipoPonteiro;
     referenciaSlot.idEspaco = modelo.idEspaco;
     return referenciaSlot;
 }
@@ -499,7 +511,7 @@ inline ArgumentoIR GeradorIR::resolverAtribuicao(const Expressao& expressao, std
     if(destino.tipo == Expressao::Tipo::INDEXACAO) {
         ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*destino.esquerda, saida, ctx);
         ArgumentoIR indice = resolverExpressao(*destino.direita, saida, ctx);
-        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(*expressao.direita, ponteiro.idEspaco, saida, ctx), saida, ctx);
+        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(*expressao.direita, nivelEspaco(ponteiro) > 0 ? -1 : ponteiro.idEspaco, saida, ctx), saida, ctx);
         return gravarEmIndexacao(ponteiro, indice, valor, saida, ctx);
     }
     if(destino.tipo == Expressao::Tipo::IDENTIFICADOR) {

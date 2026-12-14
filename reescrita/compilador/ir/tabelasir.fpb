@@ -1,0 +1,153 @@
+// compilador/ir/tabelasir.fpb
+// As tabelas por nome(funções, corpos, espaços) usam busca linear por enquanto: trocar o buscarNome por um Mapa quando ele servir
+#incluir "~texs.fpb"
+#incluir "~vetores.fpb"
+#incluir "../entrada/ast.fpb"
+#incluir "ir.fpb"
+
+// buscarNome(nomes, nome) vem de config.fpb
+
+// posição da ocorrência mais recente de "nome", ou -1.
+int buscarUltimoNome(Vetor<Texto>* nomes, car* nome) {
+    por(int i = nomes.tam - 1; i >= 0; i--) {
+        se(texcomp(nomes.dados[i].dados, nome)) retorne i;
+    }
+    retorne -1;
+}
+
+// nome -> ArgumentoIR das variáveis locais de uma função, mais o slot onde cada uma mora: é nesse slot que uma reatribuição escreve.
+#classe TabelaVariaveisLocais {
+    Vetor<Texto> nomes;
+    Vetor<ArgumentoIR> valores;
+    Vetor<int> slots;
+    // parâmetros ocupam 0..totalParametros-1; as variáveis continuam daqui
+    int proximoSlot = 0;
+
+    nulo iniciar(int totalParametros) {
+        nomes.limpar();
+        valores.limpar();
+        slots.limpar();
+        proximoSlot = totalParametros;
+    }
+
+    // usado nos parâmetros(0..totalParametros-1): slot == índice do próprio parâmetro.
+    nulo definirComSlot(car* nome, ArgumentoIR* valor, int slot) {
+        Texto t = nome;
+        nomes.add(t);
+        valores.add(valor[0]);
+        slots.add(slot);
+    }
+
+    // escopo de bloco: abrirEscopo() devolve uma marca, e fecharEscopo(marca) esquece as variáveis declaradas depois dela.
+    // proximoSlot NÃO volta atrás de propósito: slots nunca são reaproveitados, então o alocador de registradores enxerga um slot por variável
+    int abrirEscopo() {
+        retorne nomes.tam;
+    }
+
+    nulo fecharEscopo(int marca) {
+        nomes.redimensionar(marca);
+        valores.redimensionar(marca);
+        slots.redimensionar(marca);
+    }
+
+    // devolve a declaração MAIS RECENTE com esse nome: uma variável de bloco interno sombreia a de mesmo nome de um bloco externo.
+    // preenche *saida(e *saidaSlot, se não for nulo) quando acha
+    bool buscar(car* nome, ArgumentoIR* saida, int* saidaSlot = nulo) {
+        int i = buscarUltimoNome(@este.nomes, nome);
+        se(i < 0) retorne falso;
+        saida[0] = valores.dados[i];
+        se(saidaSlot != nulo) saidaSlot[0] = slots.dados[i];
+        retorne verdade;
+    }
+}
+
+// nome -> total de parâmetros, tipo de retorno e se é variádica, das funções de usuário(com corpo normal, não #chamada_sistema)
+#classe TabelaFuncoesUsuario {
+    Vetor<Texto> nomes;
+    Vetor<int> totaisParametros;
+    Vetor<TipoRetorno> tiposRetorno;
+    // paralelo a nomes: verdade se o último parâmetro é "longo... nome"(totaisParametros conta ele)
+    Vetor<bool> variadicas;
+
+    nulo definir(car* nome, int totalParametros, TipoRetorno* tipoRetorno, bool variadica = falso) {
+        Texto t = nome;
+        nomes.add(t);
+        totaisParametros.add(totalParametros);
+        tiposRetorno.add(tipoRetorno[0]);
+        variadicas.add(variadica);
+    }
+
+    // troca a assinatura de um nome já registrado(a declaração sem corpo de um método dá lugar à definição). Não mexe na ordem.
+    nulo substituir(car* nome, int totalParametros, TipoRetorno* tipoRetorno, bool variadica) {
+        int i = buscarNome(@este.nomes, nome);
+        se(i < 0) retorne;
+        totaisParametros.dados[i] = totalParametros;
+        tiposRetorno.dados[i] = tipoRetorno[0];
+        variadicas.dados[i] = variadica;
+    }
+
+    bool ehVariadica(car* nome) {
+        int i = buscarNome(@este.nomes, nome);
+        retorne i >= 0 && variadicas.dados[i];
+    }
+
+    bool buscar(car* nome, int* saida) {
+        int i = buscarNome(@este.nomes, nome);
+        se(i < 0) retorne falso;
+        saida[0] = totaisParametros.dados[i];
+        retorne verdade;
+    }
+
+    // verdade e preenche *saida com o tipo de retorno se encontrar
+    bool buscarTipoRetorno(car* nome, TipoRetorno* saida) {
+        int i = buscarNome(@este.nomes, nome);
+        se(i < 0) retorne falso;
+        saida[0] = tiposRetorno.dados[i];
+        retorne verdade;
+    }
+}
+
+// nome -> declaração completa(AST) das funções de usuário, inclusive as das bibliotecas. Guarda o corpo pra gerar a FuncaoIR sob demanda
+#classe TabelaCorposFuncoesUsuario {
+    Vetor<Texto> nomes;
+    // não possui: o dono é quem chamou definir()
+    Vetor<DeclaracaoFuncao*> corpos;
+
+    nulo definir(car* nome, DeclaracaoFuncao* corpo) {
+        Texto t = nome;
+        nomes.add(t);
+        corpos.add(corpo);
+    }
+
+    // troca o corpo de um nome já registrado(a declaração sem corpo de um método dá lugar à definição)
+    nulo substituir(car* nome, DeclaracaoFuncao* corpo) {
+        int i = buscarNome(@este.nomes, nome);
+        se(i < 0) retorne;
+        corpos.dados[i] = corpo;
+    }
+
+    // a declaração, ou nulo se o nome não existe
+    DeclaracaoFuncao* buscar(car* nome) {
+        int i = buscarNome(@este.nomes, nome);
+        se(i < 0) retorne nulo;
+        retorne corpos.dados[i];
+    }
+}
+
+// nome -> declaração de #espaco. O índice devolvido por buscar() é o "id" do espaço(ArgumentoIR.idEspaco)
+#classe TabelaEspacos {
+    Vetor<Texto> nomes;
+    // não possui: o dono é o Programa que contém a declaração
+    Vetor<DeclaracaoEspaco*> declaracoes;
+
+    nulo definir(car* nome, DeclaracaoEspaco* declaracao) {
+        Texto t = nome;
+        nomes.add(t);
+        declaracoes.add(declaracao);
+    }
+
+    // o id(índice) do espaço, ou -1 se não existir
+    int buscar(car* nome) {
+        retorne buscarNome(@este.nomes, nome);
+    }
+}

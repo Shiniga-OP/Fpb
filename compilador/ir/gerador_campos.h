@@ -79,7 +79,7 @@ inline const CampoEspaco* GeradorIR::campoRepresentante(int idEspaco) {
 
 // objeto de classe com "representante" usado onde se espera o tipo do representante(ex: Texto onde se espera car*): vale o campo, não o objeto.
 inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) return valor;
+    if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0 || nivelEspaco(valor) > 0) return valor;
     // destino espaço(Nome ou Nome*): o próprio objeto já serve. Sem isso, em Vetor<Vetor<int>> o representante bateria com o "este" e seria trocado pelo campo "dados"
     if(tipoDestino == TipoVariavel::ESPACO || tipoDestino == TipoVariavel::ESPACO_PONTEIRO) return valor;
     const CampoEspaco* representante = campoRepresentante(valor.idEspaco);
@@ -89,7 +89,7 @@ inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, TipoVariavel
 
 // mesma regra, com o destino já resolvido(variável existente na reatribuição, onde a tabela só guarda o ArgumentoIR).
 inline ArgumentoIR GeradorIR::valorRepresentante(ArgumentoIR valor, const ArgumentoIR& destino, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0) return valor;
+    if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0 || nivelEspaco(valor) > 0) return valor;
     if(!destino.ehPonteiro || destino.idEspaco >= 0) return valor;
     const CampoEspaco* representante = campoRepresentante(valor.idEspaco);
     if(!representante) return valor;
@@ -208,6 +208,7 @@ inline int GeradorIR::idEspacoDoCampo(int idEspaco, const char* campo) {
 // do campo. Campo "Nome*" devolve o idEspaco, pra permitir a.b.c.
 inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char* campo, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(base.idEspaco < 0) falhar("O valor à esquerda de '.", campo, "' não é um espaço, não tem campos");
+    if(nivelEspaco(base) > 0) falhar("O valor à esquerda de '.", campo, "' é ponteiro de ponteiro de espaço: indexe antes('p[i].", campo, "')");
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);
@@ -221,7 +222,7 @@ inline ArgumentoIR GeradorIR::lerCampoDeBase(const ArgumentoIR& base, const char
     empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(posCampo / largura));
 
     ArgumentoIR referenciaSlot = argumentoSlot(slot, tipoCampo);
-    if(tipoCampo == TipoVariavel::ESPACO_PONTEIRO) {
+    if(niveisPonteiroEspaco(tipoCampo) >= 0) {
         referenciaSlot.idEspaco = idEspacoDoCampo(base.idEspaco, campo);
     }
     return referenciaSlot;
@@ -314,6 +315,7 @@ inline ArgumentoIR GeradorIR::gravarEmCampo(const char* nome, const char* campo,
 // grava "valor"(já resolvido) no campo "campo" do espaço cujo endereço base está em "base".
 inline ArgumentoIR GeradorIR::gravarEmCampoBase(const ArgumentoIR& base, const char* campo, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
     if(base.idEspaco < 0) falhar("O valor à esquerda de '.", campo, "' não é um espaço, não tem campos");
+    if(nivelEspaco(base) > 0) falhar("O valor à esquerda de '.", campo, "' é ponteiro de ponteiro de espaço: indexe antes('p[i].", campo, "')");
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, &posCampo, &tipoCampo);

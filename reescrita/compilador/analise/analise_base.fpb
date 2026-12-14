@@ -166,20 +166,15 @@ TipoVariavel tipoDoTokenValor(TipoToken token) {
     retorne TipoVariavel.CURTO;
 }
 
-// consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de "*" opcional, e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
+// consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de qualquer quantidade de "*"(int, int*, int**, int***...), e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
 TipoVariavel Analisador.analisarTipoValor(car* mensagemErro) {
     TipoToken base = atual().tipo;
     se(!ehTokenTipoValor(base)) erro(mensagemErro);
     pos++;
     TipoVariavel tipo = tipoDoTokenValor(base);
-    se(verificar(TipoToken.VEZES)) {
+    enq(verificar(TipoToken.VEZES)) {
         pos++;
-        tipo = ponteiroDoTipo(tipo);
-        // "car**": único ponteiro duplo(argv/env). Só car* ganha o segundo '*'
-        se(tipo == TipoVariavel.CAR_PONTEIRO && verificar(TipoToken.VEZES)) {
-            pos++;
-            retorne TipoVariavel.CAR_PONTEIRO2;
-        }
+        tipo = apontadorPara(tipo);
     }
     retorne tipo;
 }

@@ -193,6 +193,7 @@ Quando o lado esquerdo é um objeto de uma `#classe`, os operadores aritméticos
 | Tipo de `p` | O que `p + n` faz | Tipo do resultado |
 |---|---|---|
 | `Nome*` (espaço ou classe) | avança `n` corpos: soma `n * bytes(Nome)` bytes | continua `Nome*` |
+| `Nome**`, `int**` e qualquer ponteiro de ponteiro | avança `n` endereços: soma `n * 8` bytes | continua do mesmo tipo |
 | `int*`, `longo*`, `curto*`, `car*` e os outros ponteiros de valor | avança `n` elementos: soma `n * tamanho do elemento` bytes | continua do mesmo tipo |
 | `nulo*` | sem tamanho de elemento, anda de 1 em 1 byte | continua `nulo*` |
 

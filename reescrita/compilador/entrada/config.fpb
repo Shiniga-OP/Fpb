@@ -48,9 +48,9 @@ enum TipoToken {
 }
 
 // índice de "nome" em "nomes", ou -1 se não existir.
-int buscarNome(Vetor<Texto>* nomes, Texto* nome) {
+int buscarNome(Vetor<Texto>* nomes, car* nome) {
     por(int i = 0; i < nomes.tam; i++) {
-        se(nomes[i].igual(nome)) retorne i;
+        se(texcomp(nomes.dados[i].dados, nome)) retorne i;
     }
     retorne -1;
 }

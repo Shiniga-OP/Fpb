@@ -2,13 +2,15 @@
 #pragma once
 #include "analisador.h"
 
-// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
-// identificador-'*'-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
+// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome", "Nome** nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
+// identificador-'*'(uma ou mais)-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
 // uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui: quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
 inline bool Analisador::ehInicioDeclaracaoEspaco() {
     if(!verificar(TipoToken::IDENTIFICADOR)) return false;
     if(tipoEm(1) == TipoToken::IDENTIFICADOR) return true;
-    if(tipoEm(1) == TipoToken::VEZES && tipoEm(2) == TipoToken::IDENTIFICADOR) return true;
+    int estrelas = 1;
+    while(tipoEm(estrelas) == TipoToken::VEZES) estrelas++;
+    if(estrelas > 1 && tipoEm(estrelas) == TipoToken::IDENTIFICADOR) return true;
     int adiante = 1;
     bool achouColchetes = false;
     while(tipoEm(adiante) == TipoToken::ABRE_COLCHETE) {
@@ -55,7 +57,7 @@ inline void Analisador::analisarCamposExtras(DeclaracaoEspaco& espaco, const Cam
 }
 
 // analisa: #espaco Nome { tipo campo; tipo campo; ... }
-// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco) e "Outro"(o espaço inteiro por valor).
+// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco), "Outro**"(ponteiro de ponteiro) e "Outro"(o espaço inteiro por valor).
 // cada campo(exceto "Outro" por valor) aceita "= valor": o padrão gravado em todo objeto novo.
 inline DeclaracaoEspaco Analisador::analisarEspaco() {
     consumir(TipoToken::ESPACO, "esperado #espaco");
@@ -81,6 +83,10 @@ inline DeclaracaoEspaco Analisador::analisarEspaco() {
             if(verificar(TipoToken::VEZES)) {
                 pos++;
                 campo.tipo = TipoVariavel::ESPACO_PONTEIRO;
+                while(verificar(TipoToken::VEZES)) {
+                    pos++;
+                    campo.tipo = apontadorPara(campo.tipo);
+                }
             } else {
                 campo.tipo = TipoVariavel::ESPACO;
             }

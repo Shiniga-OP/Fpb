@@ -2,15 +2,17 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <deque>
 #include "config.h"
 #include "operadores.h"
 
-enum class TipoVariavel { INT, CAR, CAR_PONTEIRO, LONGO, LONGO_PONTEIRO, INT_PONTEIRO, NULO_PONTEIRO, BOOL, BOOL_PONTEIRO, BYTE, BYTE_PONTEIRO, CURTO, CURTO_PONTEIRO, ESPACO, ESPACO_PONTEIRO, FLUTUANTE, FLUTUANTE_PONTEIRO, DOBRO, DOBRO_PONTEIRO, CAR_PONTEIRO2 };
+enum class TipoVariavel { INT, CAR, CAR_PONTEIRO, LONGO, LONGO_PONTEIRO, INT_PONTEIRO, NULO_PONTEIRO, BOOL, BOOL_PONTEIRO, BYTE, BYTE_PONTEIRO, CURTO, CURTO_PONTEIRO, ESPACO, ESPACO_PONTEIRO, FLUTUANTE, FLUTUANTE_PONTEIRO, DOBRO, DOBRO_PONTEIRO };
 
 // tudo que o compilador sabe de cada TipoVariavel, numa linha por tipo. Ponto ÚNICO de verdade: tipo novo = linha nova aqui(na mesma ordem do enum).
+// Ponteiro de mais de um nível(int**, car***, nulo**...) não tem linha: nasce sob demanda em apontadorPara.
 // largura: bytes que o próprio VALOR ocupa(qualquer ponteiro = 8; ESPACO = 8, só por compatibilidade).
 // sinalizado: só importa pra largura 1 e 2(car e bool zero-estendem, o resto estende o sinal).
-// ponteiro: o ponteiro desse tipo de valor(INT -> INT_PONTEIRO); quem não tem(ou já é ponteiro) aponta pra si mesmo.
+// ponteiro: o ponteiro desse tipo de valor(INT -> INT_PONTEIRO); quem não tem(ou já é ponteiro) aponta pra si mesmo. Só vale pra tipo de valor: o nível acima de um ponteiro sai de apontadorPara().
 // elemento: o que um ponteiro tipado aponta(INT_PONTEIRO -> INT); quem não aponta nada tipado aponta pra si mesmo.
 struct InfoTipo {
     TipoVariavel tipo;
@@ -42,14 +44,13 @@ constexpr InfoTipo TABELA_TIPOS[] = {
     {TipoVariavel::FLUTUANTE_PONTEIRO, 8, true, false, true, TipoVariavel::FLUTUANTE_PONTEIRO, TipoVariavel::FLUTUANTE},
     {TipoVariavel::DOBRO, 8, true, true, false, TipoVariavel::DOBRO_PONTEIRO, TipoVariavel::DOBRO},
     {TipoVariavel::DOBRO_PONTEIRO, 8, true, false, true, TipoVariavel::DOBRO_PONTEIRO, TipoVariavel::DOBRO},
-    {TipoVariavel::CAR_PONTEIRO2, 8, true, false, true, TipoVariavel::CAR_PONTEIRO2, TipoVariavel::CAR_PONTEIRO},
 };
 
 constexpr int TOTAL_TIPOS = sizeof(TABELA_TIPOS) / sizeof(TABELA_TIPOS[0]);
 
 // cada linha precisa estar na posição do seu tipo no enum
 constexpr bool tabelaTiposEmOrdem() {
-    if(TOTAL_TIPOS != (int)TipoVariavel::CAR_PONTEIRO2 + 1) return false;
+    if(TOTAL_TIPOS != (int)TipoVariavel::DOBRO_PONTEIRO + 1) return false;
     for(int i = 0; i < TOTAL_TIPOS; i++) {
         if((int)TABELA_TIPOS[i].tipo != i) return false;
     }
@@ -57,15 +58,52 @@ constexpr bool tabelaTiposEmOrdem() {
 }
 static_assert(tabelaTiposEmOrdem(), "TABELA_TIPOS fora da ordem do enum TipoVariavel");
 
-inline const InfoTipo& infoTipo(TipoVariavel tipo) { return TABELA_TIPOS[(int)tipo]; }
+// tipos ponteiro de mais de um nível(int**, car***, nulo**...) moram aqui, criados por apontadorPara.
+// O id de cada um é TOTAL_TIPOS + posição, então TipoVariavel continua sendo só um número que passa por todo o compilador.
+// deque porque um InfoTipo já entregue por infoTipo() não pode mudar de endereço quando nasce outro tipo.
+inline std::deque<InfoTipo>& tiposCriados() {
+    static std::deque<InfoTipo> criados;
+    return criados;
+}
 
-// true se "tipo" é um ponteiro com elemento tipado(car*, int*, ...): nulo* e Nome* não contam.
+inline const InfoTipo& infoTipo(TipoVariavel tipo) {
+    int indice = (int)tipo;
+    if(indice < TOTAL_TIPOS) return TABELA_TIPOS[indice];
+    return tiposCriados()[indice - TOTAL_TIPOS];
+}
+
+// true se "tipo" é um ponteiro com elemento tipado(car*, int*, int**...): nulo* e Nome* não contam.
 inline bool temElementoTipado(TipoVariavel tipo) { return infoTipo(tipo).elemento != tipo; }
 
-// ponteiro do tipo de valor dado(INT -> INT_PONTEIRO). Quem não tem ponteiro(ou já é ponteiro) volta igual.
+// ponteiro do tipo de valor dado(INT -> INT_PONTEIRO). Quem não tem ponteiro(ou já é ponteiro) volta igual. Pra subir de um ponteiro use apontadorPara.
 inline TipoVariavel ponteiroDoTipo(TipoVariavel tipo) { return infoTipo(tipo).ponteiro; }
 
 inline bool tipoEhPonteiro(TipoVariavel tipo) { return infoTipo(tipo).ehPonteiro; }
+
+// o tipo que aponta pra "tipo", um nível acima: INT -> INT_PONTEIRO -> int** -> int*** ...(vale pra qualquer valor e pra qualquer ponteiro, inclusive nulo*).
+// O mesmo tipo sempre devolve o mesmo id.
+// Nome* sobe como qualquer ponteiro(Nome**, Nome***...): o nome do espaço não viaja no TipoVariavel, viaja ao lado dele(nomeEspaco da variável, do parâmetro, do campo e do retorno). ESPACO(por valor) não tem nível acima e volta igual.
+inline TipoVariavel apontadorPara(TipoVariavel tipo) {
+    const InfoTipo& info = infoTipo(tipo);
+    if(!info.ehPonteiro) return info.ponteiro;
+    std::deque<InfoTipo>& criados = tiposCriados();
+    for(size_t i = 0; i < criados.size(); i++) {
+        if(criados[i].elemento == tipo) return criados[i].tipo;
+    }
+    TipoVariavel novo = (TipoVariavel)(TOTAL_TIPOS + (int)criados.size());
+    criados.push_back(InfoTipo{novo, 8, true, false, true, novo, tipo});
+    return novo;
+}
+
+// quantos '*' além do primeiro um ponteiro de espaço tem: 0 em Nome*, 1 em Nome**, 2 em Nome***... -1 se o tipo não é ponteiro de espaço(int**, Nome por valor, tipo de valor...).
+inline int niveisPonteiroEspaco(TipoVariavel tipo) {
+    int niveis = 0;
+    while((int)tipo >= TOTAL_TIPOS) {
+        tipo = tiposCriados()[(int)tipo - TOTAL_TIPOS].elemento;
+        niveis++;
+    }
+    return tipo == TipoVariavel::ESPACO_PONTEIRO ? niveis : -1;
+}
 
 // tipo de retorno de uma função: "nulo" = sem retorno, os demais reusam TipoVariavel.
 struct TipoRetorno {

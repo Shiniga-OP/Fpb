@@ -113,12 +113,16 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
         consumir(TipoToken::VEZES, "esperado '*' apos 'nulo' na declaração de variável(nulo sozinho nao e' um tipo de valor valido)");
         decl.tipo = TipoVariavel::NULO_PONTEIRO;
     } else if(verificar(TipoToken::IDENTIFICADOR)) {
-        // "Nome nome" = espaço por valor(corpo no frame); "Nome* nome" = ponteiro pra espaço.
+        // "Nome nome" = espaço por valor(corpo no frame); "Nome* nome" = ponteiro pra espaço; "Nome** nome" = ponteiro de ponteiro.
         decl.nomeEspaco = atual().valor;
         pos++;
         if(verificar(TipoToken::VEZES)) {
             pos++;
             decl.tipo = TipoVariavel::ESPACO_PONTEIRO;
+            while(verificar(TipoToken::VEZES)) {
+                pos++;
+                decl.tipo = apontadorPara(decl.tipo);
+            }
         } else {
             decl.tipo = TipoVariavel::ESPACO;
         }
@@ -148,7 +152,7 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
         // "estatico final T[] x = { ... };": tabela constante. Os elementos são lidos em tempo de compilação por funções 'final'(ver reescreverFinais)
         if(ehArray) {
             if(!global) erro("'final' em array só vale como 'estatico' global");
-        } else if(decl.tipo == TipoVariavel::ESPACO || decl.tipo == TipoVariavel::ESPACO_PONTEIRO) {
+        } else if(decl.tipo == TipoVariavel::ESPACO || niveisPonteiroEspaco(decl.tipo) >= 0) {
             erro("'final' só vale para tipos de valor e ponteiros de valor");
         }
     }
@@ -156,13 +160,13 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
         bool elementoEspaco = decl.tipo == TipoVariavel::ESPACO;
         int tamLinha = tamanhoDoBloco(dimensoes, 0);
         decl.tamArray = tamArray * tamLinha;
-        // "car*[N]" é um array de textos(car**); os demais ponteiros não têm array
-        TipoVariavel tipoArray = decl.tipo == TipoVariavel::CAR_PONTEIRO ? TipoVariavel::CAR_PONTEIRO2 : ponteiroDoTipo(decl.tipo);
+        // "T[N]" é um array de T e "T*[N]" um array de ponteiros(T**): o tipo da variável é o ponteiro pro elemento, de qualquer nível
+        TipoVariavel tipoArray = apontadorPara(decl.tipo);
         if(decl.tipo == TipoVariavel::ESPACO) {
             // "Nome[] x = { {...}, ... };": array de espaço por valor(local ou estatico global). Fica como ponteiro pro primeiro elemento
             tipoArray = TipoVariavel::ESPACO_PONTEIRO;
         }
-        if(tipoArray == decl.tipo) erro("array só aceita int, longo, car, car*, bool, byte, curto, flu ou dobro");
+        if(niveisPonteiroEspaco(decl.tipo) >= 0) erro("array não aceita esse tipo('Nome*' não tem array de ponteiros)");
         decl.tipo = tipoArray;
         decl.ehArray = true;
         if(dimensoes.size() > 1) decl.dimensoes = dimensoes;
@@ -212,7 +216,7 @@ inline DeclaracaoVariavel Analisador::analisarDeclaracaoVariavelBase(bool global
         pularPontoVirgula();
         return decl;
     }
-    if(decl.tipo == TipoVariavel::ESPACO_PONTEIRO && (verificar(TipoToken::PONTO_VIRGULA) || (verificar(TipoToken::IGUAL) && tipoEm(1) == TipoToken::NULO))) {
+    if(niveisPonteiroEspaco(decl.tipo) >= 0 && (verificar(TipoToken::PONTO_VIRGULA) || (verificar(TipoToken::IGUAL) && tipoEm(1) == TipoToken::NULO))) {
         // "Nome* x;" e "Nome* x = nulo;": ponteiro sem valor começa nulo(0)
         if(verificar(TipoToken::IGUAL)) pos += 2;
         pularPontoVirgula();

@@ -18,13 +18,26 @@
         este.tam = 0;
     }
 
-    @lista
-    nulo add(T v) {
+    // garante espaço para mais um elemento
+    nulo reservarUm() {
         se(este.tam == este.cap) {
             este.cap = este.cap ? este.cap * 2 : 8;
             este.dados = mrealocar(este.dados, este.cap * bytes(T));
         }
+    }
+
+    @lista
+    nulo add(T v) {
+        este.reservarUm();
         este.dados[este.tam++] = v;
+    }
+
+    // move "v" para o fim sem copiar: o corpo é transferido e o original fica zerado(não roda copiar nem destrutor). Serve para quem monta um elemento grande e o entrega ao vetor
+    nulo addMover(T* v) {
+        este.reservarUm();
+        mcopiar((nulo*)((longo)este.dados + este.tam * bytes(T)), (nulo*)v, bytes(T));
+        mzerar((nulo*)v, bytes(T));
+        este.tam++;
     }
     
     nulo rm(int i) {

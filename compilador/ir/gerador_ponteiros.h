@@ -5,9 +5,18 @@
 // "valor" passa a ser um ponteiro, com largura, sinal e flutuante do elemento tirados do tipo "tipoPonteiro".
 inline void GeradorIR::marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tipoPonteiro) {
     valor.ehPonteiro = true;
+    if(tipoEhPonteiro(tipoPonteiro)) valor.tipoPonteiro = tipoPonteiro;
     valor.larguraElemento = larguraElementoApontado(tipoPonteiro);
     valor.elementoSinalizado = elementoEhSinalizado(tipoPonteiro);
     valor.elementoFlutuante = elementoEhFlutuante(tipoPonteiro);
+}
+
+// "lido" é o valor que "ponteiro[i]" leu da memória. Se o ponteiro tem mais de um nível(int**, car***...), o que se leu é outro ponteiro: ele passa a ser ponteiro do tipo do elemento.
+inline void GeradorIR::marcarElementoLido(ArgumentoIR& lido, const ArgumentoIR& ponteiro) {
+    if(!ponteiro.ehPonteiro || !tipoEhPonteiro(ponteiro.tipoPonteiro)) return;
+    TipoVariavel elemento = infoTipo(ponteiro.tipoPonteiro).elemento;
+    if(elemento == ponteiro.tipoPonteiro || !tipoEhPonteiro(elemento)) return;
+    marcarComoPonteiroDe(lido, elemento);
 }
 
 // "ponteiro" é o valor já lido do campo "campo" de "base"(um espaço): confere que o campo é ponteiro e devolve o que "base.campo[i]" indexa.
@@ -34,6 +43,7 @@ inline ArgumentoIR GeradorIR::enderecoDeGlobalIndexavel(const std::string& simbo
     ArgumentoIR endereco = enderecoDeGlobal(simbolo, estatico, saida, ctx);
     endereco.elementoSinalizado = tipoEhSinalizado(estatico.tipo);
     endereco.elementoFlutuante = tipoEhFlutuante(estatico.tipo);
+    endereco.tipoPonteiro = apontadorPara(estatico.tipo);
     return endereco;
 }
 
@@ -41,7 +51,7 @@ inline ArgumentoIR GeradorIR::enderecoDeGlobalIndexavel(const std::string& simbo
 // "idEspacoEsperado" >= 0: a situação pede um corpo desse espaço por valor("Nome v = xs[i]", argumento de parâmetro "Nome"...). Se "xs" aponta pra esse mesmo
 // espaço, "xs[i]" é o i-ésimo corpo e não o i-ésimo elemento do representante: devolve o ponteiro intacto. Pra outra classe, segue o representante.
 inline ArgumentoIR GeradorIR::indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
-    if(ponteiro.idEspaco < 0) return ponteiro;
+    if(ponteiro.idEspaco < 0 || nivelEspaco(ponteiro) > 0) return ponteiro; // Nome**: o que se indexa é o array de ponteiros, não o representante de Nome
     if(idEspacoEsperado >= 0 && ponteiro.idEspaco == idEspacoEsperado) return ponteiro;
     const CampoEspaco* representante = campoRepresentante(ponteiro.idEspaco);
     if(!representante) return ponteiro;
@@ -139,17 +149,25 @@ inline ArgumentoIR GeradorIR::enderecoDoElementoEspaco(const ArgumentoIR& pontei
 // num slot temporario novo, e devolve uma referencia REGISTRADOR pra esse
 // slot(mesmo padrao de resolverExpressao pra BINARIA/chamada de funcao).
 // "ponteiro" precisa ser uma variavel já declarada(parâmetro ou local); indice pode ser qualquer expressão.
+// Se o ponteiro tem mais de um nível(int**), o valor lido é outro ponteiro e volta marcado como tal(marcarElementoLido): "pp[i][j]" funciona em qualquer nível.
 // "idEspacoEsperado" >= 0: a situação pede um corpo desse espaço por valor(ver indexarRepresentante).
 inline ArgumentoIR GeradorIR::resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado) {
     ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*expressao.esquerda, saida, ctx, idEspacoEsperado);
     ArgumentoIR indice = resolverExpressao(*expressao.direita, saida, ctx);
-    if(ponteiro.idEspaco >= 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx); // ponteiro pra espaço: o elemento é o corpo inteiro, não um valor de 8 bytes
+    if(ponteiro.idEspaco >= 0 && nivelEspaco(ponteiro) == 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx); // ponteiro pra espaço: o elemento é o corpo inteiro, não um valor de 8 bytes
 
     int slot = ctx.variaveisLocais.proximoSlot++;
     empurrarLeituraIndexada(saida, slot, ponteiro, indice);
 
     ArgumentoIR referenciaSlot = argumentoSlotLargura(slot, ponteiro.larguraElemento, ponteiro.elementoFlutuante); // largura do valor lido segue a largura do elemento apontado pelo ponteiro
     referenciaSlot.sinalizado = ponteiro.elementoSinalizado;
+    marcarElementoLido(referenciaSlot, ponteiro);
+    if(nivelEspaco(ponteiro) > 0) {
+        // Nome** lido: o elemento é Nome*(ou Nome** em Nome***) do mesmo espaço
+        referenciaSlot.idEspaco = ponteiro.idEspaco;
+        referenciaSlot.tipoPonteiro = infoTipo(ponteiro.tipoPonteiro).elemento;
+        referenciaSlot.ehPonteiro = true;
+    }
     return referenciaSlot;
 }
 
@@ -178,7 +196,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         const Expressao& alvo = *expressao.esquerda;
         ArgumentoIR ponteiro = resolverPonteiroDaExpressao(*alvo.esquerda, saida, ctx);
         ArgumentoIR indice = resolverExpressao(*alvo.direita, saida, ctx);
-        if(ponteiro.idEspaco >= 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
+        if(ponteiro.idEspaco >= 0 && nivelEspaco(ponteiro) == 0) return enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
 
         ArgumentoIR deslocamento;
         if(indice.tipo == ArgumentoIR::Tipo::IMEDIATO && !indice.ehFlutuante) {
@@ -199,6 +217,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         resultado.larguraElemento = ponteiro.larguraElemento;
         resultado.elementoSinalizado = ponteiro.elementoSinalizado;
         resultado.elementoFlutuante = ponteiro.elementoFlutuante;
+        resultado.tipoPonteiro = ponteiro.tipoPonteiro;
         return resultado;
     }
     if(expressao.esquerda->tipo == Expressao::Tipo::ACESSO_CAMPO) {
@@ -238,6 +257,7 @@ inline ArgumentoIR GeradorIR::resolverEndereco(const Expressao& expressao, std::
         referenciaCampo.larguraElemento = larguraDoTipo(tipoCampo);
         referenciaCampo.elementoSinalizado = tipoEhSinalizado(tipoCampo);
         referenciaCampo.elementoFlutuante = tipoEhFlutuante(tipoCampo);
+        referenciaCampo.tipoPonteiro = apontadorPara(tipoCampo);
         return referenciaCampo;
     }
     ArgumentoIR variavel;

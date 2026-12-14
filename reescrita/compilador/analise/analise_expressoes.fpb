@@ -98,6 +98,11 @@ Expressao Analisador.analisarConversao() {
         pos++;
         consumir(TipoToken.VEZES, "esperado '*' apos o nome do espaço na conversao de tipo");
         tipoAlvo = TipoVariavel.NULO_PONTEIRO;
+        se(verificar(TipoToken.VEZES)) tipoAlvo = TipoVariavel.ESPACO_PONTEIRO; // "(Nome**)expr": cada '*' a mais sobe um nível
+        enq(verificar(TipoToken.VEZES)) {
+            pos++;
+            tipoAlvo = apontadorPara(tipoAlvo);
+        }
     } senao {
         tipoAlvo = analisarTipoValor("esperado 'int', 'longo', 'car', 'bool', 'byte', 'curto' ou 'nulo' na conversao de tipo");
     }
@@ -139,6 +144,12 @@ Expressao Analisador.analisarBytes() {
         Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado tipo(int/longo/car/car*/longo*), espaço ou variavel dentro de 'bytes(...)'");
         e.bytesEhTipoLiteral = falso;
         e.bytesNomeVariavel = nome.valor;
+        se(verificar(TipoToken.VEZES)) {
+            // "bytes(Nome*)", "bytes(Nome**)": qualquer ponteiro ocupa 8 bytes
+            enq(verificar(TipoToken.VEZES)) pos++;
+            e.bytesEhTipoLiteral = verdade;
+            e.bytesTipoLiteral = TipoVariavel.NULO_PONTEIRO;
+        }
         se(verificar(TipoToken.ABRE_COLCHETE)) {
             pos++;
             e.esquerda.def(expressaoNova(analisarExpressaoAditiva()));

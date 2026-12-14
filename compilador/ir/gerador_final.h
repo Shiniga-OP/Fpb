@@ -73,7 +73,7 @@ inline bool GeradorIR::itemDeArrayFinal(const DeclaracaoVariavel& g, const Expre
         resultado = campoDecl.temPadrao ? campoDecl.valorPadrao : literalNumeroFinal(0);
         return true;
     }
-    if(campo || g.tipo == TipoVariavel::CAR_PONTEIRO2) return false;
+    if(campo || infoTipo(g.tipo).elemento == TipoVariavel::CAR_PONTEIRO) return false;
     if((size_t)i < g.listaInicial.size()) {
         const Expressao& item = g.listaInicial[i];
         if(item.tipo != Expressao::Tipo::NUMERO_LITERAL && item.tipo != Expressao::Tipo::DECIMAL_LITERAL) return false;

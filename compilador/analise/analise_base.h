@@ -158,20 +158,15 @@ inline TipoVariavel tipoDoTokenValor(TipoToken token) {
     return TipoVariavel::CURTO;
 }
 
-// consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de "*" opcional, e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
+// consome um tipo de valor(int, longo, car, bool, byte, curto) seguido de qualquer quantidade de "*"(int, int*, int**, int***...), e devolve o TipoVariavel correspondente. "nulo" não entra aqui: cada chamador trata antes.
 inline TipoVariavel Analisador::analisarTipoValor(const char* mensagemErro) {
     TipoToken base = atual().tipo;
     if(!ehTokenTipoValor(base)) erro(mensagemErro);
     pos++;
     TipoVariavel tipo = tipoDoTokenValor(base);
-    if(verificar(TipoToken::VEZES)) {
+    while(verificar(TipoToken::VEZES)) {
         pos++;
-        tipo = ponteiroDoTipo(tipo);
-        // "car**": único ponteiro duplo(argv/env). Só car* ganha o segundo '*'
-        if(tipo == TipoVariavel::CAR_PONTEIRO && verificar(TipoToken::VEZES)) {
-            pos++;
-            return TipoVariavel::CAR_PONTEIRO2;
-        }
+        tipo = apontadorPara(tipo);
     }
     return tipo;
 }

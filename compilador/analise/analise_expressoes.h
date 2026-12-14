@@ -99,6 +99,11 @@ inline Expressao Analisador::analisarConversao() {
         pos++;
         consumir(TipoToken::VEZES, "esperado '*' apos o nome do espaço na conversao de tipo");
         tipoAlvo = TipoVariavel::NULO_PONTEIRO;
+        if(verificar(TipoToken::VEZES)) tipoAlvo = TipoVariavel::ESPACO_PONTEIRO; // "(Nome**)expr": cada '*' a mais sobe um nível
+        while(verificar(TipoToken::VEZES)) {
+            pos++;
+            tipoAlvo = apontadorPara(tipoAlvo);
+        }
     } else {
         tipoAlvo = analisarTipoValor("esperado 'int', 'longo', 'car', 'bool', 'byte', 'curto' ou 'nulo' na conversao de tipo");
     }
@@ -145,6 +150,12 @@ inline Expressao Analisador::analisarBytes() {
         const Token& nome = consumir(TipoToken::IDENTIFICADOR, "esperado tipo(int/longo/car/car*/longo*), espaço ou variavel dentro de 'bytes(...)'");
         e.bytesEhTipoLiteral = false;
         e.bytesNomeVariavel = nome.valor;
+        if(verificar(TipoToken::VEZES)) {
+            // "bytes(Nome*)", "bytes(Nome**)": qualquer ponteiro ocupa 8 bytes
+            while(verificar(TipoToken::VEZES)) pos++;
+            e.bytesEhTipoLiteral = true;
+            e.bytesTipoLiteral = TipoVariavel::NULO_PONTEIRO;
+        }
         if(verificar(TipoToken::ABRE_COLCHETE)) {
             pos++;
             e.esquerda = new Expressao(analisarExpressaoAditiva());

@@ -149,7 +149,9 @@ inline Expressao Analisador::analisarPrimariaSemPosfixo() {
         pos++;
         return montarNumeroLiteral("0");
     }
-    bool ehConversaoEspaco = tipoEm(1) == TipoToken::IDENTIFICADOR && tipoEm(2) == TipoToken::VEZES && tipoEm(3) == TipoToken::FECHA_PARENTESE;
+    int posFechaConversao = 2;
+    while(tipoEm(posFechaConversao) == TipoToken::VEZES) posFechaConversao++;
+    bool ehConversaoEspaco = tipoEm(1) == TipoToken::IDENTIFICADOR && posFechaConversao > 2 && tipoEm(posFechaConversao) == TipoToken::FECHA_PARENTESE;
     if(verificar(TipoToken::ABRE_PARENTESE) && (ehTokenTipoValor(tipoEm(1)) || tipoEm(1) == TipoToken::NULO || ehConversaoEspaco)) {
         return analisarConversao();
     }

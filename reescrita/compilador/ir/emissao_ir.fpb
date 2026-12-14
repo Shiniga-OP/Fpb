@@ -1,0 +1,73 @@
+// compilador/ir/emissao_ir.fpb
+#incluir "~texs.fpb"
+#incluir "~vetores.fpb"
+#incluir "ir.fpb"
+
+// empurra "slot = valor"(REATRIBUICAO) na saída.
+nulo empurrarReatribuicao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* valor, int largura) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.REATRIBUICAO;
+    comandoIR.instrucaoReatribuicao.slotDestino = slot;
+    comandoIR.instrucaoReatribuicao.valor = valor[0];
+    comandoIR.instrucaoReatribuicao.larguraDestino = largura;
+    saida.addMover(comandoIR);
+}
+
+// empurra "slot = ponteiro[indice]"(LEITURA_INDEXADA) na saída.
+nulo empurrarLeituraIndexada(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* ponteiro, ArgumentoIR* indice) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.LEITURA_INDEXADA;
+    comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
+    comandoIR.instrucaoLeituraIndexada.ponteiro = ponteiro[0];
+    comandoIR.instrucaoLeituraIndexada.indice = indice[0];
+    saida.addMover(comandoIR);
+}
+
+// empurra "ponteiro[indice] = valor"(ESCRITA_INDEXADA) na saída.
+nulo empurrarEscritaIndexada(Vetor<ComandoIR>* saida, ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR* valor) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.ESCRITA_INDEXADA;
+    comandoIR.instrucaoEscritaIndexada.ponteiro = ponteiro[0];
+    comandoIR.instrucaoEscritaIndexada.indice = indice[0];
+    comandoIR.instrucaoEscritaIndexada.valor = valor[0];
+    saida.addMover(comandoIR);
+}
+
+// empurra "slot = esquerda OP direita"(OPERACAO_ARITMETICA) na saída. "operador" é um OperadorAritmetico.
+nulo empurrarOperacao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* esquerda, int operador, ArgumentoIR* direita) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.OPERACAO_ARITMETICA;
+    comandoIR.instrucaoOperacaoAritmetica.slotDestino = slot;
+    comandoIR.instrucaoOperacaoAritmetica.esquerda = esquerda[0];
+    comandoIR.instrucaoOperacaoAritmetica.operador = operador;
+    comandoIR.instrucaoOperacaoAritmetica.direita = direita[0];
+    saida.addMover(comandoIR);
+}
+
+// empurra "#chamada_sistema argumentos"(CHAMADA_SISTEMA_CRUA) na saída. slotDestino >= 0 grava o resultado nesse slot.
+nulo empurrarChamadaSistema(Vetor<ComandoIR>* saida, Vetor<ArgumentoIR>* argumentos, int slotDestino) {
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.CHAMADA_SISTEMA_CRUA;
+    comandoIR.chamadaSistemaCrua.argumentos.copiar(argumentos);
+    se(slotDestino >= 0) {
+        comandoIR.chamadaSistemaCrua.capturaResultado = verdade;
+        comandoIR.chamadaSistemaCrua.slotDestino = slotDestino;
+    }
+    saida.addMover(comandoIR);
+}
+
+// o mesmo valor visto como endereço de 8 bytes(o slot guarda o endereço do corpo, não o corpo).
+ArgumentoIR comoEndereco(ArgumentoIR argumento) {
+    argumento.larguraBytes = 8;
+    argumento.espacoPorValor = falso;
+    argumento.ehPonteiro = verdade;
+    retorne argumento;
+}
+
+// verdade se a lista de globais já tem "simbolo".
+bool temGlobal(Vetor<VariavelGlobalIR>* globais, car* simbolo) {
+    por(int i = 0; i < globais.tam; i++) {
+        se(texcomp(globais.dados[i].simbolo.dados, simbolo)) retorne verdade;
+    }
+    retorne falso;
+}

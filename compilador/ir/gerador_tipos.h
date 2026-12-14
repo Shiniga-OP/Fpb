@@ -89,6 +89,7 @@ inline ArgumentoIR GeradorIR::constanteDoTipo(long valor, TipoVariavel tipo) {
     arg.elementoSinalizado = elementoEhSinalizado(tipo);
     arg.larguraElemento = larguraElementoApontado(tipo);
     arg.ehPonteiro = tipoEhPonteiro(tipo);
+    arg.tipoPonteiro = tipo;
     arg.ehFlutuante = tipoEhFlutuante(tipo);
     arg.elementoFlutuante = elementoEhFlutuante(tipo);
     return arg;
@@ -104,6 +105,7 @@ inline ArgumentoIR GeradorIR::argumentoSlot(int slot, TipoVariavel tipo) {
     arg.elementoSinalizado = elementoEhSinalizado(tipo);
     arg.larguraElemento = larguraElementoApontado(tipo);
     arg.ehPonteiro = tipoEhPonteiro(tipo);
+    arg.tipoPonteiro = tipo;
     arg.ehFlutuante = tipoEhFlutuante(tipo);
     arg.elementoFlutuante = elementoEhFlutuante(tipo);
     return arg;

@@ -68,6 +68,7 @@ Cada parâmetro é `tipo nome`. Os tipos aceitos:
 | `int x`, `car x`, `flu x`... | uma cópia do valor |
 | `int* p`, `car* t`, `nulo* p` | um endereço |
 | `car** v` | o endereço de um vetor de textos |
+| `int** p`, `Nome** p` | o endereço de um vetor de ponteiros (qualquer quantidade de `*`) |
 | `Nome* p` | o endereço de um objeto |
 | `Nome x` | uma **cópia** do objeto, feita pelo chamador (veja `espacos.md` e `classes.md`) |
 

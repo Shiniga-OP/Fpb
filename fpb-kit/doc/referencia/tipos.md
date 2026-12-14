@@ -32,7 +32,7 @@ Todo ponteiro ocupa 8 bytes (um endereço). Escreva `*` depois do tipo:
 | Tipo | Aponta para |
 |---|---|
 | `int*`, `longo*`, `curto*`, `byte*`, `car*`, `bool*`, `flu*`, `dobro*` | elementos do tipo indicado |
-| `car**` | um vetor de textos (`car*`); é o **único** ponteiro duplo |
+| `int**`, `car**`, `Nome**`, `int***`... | ponteiro de ponteiro, em qualquer nível: cada `*` a mais aponta para o tipo anterior |
 | `nulo*` | endereço genérico, sem tipo de elemento |
 | `Nome*` | um espaço (ou classe) chamado `Nome` |
 
@@ -43,7 +43,25 @@ car* texto = "ola";
 car primeira = texto[0];
 ```
 
-`car**` existe para os argumentos de `inicio` (`car** argv`, `car** amb`: veja `funcoes.md`) e para vetores de textos. `argv[1]` é um `car*`, e `argv[1][0]` é o primeiro caractere dele. Qualquer outro ponteiro duplo (`int**`, `Nome**`) é erro.
+### Ponteiros de ponteiro
+
+Um ponteiro pode ter qualquer quantidade de `*`. Indexar um ponteiro de vários níveis lê outro ponteiro, que pode ser indexado de novo: `pp[i][j]` funciona em qualquer nível.
+
+```
+int[2] a = { 1, 2 };
+int*[2] linhas = { a, a };
+int** pp = linhas;
+int x = pp[1][0];
+```
+
+`car**` é o tipo dos argumentos de `inicio` (`car** argv`, `car** amb`: veja `funcoes.md`) e dos vetores de textos. `argv[1]` é um `car*`, e `argv[1][0]` é o primeiro caractere dele.
+
+`Nome**` é um ponteiro para vários `Nome*`:
+
+- `pp[i]` lê o `i`-ésimo `Nome*` (8 bytes por elemento), e `pp[i].campo` acessa o campo dele.
+- `pp.campo` direto é erro: indexe antes (`pp[0].campo`).
+- `pp + n` e `pp - n` andam `n` endereços de 8 bytes, e são as únicas contas aceitas num `Nome**`.
+- Conversão: `(Nome**)p`.
 
 `nulo` sozinho não é tipo de valor: serve apenas como tipo de retorno (função sem retorno) ou em `nulo*`. Em uma expressão, `nulo` vale 0.
 
@@ -106,7 +124,7 @@ Aqui `n` vale 8, e `m` vale o tamanho do espaço `Texto`.
 
 ## Arrays
 
-`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu` e `dobro`. Arrays de espaços existem só como global (veja "Arrays de espaços globais").
+`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro` e ponteiros de valor (`T*[N]`, veja abaixo). Arrays de espaços existem só como global (veja "Arrays de espaços globais").
 
 ```
 int[3] notas = { 7, 8, 9 };
@@ -130,7 +148,7 @@ Um array com tamanho conhecido pode ser percorrido com `por(int x : primos)` (ve
 
 ### Arrays de textos
 
-`car*[N]` é um array de `N` textos. Cada elemento ocupa 8 bytes (um `car*`), e a lista aceita textos literais.
+`T*[N]` é um array de `N` ponteiros para `T`, e o nome dele é um `T**`. Cada elemento ocupa 8 bytes. O caso mais comum é `car*[N]`, um array de `N` textos, e a lista aceita textos literais. `Nome*[N]` (array de ponteiros de espaço) não existe.
 
 ```
 car*[3] dias = { "seg", "ter", "qua" };
@@ -274,7 +292,7 @@ Regras:
 - **Flutuante para inteiro** trunca em direção a zero.
 - **`(bool)x`** vale 1 se `x != 0` e 0 caso contrário.
 - **Conversão de ponteiro** muda o tamanho do passo na indexação: com `(int*)base`, `p[i]` anda de 4 em 4 bytes, mesmo que `base` fosse `car*`.
-- **`(Nome*)x`** converte para ponteiro de espaço. Em tempo de execução é só um endereço.
+- **`(Nome*)x`** converte para ponteiro de espaço, e `(Nome**)x` para ponteiro de ponteiro. Em tempo de execução é só um endereço.
 - Um texto literal não pode ser convertido para outro tipo.
 
 Na atribuição e na passagem de argumentos, a conversão entre inteiro e flutuante é feita automaticamente pelo tipo do destino.
@@ -358,7 +376,8 @@ O método precisa ter exatamente um parâmetro além de `este` e não pode ser `
 - `@alinhado(n)` com `n` que não é potência de 2 é erro, e em variável que não é array também.
 - `@funcao` na lista de um array global só vale em array de `longo` (ou em campo `longo` de uma tabela de espaços): em outro tipo de elemento não cabe um endereço de 8 bytes.
 - Uma tabela global de espaços não aceita classe com tabela de métodos nem espaço com campo de espaço por valor.
-- `int**` e outros ponteiros duplos não existem: só `car**`.
+- `Nome*[N]` não existe: só `T*[N]` com `T` de valor.
+- `pp.campo` em um `Nome**` é erro: use `pp[i].campo`.
 - `tipo[] x;` sem lista é erro: o tamanho vem da lista.
 - Em um `enum`, o valor não pode ser negativo nem uma conta; e `Cor` como tipo é só outro nome para `int`.
 - `Cor.VERDE` usado antes da declaração do `enum`, mesmo no mesmo arquivo, não é trocado.

@@ -19,7 +19,7 @@ Vários campos do mesmo tipo podem ser declarados juntos:
 }
 ```
 
-Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `nulo*`, `Outro*` (ponteiro para outro espaço) ou `Outro` (outro espaço **por valor**, veja abaixo).
+Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `nulo*`, `Outro*` (ponteiro para outro espaço), `Outro**` (ponteiro de ponteiro) ou `Outro` (outro espaço **por valor**, veja abaixo).
 
 Erros de declaração: nome de espaço repetido (inclusive vindo de uma biblioteca incluída) e nome de campo repetido no mesmo espaço.
 
@@ -86,6 +86,7 @@ Em uma classe cuja hierarquia tem **tabela de métodos** (veja `classes.md`), os
 |---|---|
 | `Ponto p;` | o corpo mora na pilha da função, e `p` guarda o endereço dele |
 | `Ponto* p;` | um ponteiro para um espaço que mora em outro lugar |
+| `Ponto** p;` | um ponteiro para vários `Ponto*`: `p[i].x` lê o campo do `i`-ésimo, e `p.x` é erro |
 
 O acesso aos campos é igual nos dois casos: `p.x`.
 

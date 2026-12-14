@@ -79,6 +79,10 @@ inline TipoRetorno Analisador::analisarTipoRetorno() {
         if(verificar(TipoToken::VEZES)) {
             pos++;
             tr.tipo = TipoVariavel::ESPACO_PONTEIRO;
+            while(verificar(TipoToken::VEZES)) {
+                pos++;
+                tr.tipo = apontadorPara(tr.tipo);
+            }
         } else {
             tr.tipo = TipoVariavel::ESPACO;
         }
@@ -104,6 +108,10 @@ inline Parametro Analisador::analisarParametro() {
         if(verificar(TipoToken::VEZES)) {
             pos++;
             par.tipo = TipoVariavel::ESPACO_PONTEIRO;
+            while(verificar(TipoToken::VEZES)) {
+                pos++;
+                par.tipo = apontadorPara(par.tipo);
+            }
         } else {
             par.tipo = TipoVariavel::ESPACO;
         }

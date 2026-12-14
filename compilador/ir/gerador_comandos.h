@@ -111,7 +111,7 @@ inline void GeradorIR::gerarReatribuicao(const Reatribuicao& reat, std::vector<C
 }
 
 inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, const ArgumentoIR& indice, ArgumentoIR valor, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
-    if(ponteiro.idEspaco >= 0) {
+    if(ponteiro.idEspaco >= 0 && nivelEspaco(ponteiro) == 0) {
         int id = ponteiro.idEspaco;
         if(valor.tipo != ArgumentoIR::Tipo::REGISTRADOR || valor.idEspaco < 0 || !ehSubespaco(valor.idEspaco, id)) {
             falhar("O elemento de um vetor de '", nomeDoEspaco(id), "' só pode receber um espaço do mesmo tipo");
@@ -120,6 +120,9 @@ inline ArgumentoIR GeradorIR::gravarEmIndexacao(const ArgumentoIR& ponteiro, con
         emitirGravarTabela(destino, id, saida, ctx);
         moverOuCopiarEspaco(valor, destino, id, saida, ctx);
         return valor;
+    }
+    if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco >= 0 && nivelEspaco(ponteiro) > 0 && nivelEspaco(valor) == nivelEspaco(ponteiro) - 1 && !ehSubespaco(valor.idEspaco, ponteiro.idEspaco)) {
+        falhar("O elemento de um vetor de ponteiros de '", nomeDoEspaco(ponteiro.idEspaco), "' só pode receber um ponteiro do mesmo espaço");
     }
     valor = converterParaTipo(valor, ponteiro.elementoFlutuante, ponteiro.larguraElemento, saida, ctx);
     if(valor.tipo == ArgumentoIR::Tipo::IMEDIATO) valor.larguraBytes = ponteiro.larguraElemento;

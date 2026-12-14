@@ -1,0 +1,543 @@
+// compilador/ir/gerador_expressoes.fpb
+#incluir "geradorir.fpb"
+
+// imediatos.h(a portar): só declaradas, ficam externas até lá
+bool compararImediatos(OperadorComparacao op, ArgumentoIR* esquerda, ArgumentoIR* direita, bool* resultado);
+bool dobrarConstantes(OperadorAritmetico op, ArgumentoIR* esquerda, ArgumentoIR* direita, ArgumentoIR* saida);
+longo inteiroDoImediato(ArgumentoIR* imediato);
+
+car* nomeMetodoOperador(OperadorAritmetico op) {
+    se(op == OperadorAritmetico.SOMA) retorne "somar";
+    se(op == OperadorAritmetico.SUBTRACAO) retorne "subtrair";
+    se(op == OperadorAritmetico.MULTIPLICACAO) retorne "multiplicar";
+    se(op == OperadorAritmetico.DIVISAO) retorne "dividir";
+    se(op == OperadorAritmetico.MODULO) retorne "modulo";
+    se(op == OperadorAritmetico.E_BIT) retorne "e_bit";
+    se(op == OperadorAritmetico.OU_BIT) retorne "ou_bit";
+    se(op == OperadorAritmetico.XOU) retorne "xou";
+    se(op == OperadorAritmetico.DESL_ESQ) retorne "desl_esq";
+    retorne "desl_dir";
+}
+
+// como resolverExpressao, mas quando a situação pede um "Nome" por valor(parâmetro, declaração, reatribuição, retorne) e a expressão é "p[i]",
+// o "p[i]" é o i-ésimo corpo de "Nome" se "p" aponta pra "Nome", mesmo que "Nome" tenha representante. Com idEspacoEsperado < 0 não muda nada.
+ArgumentoIR GeradorIR.resolverExpressaoDeEspaco(Expressao* expressao, int idEspacoEsperado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(idEspacoEsperado >= 0 && expressao.tipo == Expressao.Tipo.INDEXACAO) retorne resolverIndexacao(expressao, saida, ctx, idEspacoEsperado);
+    retorne resolverExpressao(expressao, saida, ctx);
+}
+
+ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    escolher(expressao.tipo) {
+        caso Expressao.Tipo.LISTA:
+            falhar("Lista '{ ... }' só vale na inicialização de uma variável de espaço que tenha um método '@lista'");
+        caso Expressao.Tipo.NOVO:
+            // "novo Nome(args)": malocar do corpo, depois "Nome_.criar(objeto, args...)". Sem construtor, zera os campos.
+            int id = obterIdEspaco(expressao.nomeFuncao);
+            se(espacos.declaracoes.dados[id].ehInterface) {
+                falhar("'%t' é #interface: não pode ser criada com 'novo'", expressao.nomeFuncao.dados);
+            }
+            int slot = ctx.variaveisLocais.proximoSlot++;
+            emitirAlocar(slot, id, saida, ctx);
+            ArgumentoIR objeto = argumentoEspaco(slot, id);
+            se(!temConstrutor(id)) {
+                se(!expressao.argumentosFuncao.vazio()) {
+                    falhar("Espaço '%t' não tem construtor, mas 'novo' recebeu argumentos", expressao.nomeFuncao.dados);
+                }
+                zerarEspaco(objeto, id, saida);
+                retorne objeto;
+            }
+            Texto numero = Texto.converter<int>(slot);
+            Texto nomeVar = "#novo";
+            nomeVar = nomeVar + numero;
+            ctx.variaveisLocais.definirComSlot(nomeVar, objeto, slot);
+            Texto nomeCtor = nomeCriar(id);
+            Vetor<Expressao> args;
+            Expressao objetoExp = criarIdentificador(nomeVar);
+            args.add(objetoExp);
+            args.addVetor(@expressao.argumentosFuncao);
+            ComandoIR comando = montarChamada(nomeCtor);
+            resolverArgumentosChamada(nomeCtor, args, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
+            saida.addMover(comando);
+            retorne objeto;
+        caso Expressao.Tipo.TERNARIA:
+            retorne resolverTernaria(expressao, saida, ctx);
+        caso Expressao.Tipo.CONVERSAO:
+            retorne resolverConversao(expressao, saida, ctx);
+        caso Expressao.Tipo.CHAMADA_FUNCAO:
+            retorne resolverChamadaFuncaoComoValor(expressao, saida, ctx);
+        caso Expressao.Tipo.CHAMADA_SISTEMA:
+            retorne resolverChamadaSistemaComoValor(expressao, saida, ctx);
+        caso Expressao.Tipo.REGISTRADOR_SISTEMA:
+            retorne resolverRegistradorSistema(expressao, saida, ctx);
+        caso Expressao.Tipo.BYTES:
+            retorne resolverBytes(expressao, @ctx.variaveisLocais);
+        caso Expressao.Tipo.TEXTO_LITERAL:
+            Texto simbolo = gerarNomeSimbolo(expressao.valor);
+            DadoEstaticoIR dado;
+            dado.simbolo = simbolo;
+            dado.valor = expressao.valor;
+            ctx.dados.addMover(dado);
+            ArgumentoIR arg;
+            arg.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
+            arg.simbolo = simbolo;
+            arg.imediato = 0;
+            retorne arg;
+        caso Expressao.Tipo.NUMERO_LITERAL:
+            ArgumentoIR arg;
+            arg.tipo = ArgumentoIR.Tipo.IMEDIATO;
+            arg.imediato = Numeros.valorLongo(expressao.valor, 10);
+            arg.larguraBytes = 8;
+            se(caridc(expressao.valor, 'L') < 0 && arg.imediato >= -2147483648L && arg.imediato <= 2147483647L) arg.larguraBytes = 4;
+            retorne arg;
+        caso Expressao.Tipo.DECIMAL_LITERAL:
+            ArgumentoIR arg;
+            arg.tipo = ArgumentoIR.Tipo.IMEDIATO;
+            arg.ehFlutuante = verdade;
+            dobro d = Numeros.valorDobro(expressao.valor);
+            se(expressao.valor.tam > 0 && expressao.valor[expressao.valor.tam - 1] == 'f') {
+                flu f = (flu)d;
+                int* bitsFlu = (int*)@f;
+                arg.imediato = (longo)bitsFlu[0] & 0xFFFFFFFFL;
+                arg.larguraBytes = 4;
+            } senao {
+                longo* bitsDobro = (longo*)@d;
+                arg.imediato = bitsDobro[0];
+                arg.larguraBytes = 8;
+            }
+            retorne arg;
+        caso Expressao.Tipo.IDENTIFICADOR:
+            ArgumentoIR encontrado;
+            se(ctx.variaveisLocais.buscar(expressao.valor, encontrado)) retorne encontrado;
+            ArgumentoIR dono;
+            se(ctx.variaveisLocais.buscar("este", dono) && dono.idEspaco >= 0) {
+                se(existeCampo(dono.idEspaco, expressao.valor)) retorne lerCampoDeBase(dono, expressao.valor, saida, ctx);
+                Texto simbolo;
+                CampoEstatico* campoEst = buscarEstatico(dono.idEspaco, expressao.valor, simbolo);
+                se(campoEst != nulo) retorne resolverAcessoEstatico(simbolo, campoEst, saida, ctx);
+            }
+            CampoEstatico global;
+            Texto simboloGlobal;
+            se(buscarGlobalEscalar(expressao.valor, global, simboloGlobal)) {
+                ArgumentoIR leitura = resolverAcessoEstatico(simboloGlobal, global, saida, ctx);
+                leitura.idEspaco = idEspacoDaGlobal(expressao.valor);
+                retorne leitura;
+            }
+            falhar("Variável '%t' não foi declarada", expressao.valor.dados);
+        caso Expressao.Tipo.ACESSO_CAMPO:
+            retorne resolverAcessoCampo(expressao, saida, ctx);
+        caso Expressao.Tipo.ENDERECO:
+            retorne resolverEndereco(expressao, saida, ctx);
+        caso Expressao.Tipo.INDEXACAO:
+            retorne resolverIndexacao(expressao, saida, ctx);
+        caso Expressao.Tipo.ATRIBUICAO:
+            retorne resolverAtribuicao(expressao, saida, ctx);
+    }
+    // só sobra BINARIA daqui pra baixo.
+    ArgumentoIR esquerda = resolverExpressao(expressao.esquerda, saida, ctx);
+    ArgumentoIR direita = resolverExpressao(expressao.direita, saida, ctx);
+    OperadorAritmetico op = expressao.operadorAritmetico;
+    bool ehSomaOuSubtracao = op == OperadorAritmetico.SOMA || op == OperadorAritmetico.SUBTRACAO;
+    bool inteiroNaDireita = direita.tipo == ArgumentoIR.Tipo.IMEDIATO || (direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
+    se(esquerda.tipo == ArgumentoIR.Tipo.REGISTRADOR && nivelEspaco(esquerda) > 0) {
+        // Nome**: "p + n" anda n endereços de 8 bytes
+        se(ehSomaOuSubtracao && inteiroNaDireita && !direita.ehFlutuante) {
+            retorne somarComPasso(op, esquerda, direita, 8, saida, ctx);
+        }
+        falhar("Ponteiro de ponteiro de espaço(Nome**) só aceita '+' e '-' com um inteiro");
+    }
+    se(esquerda.tipo == ArgumentoIR.Tipo.REGISTRADOR && esquerda.idEspaco >= 0) {
+        Texto nomeOperador;
+        se(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante && !buscarMetodo(esquerda.idEspaco, nomeMetodoOperador(op), nomeOperador)) {
+            retorne somarComPasso(op, esquerda, direita, tamDoEspaco(esquerda.idEspaco), saida, ctx);
+        }
+        retorne resolverOperadorEspaco(op, esquerda, direita, saida, ctx);
+    }
+    // ponteiro pra valor(int*, car*...): "p + n" anda n elementos, não n bytes
+    se(ehPonteiroDeValor(esquerda) && ehSomaOuSubtracao && inteiroNaDireita && !direita.ehFlutuante) {
+        retorne somarComPasso(op, esquerda, direita, esquerda.larguraElemento, saida, ctx);
+    }
+    se(esquerda.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO || direita.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
+        falhar("Texto literal (ou '@funcao') não pode ser usado em conta: para juntar textos use 'texjuntar'");
+    }
+    promoverFlutuantes(esquerda, direita, saida, ctx);
+    bool ehFlutuante = esquerda.ehFlutuante;
+    se(ehFlutuante) {
+        se(!(op == OperadorAritmetico.SOMA || op == OperadorAritmetico.SUBTRACAO || op == OperadorAritmetico.MULTIPLICACAO || op == OperadorAritmetico.DIVISAO)) {
+            falhar("Operador não suportado para flu/dobro (só +, -, * e /)");
+        }
+    }
+    ArgumentoIR dobrado;
+    se(dobrarConstantes(op, esquerda, direita, dobrado)) retorne dobrado;
+
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarOperacao(saida, slot, esquerda, op, direita);
+
+    int larguraResultado = esquerda.larguraBytes > direita.larguraBytes ? esquerda.larguraBytes : direita.larguraBytes;
+    se(op == OperadorAritmetico.DESL_ESQ || op == OperadorAritmetico.DESL_DIR) larguraResultado = esquerda.larguraBytes;
+    se(larguraResultado < 4) larguraResultado = 4;
+    retorne argumentoSlotLargura(slot, larguraResultado, ehFlutuante);
+}
+
+// "ponteiro + n" / "ponteiro - n": anda n elementos de "tamanho" bytes e mantém o tipo do ponteiro(como o "+"/"-" do C++).
+ArgumentoIR GeradorIR.somarComPasso(OperadorAritmetico op, ArgumentoIR* esquerda, ArgumentoIR direita, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR pos;
+    se(direita.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+        pos = direita;
+        pos.imediato = inteiroDoImediato(direita) * tamanho;
+        pos.larguraBytes = 8;
+    } senao {
+        se(direita.larguraBytes < 8) {
+            int slotLargo = ctx.variaveisLocais.proximoSlot++;
+            empurrarReatribuicao(saida, slotLargo, direita, 8);
+            direita.registrador = slotLargo;
+            direita.larguraBytes = 8;
+        }
+        pos = direita;
+        se(tamanho != 1) {
+            ArgumentoIR passo = imediatoInt(tamanho);
+            passo.larguraBytes = 8;
+            int slotPos = ctx.variaveisLocais.proximoSlot++;
+            empurrarOperacao(saida, slotPos, direita, OperadorAritmetico.MULTIPLICACAO, passo);
+            pos = argumentoSlotLargura(slotPos, 8);
+        }
+    }
+    int slotPonteiro = ctx.variaveisLocais.proximoSlot++;
+    empurrarOperacao(saida, slotPonteiro, esquerda, op, pos);
+    ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, 8);
+    resultado.ehPonteiro = esquerda.ehPonteiro;
+    resultado.larguraElemento = esquerda.larguraElemento;
+    resultado.elementoSinalizado = esquerda.elementoSinalizado;
+    resultado.elementoFlutuante = esquerda.elementoFlutuante;
+    resultado.tipoPonteiro = esquerda.tipoPonteiro;
+    resultado.idEspaco = esquerda.idEspaco;
+    retorne resultado;
+}
+
+ArgumentoIR GeradorIR.converterParaTipo(ArgumentoIR valor, bool destinoFlutuante, int larguraDestino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) retorne valor;
+    se(!destinoFlutuante && !valor.ehFlutuante) retorne valor;
+    se(destinoFlutuante && valor.ehFlutuante && valor.larguraBytes == larguraDestino) retorne valor;
+    se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+        dobro d;
+        se(!valor.ehFlutuante) {
+            d = (dobro)valor.imediato;
+        } senao se(valor.larguraBytes == 4) {
+            int bitsFluOrigem = (int)valor.imediato;
+            flu* origemFlu = (flu*)@bitsFluOrigem;
+            d = origemFlu[0];
+        } senao {
+            longo bitsDobroOrigem = valor.imediato;
+            dobro* origemDobro = (dobro*)@bitsDobroOrigem;
+            d = origemDobro[0];
+        }
+        se(destinoFlutuante && larguraDestino == 4) {
+            flu f = (flu)d;
+            int* bitsFlu = (int*)@f;
+            valor.imediato = (longo)bitsFlu[0] & 0xFFFFFFFFL;
+        } senao se(destinoFlutuante) {
+            longo* bitsDobro = (longo*)@d;
+            valor.imediato = bitsDobro[0];
+        } senao {
+            valor.imediato = (longo)d;
+        }
+        valor.ehFlutuante = destinoFlutuante;
+        valor.larguraBytes = larguraDestino;
+        retorne valor;
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ComandoIR comando;
+    comando.tipo = ComandoIR.Tipo.CONVERSAO_NUMERICA;
+    comando.instrucaoConversaoNumerica.slotDestino = slot;
+    comando.instrucaoConversaoNumerica.origem = valor;
+    comando.instrucaoConversaoNumerica.larguraDestino = larguraDestino;
+    comando.instrucaoConversaoNumerica.destinoFlutuante = destinoFlutuante;
+    saida.addMover(comando);
+    retorne argumentoSlotLargura(slot, larguraDestino, destinoFlutuante);
+}
+
+nulo GeradorIR.promoverFlutuantes(ArgumentoIR* esq, ArgumentoIR* dir, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(!esq.ehFlutuante && !dir.ehFlutuante) retorne;
+    bool ehDobro = (esq.ehFlutuante && esq.larguraBytes == 8) || (dir.ehFlutuante && dir.larguraBytes == 8);
+    int largura = ehDobro ? 8 : 4;
+    esq[0] = converterParaTipo(esq[0], verdade, largura, saida, ctx);
+    dir[0] = converterParaTipo(dir[0], verdade, largura, saida, ctx);
+}
+
+ArgumentoIR GeradorIR.resolverOperadorEspaco(OperadorAritmetico op, ArgumentoIR esquerda, ArgumentoIR direita, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int idEspaco = esquerda.idEspaco;
+    car* nomeEspaco = nomeDoEspaco(idEspaco);
+    Texto nomeFuncao;
+    se(!buscarMetodo(idEspaco, nomeMetodoOperador(op), nomeFuncao)) {
+        falhar("Espaço '%t' não tem o método '%t_%t' (necessário pra esse operador)", nomeEspaco, nomeEspaco, nomeMetodoOperador(op));
+    }
+    int totalParametros;
+    funcoesUsuario.buscar(nomeFuncao, @totalParametros);
+    se(totalParametros != 2) {
+        falhar("O método '%t' precisa ter exatamente 1 parâmetro além de 'este'", nomeFuncao.dados);
+    }
+    TipoRetorno tipoRetorno;
+    funcoesUsuario.buscarTipoRetorno(nomeFuncao, tipoRetorno);
+    se(tipoRetorno.ehNulo) {
+        falhar("O método '%t' é 'nulo' e não pode ser usado como operador", nomeFuncao.dados);
+    }
+    DeclaracaoFuncao* declaracao = corposFuncoesUsuario.buscar(nomeFuncao);
+    se(declaracao != nulo && declaracao.parametros.dados[1].nomeEspaco.tam > 0) {
+        int idParametro = obterIdEspaco(declaracao.parametros.dados[1].nomeEspaco);
+        bool ehDoTipo = direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && ehSubespaco(direita.idEspaco, idParametro);
+        se(!ehDoTipo) {
+            se(direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && direita.idEspaco >= 0) {
+                falhar("O operando direito de '%t' é de outro espaço", nomeFuncao.dados);
+            }
+            direita = criarTemporarioDeValor(idParametro, direita, saida, ctx);
+        } senao se(declaracao.parametros.dados[1].tipo == TipoVariavel.ESPACO) {
+            direita = criarCopiaEspaco(direita, idParametro, saida, ctx);
+        }
+    }
+    int posTabela = -1;
+    se(!esquerda.espacoPorValor && !espacos.declaracoes.dados[idEspaco].ehInterface && metodoEhSobreposto(idEspaco, nomeMetodoOperador(op))) {
+        posTabela = posicaoNaTabela(idEspaco, nomeMetodoOperador(op));
+    }
+    ArgumentoIR referenciaSlot;
+    se(posTabela >= 0) {
+        ComandoIR comandoTabela;
+        comandoTabela.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+        preencherChamadaTabela(esquerda, posTabela, @comandoTabela.chamadaFuncaoUsuario, saida, ctx);
+        comandoTabela.chamadaFuncaoUsuario.argumentos.add(esquerda);
+        comandoTabela.chamadaFuncaoUsuario.argumentos.add(direita);
+        referenciaSlot = capturarChamada(comandoTabela, tipoRetorno.tipo, saida, ctx);
+    } senao {
+        Vetor<ArgumentoIR> args = { esquerda, direita };
+        ComandoIR comandoIR = montarChamada(nomeFuncao, args);
+        referenciaSlot = capturarChamada(comandoIR, tipoRetorno.tipo, saida, ctx);
+    }
+    se(tipoRetorno.tipo == TipoVariavel.ESPACO_PONTEIRO) {
+        referenciaSlot.idEspaco = idEspaco;
+        referenciaSlot.ehTemporario = verdade;
+        registrarTemporario(referenciaSlot.registrador, idEspaco, verdade, ctx);
+    }
+    retorne referenciaSlot;
+}
+
+ArgumentoIR GeradorIR.resolverBytes(Expressao* expressao, TabelaVariaveisLocais* variaveisLocais) {
+    longo tamanho;
+    se(expressao.bytesEhTipoLiteral) {
+        tamanho = larguraDoTipo(expressao.bytesTipoLiteral);
+    } senao {
+        ArgumentoIR encontrado;
+        CampoEstatico global;
+        Texto simboloGlobal;
+        se(variaveisLocais.buscar(expressao.bytesNomeVariavel, encontrado)) {
+            se(encontrado.espacoPorValor && encontrado.idEspaco >= 0) tamanho = tamDoEspaco(encontrado.idEspaco);
+            senao tamanho = encontrado.larguraBytes;
+        } senao se(buscarGlobalEscalar(expressao.bytesNomeVariavel, global, simboloGlobal)) {
+            tamanho = larguraDoTipo(global.tipo);
+        } senao {
+            int idEspaco = espacos.buscar(expressao.bytesNomeVariavel);
+            se(idEspaco < 0) {
+                falhar("'%t' não é uma variável nem um espaço (usado em 'bytes(...)')", expressao.bytesNomeVariavel.dados);
+            }
+            tamanho = tamDoEspaco(idEspaco);
+        }
+    }
+    ArgumentoIR arg;
+    arg.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    arg.imediato = tamanho;
+    retorne arg;
+}
+
+ArgumentoIR GeradorIR.resolverConversao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR valor = resolverExpressao(expressao.esquerda, saida, ctx);
+    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
+        falhar("Erro: nao e possivel converter um texto literal para outro tipo");
+    }
+    se(expressao.tipoConversao == TipoVariavel.BOOL) {
+        se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+            se(valor.ehFlutuante) {
+                ArgumentoIR comoDobro = converterParaTipo(valor, verdade, 8, saida, ctx);
+                longo bitsComoDobro = comoDobro.imediato;
+                dobro* ponteiroDobro = (dobro*)@bitsComoDobro;
+                dobro d = ponteiroDobro[0];
+                valor.imediato = d != 0.0 ? 1 : 0;
+                valor.ehFlutuante = falso;
+            } senao {
+                valor.imediato = valor.imediato != 0 ? 1 : 0;
+            }
+            valor.larguraBytes = 1;
+            retorne valor;
+        }
+        ArgumentoIR zero = imediatoInt(0);
+        promoverFlutuantes(valor, zero, saida, ctx);
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        atribuirMarcacao(slot, 0, saida);
+        ComandoIR comandoSe;
+        comandoSe.tipo = ComandoIR.Tipo.SE;
+        comandoSe.instrucaoSe.esquerda = valor;
+        comandoSe.instrucaoSe.operador = OperadorComparacao.DIFERENTE;
+        comandoSe.instrucaoSe.direita = zero;
+        atribuirMarcacao(slot, 1, @comandoSe.instrucaoSe.entao);
+        saida.addMover(comandoSe);
+        retorne argumentoSlotLargura(slot, 1);
+    }
+    bool destinoFlutuante = tipoEhFlutuante(expressao.tipoConversao);
+    se(destinoFlutuante || valor.ehFlutuante) {
+        ArgumentoIR convertido = converterParaTipo(valor, destinoFlutuante, larguraDoTipo(expressao.tipoConversao), saida, ctx);
+        convertido.sinalizado = tipoEhSinalizado(expressao.tipoConversao);
+        convertido.elementoSinalizado = elementoEhSinalizado(expressao.tipoConversao);
+        convertido.larguraElemento = larguraElementoApontado(expressao.tipoConversao);
+        convertido.elementoFlutuante = elementoEhFlutuante(expressao.tipoConversao);
+        retorne convertido;
+    }
+    int larguraNova = larguraDoTipo(expressao.tipoConversao);
+    bool sinalNovo = tipoEhSinalizado(expressao.tipoConversao);
+    se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && larguraNova > valor.larguraBytes) {
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        empurrarReatribuicao(saida, slot, valor, larguraNova);
+        valor.registrador = slot;
+    }
+    valor.larguraBytes = larguraNova;
+    valor.sinalizado = sinalNovo;
+    valor.elementoSinalizado = elementoEhSinalizado(expressao.tipoConversao);
+    valor.larguraElemento = larguraElementoApontado(expressao.tipoConversao);
+    valor.elementoFlutuante = elementoEhFlutuante(expressao.tipoConversao);
+    se(tipoEhPonteiro(expressao.tipoConversao)) valor.tipoPonteiro = expressao.tipoConversao;
+    se(expressao.valor.tam > 0 && valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
+        valor.idEspaco = obterIdEspaco(expressao.valor);
+        valor.espacoPorValor = falso;
+    } senao se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
+        valor.idEspaco = -1;
+        valor.espacoPorValor = falso;
+        se(!tipoEhPonteiro(expressao.tipoConversao)) valor.ehPonteiro = falso;
+    }
+    se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+        se(valor.larguraBytes == 1) valor.imediato = sinalNovo ? (longo)(byte)valor.imediato : (valor.imediato & 0xFF);
+        senao se(valor.larguraBytes == 2) valor.imediato = sinalNovo ? (longo)(curto)valor.imediato : (valor.imediato & 0xFFFF);
+        senao se(valor.larguraBytes == 4) valor.imediato = valor.imediato & 0xFFFFFFFFL;
+    }
+    retorne valor;
+}
+
+// argumentos de "#chamada_sistema": o primeiro é o número da chamada, os demais vão pros registradores.
+nulo GeradorIR.resolverArgumentosSistema(ChamadaSistemaCrua* chamada, Vetor<ArgumentoIR>* argumentos, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(chamada.identificadores.vazio()) {
+        falhar("#chamada_sistema precisa de ao menos o número da chamada de sistema");
+    }
+    por(Expressao e : chamada.identificadores) {
+        argumentos.add(resolverExpressao(e, saida, ctx));
+    }
+}
+
+ArgumentoIR GeradorIR.resolverChamadaSistemaComoValor(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Vetor<ArgumentoIR> argumentos;
+    resolverArgumentosSistema(expressao.chamadaSistema, argumentos, saida, ctx);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarChamadaSistema(saida, argumentos, slot);
+    retorne argumentoSlotLargura(slot, 8);
+}
+
+ArgumentoIR GeradorIR.resolverTernaria(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ComandoIR comandoSe;
+    comandoSe.tipo = ComandoIR.Tipo.SE;
+    resolverCondicao(expressao.condicaoTernaria, saida, ctx, @comandoSe.instrucaoSe.esquerda, @comandoSe.instrucaoSe.operador, @comandoSe.instrucaoSe.direita);
+    comandoSe.instrucaoSe.temSenao = verdade;
+    Vetor<ComandoIR>* blocoEntao = @comandoSe.instrucaoSe.entao;
+    Vetor<ComandoIR>* blocoSenao = @comandoSe.instrucaoSe.senaoCorpo;
+
+    ArgumentoIR valorEntao = resolverExpressao(expressao.esquerda, blocoEntao, ctx);
+    ArgumentoIR valorSenao = resolverExpressao(expressao.direita, blocoSenao, ctx);
+    bool flutuante = valorEntao.ehFlutuante || valorSenao.ehFlutuante;
+    int largura;
+    se(flutuante) {
+        bool ehDobro = (valorEntao.ehFlutuante && valorEntao.larguraBytes == 8) || (valorSenao.ehFlutuante && valorSenao.larguraBytes == 8);
+        largura = ehDobro ? 8 : 4;
+        valorEntao = converterParaTipo(valorEntao, verdade, largura, blocoEntao, ctx);
+        valorSenao = converterParaTipo(valorSenao, verdade, largura, blocoSenao, ctx);
+    } senao {
+        largura = valorEntao.larguraBytes > valorSenao.larguraBytes ? valorEntao.larguraBytes : valorSenao.larguraBytes;
+        se(largura < 4) largura = 4;
+    }
+    se(valorEntao.tipo == ArgumentoIR.Tipo.IMEDIATO) valorEntao.larguraBytes = largura;
+    se(valorSenao.tipo == ArgumentoIR.Tipo.IMEDIATO) valorSenao.larguraBytes = largura;
+
+    bool podeDobrar = blocoEntao.vazio() && blocoSenao.vazio() && valorEntao.tipo == ArgumentoIR.Tipo.IMEDIATO && valorSenao.tipo == ArgumentoIR.Tipo.IMEDIATO;
+    bool condVerdadeira;
+    se(podeDobrar && compararImediatos(comandoSe.instrucaoSe.operador, @comandoSe.instrucaoSe.esquerda, @comandoSe.instrucaoSe.direita, @condVerdadeira)) {
+        se(condVerdadeira) retorne valorEntao;
+        retorne valorSenao;
+    }
+
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarReatribuicao(blocoEntao, slot, valorEntao, largura);
+    empurrarReatribuicao(blocoSenao, slot, valorSenao, largura);
+    saida.addMover(comandoSe);
+
+    ArgumentoIR referenciaSlot = argumentoSlotLargura(slot, largura, flutuante);
+    ArgumentoIR* modelo = @valorSenao;
+    se(valorEntao.ehPonteiro || valorEntao.idEspaco >= 0) modelo = @valorEntao;
+    referenciaSlot.ehPonteiro = modelo.ehPonteiro;
+    referenciaSlot.larguraElemento = modelo.larguraElemento;
+    referenciaSlot.elementoSinalizado = modelo.elementoSinalizado;
+    referenciaSlot.elementoFlutuante = modelo.elementoFlutuante;
+    referenciaSlot.tipoPonteiro = modelo.tipoPonteiro;
+    referenciaSlot.idEspaco = modelo.idEspaco;
+    retorne referenciaSlot;
+}
+
+ArgumentoIR GeradorIR.congelarValor(ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.ehTemporario) retorne valor;
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarReatribuicao(saida, slot, valor, valor.larguraBytes);
+    valor.registrador = slot;
+    retorne valor;
+}
+
+ArgumentoIR GeradorIR.resolverAtribuicao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Expressao* destino = expressao.esquerda;
+    se(destino.tipo == Expressao.Tipo.INDEXACAO) {
+        ArgumentoIR ponteiro = resolverPonteiroDaExpressao(destino.esquerda, saida, ctx);
+        ArgumentoIR indice = resolverExpressao(destino.direita, saida, ctx);
+        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(expressao.direita, nivelEspaco(ponteiro) > 0 ? -1 : ponteiro.idEspaco, saida, ctx), saida, ctx);
+        retorne gravarEmIndexacao(ponteiro, indice, valor, saida, ctx);
+    }
+    se(destino.tipo == Expressao.Tipo.IDENTIFICADOR) {
+        ArgumentoIR existente;
+        se(ctx.variaveisLocais.buscar(destino.valor, existente) && existente.espacoPorValor) {
+            falhar("Atribuição de espaço por valor só vale como comando(não como valor de expressão)");
+        }
+        ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
+        ArgumentoIR resultado = gravarEmVariavel(destino.valor, valor, saida, ctx);
+        se(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+        retorne resultado;
+    }
+    se(destino.esquerda[0].tipo != Expressao.Tipo.IDENTIFICADOR) {
+        ArgumentoIR baseComposta = resolverExpressao(destino.esquerda, saida, ctx);
+        ArgumentoIR valorComposto = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
+        retorne gravarEmCampoBase(baseComposta, destino.valor, valorComposto, saida, ctx);
+    }
+    ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
+    retorne gravarEmCampo(destino.esquerda[0].valor, destino.valor, valor, saida, ctx);
+}
+
+ArgumentoIR GeradorIR.resolverRegistradorSistema(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int registrador;
+    se(!obterRegistradorSistemaId(expressao.valor, @registrador)) {
+        falhar("Registrador de sistema '%t' desconhecido", expressao.valor.dados);
+    }
+    ComandoIR comandoIR;
+    comandoIR.tipo = ComandoIR.Tipo.REGISTRADOR_SISTEMA;
+    comandoIR.instrucaoRegistradorSistema.registrador = registrador;
+    comandoIR.instrucaoRegistradorSistema.slotDestino = -1;
+    se(!expressao.esquerda.vazio()) {
+        ArgumentoIR valor = resolverExpressao(expressao.esquerda, saida, ctx);
+        valor = converterParaTipo(valor, falso, 8, saida, ctx);
+        se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor.larguraBytes = 8;
+        comandoIR.instrucaoRegistradorSistema.escrever = verdade;
+        comandoIR.instrucaoRegistradorSistema.valor = valor;
+        saida.addMover(comandoIR);
+        retorne imediatoInt(0);
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    comandoIR.instrucaoRegistradorSistema.escrever = falso;
+    comandoIR.instrucaoRegistradorSistema.slotDestino = slot;
+    saida.addMover(comandoIR);
+    retorne argumentoSlotLargura(slot, 8);
+}

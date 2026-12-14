@@ -1,13 +1,15 @@
 // compilador/analise/analise_espacos.fpb
 #incluir "analisador.fpb"
 
-// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
-// identificador-'*'-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
+// true se o comando/parte do "por" comeca com "Nome nome", "Nome* nome", "Nome** nome" ou "Nome[N][M] nome"(colchetes vazios ou só com número): dois identificadores seguidos,
+// identificador-'*'(uma ou mais)-identificador ou colchetes de tamanho seguidos de identificador nunca formam uma expressao valida no inicio de um comando, entao e sempre
 // uma declaracao de espaco(struct). Nao precisa conhecer os nomes dos #espaco aqui: quem confere se o espaco existe é o GeradorIR(que ja enxerga os das bibliotecas incluidas).
 bool Analisador.ehInicioDeclaracaoEspaco() {
     se(!verificar(TipoToken.IDENTIFICADOR)) retorne falso;
     se(tipoEm(1) == TipoToken.IDENTIFICADOR) retorne verdade;
-    se(tipoEm(1) == TipoToken.VEZES && tipoEm(2) == TipoToken.IDENTIFICADOR) retorne verdade;
+    int estrelas = 1;
+    enq(tipoEm(estrelas) == TipoToken.VEZES) estrelas++;
+    se(estrelas > 1 && tipoEm(estrelas) == TipoToken.IDENTIFICADOR) retorne verdade;
     int adiante = 1;
     bool achouColchetes = falso;
     enq(tipoEm(adiante) == TipoToken.ABRE_COLCHETE) {
@@ -54,7 +56,7 @@ nulo Analisador.analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* camp
 }
 
 // analisa: #espaco Nome { tipo campo; tipo campo; ... }
-// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco) e "Outro"(o espaço inteiro por valor).
+// campos: int/longo/car/bool/byte/curto, seus ponteiros, "nulo*", "Outro*"(ponteiro pra outro espaco), "Outro**"(ponteiro de ponteiro) e "Outro"(o espaço inteiro por valor).
 // cada campo(exceto "Outro" por valor) aceita "= valor": o padrão gravado em todo objeto novo.
 DeclaracaoEspaco Analisador.analisarEspaco() {
     consumir(TipoToken.ESPACO, "esperado #espaco");
@@ -80,6 +82,10 @@ DeclaracaoEspaco Analisador.analisarEspaco() {
             se(verificar(TipoToken.VEZES)) {
                 pos++;
                 campo.tipo = TipoVariavel.ESPACO_PONTEIRO;
+                enq(verificar(TipoToken.VEZES)) {
+                    pos++;
+                    campo.tipo = apontadorPara(campo.tipo);
+                }
             } senao {
                 campo.tipo = TipoVariavel.ESPACO;
             }

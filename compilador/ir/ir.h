@@ -5,6 +5,7 @@
 #include <vector>
 #include "../entrada/config.h"
 #include "../entrada/operadores.h"
+#include "../entrada/ast.h"
 
 // IDs abstratos de chamada de sistema. Cada arquitetura traduz esses IDs para o número real da plataforma.
 enum class ChamadaSistemaId {
@@ -35,6 +36,7 @@ struct ArgumentoIR {
     int idEspaco = -1; // índice na TabelaEspacos se é um espaço(struct) ou ponteiro pra um; -1 se não
     bool espacoPorValor = false; // variável declarada "Nome var = {...}"(o corpo mora no frame): proíbe "a = b"
     bool ehPonteiro = false; // o slot guarda um endereço: "@nome" devolve o conteúdo do slot em vez do endereço do slot
+    TipoVariavel tipoPonteiro{}; // só quando é PONTEIRO e o tipo declarado é conhecido(int*, int**, car***...): é por ele que "pp[i]" sabe que o que leu é outro ponteiro. INT = sem informação
     bool ehFlutuante = false; // flu(4 bytes) ou dobro(8 bytes): o valor guarda o padrão de bits
     bool elementoFlutuante = false; // só quando é PONTEIRO: o elemento apontado é flu/dobro
     bool ehTemporario = false; // resultado de um operador de espaço(Nome* de heap sem dono): quem recebe move o conteúdo e devolve a casca

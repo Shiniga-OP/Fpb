@@ -16,7 +16,7 @@ nulo Analisador.analisarParametrosECorpo(DeclaracaoFuncao* funcao) {
     }
     consumir(TipoToken.FECHA_PARENTESE, "esperado ')' apos parâmetros");
 
-    se(verificar(TipoToken.PONTO_VIRGULA)) {
+    se(!verificar(TipoToken.ABRE_CHAVE) || verificar(TipoToken.PONTO_VIRGULA)) {
         pos++;
         funcao.ehExterna = verdade;
         retorne;
@@ -78,6 +78,10 @@ TipoRetorno Analisador.analisarTipoRetorno() {
         se(verificar(TipoToken.VEZES)) {
             pos++;
             tr.tipo = TipoVariavel.ESPACO_PONTEIRO;
+            enq(verificar(TipoToken.VEZES)) {
+                pos++;
+                tr.tipo = apontadorPara(tr.tipo);
+            }
         } senao {
             tr.tipo = TipoVariavel.ESPACO;
         }
@@ -103,6 +107,10 @@ Parametro Analisador.analisarParametro() {
         se(verificar(TipoToken.VEZES)) {
             pos++;
             par.tipo = TipoVariavel.ESPACO_PONTEIRO;
+            enq(verificar(TipoToken.VEZES)) {
+                pos++;
+                par.tipo = apontadorPara(par.tipo);
+            }
         } senao {
             par.tipo = TipoVariavel.ESPACO;
         }

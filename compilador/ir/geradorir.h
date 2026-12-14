@@ -23,6 +23,14 @@ inline bool retornaEspacoPorValor(const TipoRetorno& tipoRetorno) {
     return !tipoRetorno.ehNulo && tipoRetorno.tipo == TipoVariavel::ESPACO;
 }
 
+// quantos '*' além do primeiro o ponteiro de espaço "a" tem(Nome** = 1). 0 se "a" não é ponteiro de espaço ou é só Nome*.
+// Nome* indexado anda de corpo em corpo; Nome** indexado lê um endereço de 8 bytes, e o que sai é Nome* do mesmo espaço.
+inline int nivelEspaco(const ArgumentoIR& a) {
+    if(a.idEspaco < 0) return 0;
+    int niveis = niveisPonteiroEspaco(a.tipoPonteiro);
+    return niveis > 0 ? niveis : 0;
+}
+
 struct ContextoFuncao {
     const DeclaracaoFuncao& funcao;
     std::vector<DadoEstaticoIR>& dados;
@@ -222,6 +230,7 @@ public:
     ArgumentoIR resolverPonteiroDaExpressao(const Expressao& e, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     ArgumentoIR indexarRepresentante(const ArgumentoIR& ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     void marcarComoPonteiroDe(ArgumentoIR& valor, TipoVariavel tipoPonteiro);
+    void marcarElementoLido(ArgumentoIR& lido, const ArgumentoIR& ponteiro);
     ArgumentoIR ponteiroDoCampo(const ArgumentoIR& base, const char* campo, ArgumentoIR ponteiro, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);
     ArgumentoIR enderecoDeGlobalIndexavel(const std::string& simbolo, const CampoEstatico& estatico, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR resolverIndexacao(const Expressao& expressao, std::vector<ComandoIR>& saida, ContextoFuncao& ctx, int idEspacoEsperado = -1);

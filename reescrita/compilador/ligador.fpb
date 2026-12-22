@@ -25,14 +25,82 @@ estatico car* ligador = "ld";
     Vetor<car*>* ligacoes;
 }
 
-// carcaça: lê o PT_INTERP de um ELF 64 bits. Devolve "" se o binário for estático ou não for ELF 64 bits.
+// ambiente do processo: o "inicio" do fpbc preenche
+estatico car** ambienteLigador = nulo;
+
+// lê "n" bytes em little-endian a partir de "pos"
+longo lerNumeroElf(car* dados, longo pos, int n) {
+    longo valor = 0;
+    por(int i = n - 1; i >= 0; i--) {
+        longo b = dados[pos + i] & 0xFF;
+        valor = (valor << 8) | b;
+    }
+    retorne valor;
+}
+
+// lê o PT_INTERP de um ELF 64 bits. Devolve "" se o binário for estático ou não for ELF 64 bits.
 car* descobrirInterprete(car* caminhoElf) {
+    car* dados = Arquivo.lerTudo(caminhoElf, nulo);
+    se(dados == nulo) retorne "";
+    se(dados[0] != 127 || dados[1] != 'E' || dados[2] != 'L' || dados[3] != 'F' || dados[4] != 2) retorne "";
+    longo inicioTabela = lerNumeroElf(dados, 32, 8);
+    longo tamEntrada = lerNumeroElf(dados, 54, 2);
+    longo total = lerNumeroElf(dados, 56, 2);
+    por(longo i = 0; i < total; i++) {
+        longo entrada = inicioTabela + i * tamEntrada;
+        // 3 = PT_INTERP. O texto já termina em zero dentro do arquivo
+        se(lerNumeroElf(dados, entrada, 4) == 3) retorne dados + lerNumeroElf(dados, entrada + 8, 8);
+    }
     retorne "";
 }
 
-// carcaça: "-L<pasta>" pra cada pasta do LD_LIBRARY_PATH e pra "<pasta do ld>/../lib".
+// "test -e" (existe) ou "test -d" (é pasta)
+bool conferirCaminho(car* opcao, car* caminho) {
+    Acumulador* cmd = novo Acumulador;
+    cmd.add_tex("test ").add_tex(opcao).add_tex(" '").add_tex(caminho).add_tex("'");
+    retorne Sistema.executar(cmd.texto()) == 0;
+}
+
+// "-L<pasta>" pra cada pasta do LD_LIBRARY_PATH e pra "<pasta do ld>/../lib".
 car* descobrirPastasBiblis() {
-    retorne "";
+    Acumulador* resultado = novo Acumulador;
+    se(ambienteLigador == nulo) retorne resultado.texto();
+    car* biblis = ambobter(ambienteLigador, "LD_LIBRARY_PATH");
+    se(biblis != nulo) {
+        Acumulador* pasta = novo Acumulador;
+        por(int i = 0; verdade; i++) {
+            se(biblis[i] != ':' && biblis[i] != 0) {
+                pasta.add_car(biblis[i]);
+                continue;
+            }
+            se(pasta.tam > 0) resultado.add_tex("-L").add_tex(pasta.texto()).add_tex(" ");
+            se(biblis[i] == 0) pare;
+            pasta.limpar();
+        }
+    }
+    car* caminhos = ambobter(ambienteLigador, "PATH");
+    se(caminhos != nulo) {
+        Acumulador* pasta = novo Acumulador;
+        por(int i = 0; verdade; i++) {
+            se(caminhos[i] != ':' && caminhos[i] != 0) {
+                pasta.add_car(caminhos[i]);
+                continue;
+            }
+            se(pasta.tam > 0) {
+                Acumulador* programa = novo Acumulador;
+                programa.add_tex(pasta.texto()).add_tex("/").add_tex(ligador);
+                se(conferirCaminho("-e", programa.texto())) {
+                    Acumulador* pastaLib = novo Acumulador;
+                    pastaLib.add_tex(pasta.texto()).add_tex("/../lib");
+                    se(conferirCaminho("-d", pastaLib.texto())) resultado.add_tex("-L").add_tex(pastaLib.texto()).add_tex(" ");
+                    pare;
+                }
+            }
+            se(caminhos[i] == 0) pare;
+            pasta.limpar();
+        }
+    }
+    retorne resultado.texto();
 }
 
 // biblioteca (.so): cada "#ligar" vira um lib<nome>.so vazio em "pasta", só pra o ld resolver os "-l" no link.
@@ -68,7 +136,12 @@ Acumulador* montarComandoLigar(ParametrosLigacao* p, car* caminhoObjeto, car* ca
         se(p.ligacoes != nulo && p.ligacoes.tam > 0) {
             c.add_tex("--no-as-needed ");
             se(p.alvoAndroid) p.usarPie = verdade;
-            se(p.interprete == nulo) p.interprete = descobrirInterprete("/proc/self/exe");
+            se(p.interprete == nulo) {
+                p.interprete = descobrirInterprete("/proc/self/exe");
+                // fpbc estático não tem carregador: usa o do "sh" do sistema (Android, depois Linux)
+                se(textam(p.interprete) == 0) p.interprete = descobrirInterprete("/system/bin/sh");
+                se(textam(p.interprete) == 0) p.interprete = descobrirInterprete("/bin/sh");
+            }
             se(textam(p.interprete) > 0) {
                 c.add_tex("-dynamic-linker ").add_tex(p.interprete).add_tex(" ");
                 se(texcontem(p.interprete, "linker")) p.usarPie = verdade;

@@ -142,8 +142,8 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
         falhar("Ponteiro de ponteiro de espaço(Nome**) só aceita '+' e '-' com um inteiro");
     }
     se(esquerda.tipo == ArgumentoIR.Tipo.REGISTRADOR && esquerda.idEspaco >= 0) {
-        Texto nomeOperador;
-        se(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante && !buscarMetodo(esquerda.idEspaco, nomeMetodoOperador(op), nomeOperador)) {
+        // ponteiro + inteiro é sempre conta de ponteiro, mesmo que o espaço tenha "somar"
+        se(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante) {
             retorne somarComPasso(op, esquerda, direita, tamDoEspaco(esquerda.idEspaco), saida, ctx);
         }
         retorne resolverOperadorEspaco(op, esquerda, direita, saida, ctx);

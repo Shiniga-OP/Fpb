@@ -131,8 +131,7 @@ nulo ARM64.emitirDados(Acumulador* s, ProgramaIR* programa) {
             // tabela de métodos: o endereço de cada função é constante de link
             s.addf("%t:\n", global.simbolo.dados);
             por(int k = 0; k < global.simbolosValores.tam; k++) {
-                Texto* simbolo = global.simbolosValores.dados + k;
-                se(simbolo.tam != 0) s.addf(".quad %t\n", simbolo.dados);
+                se(global.simbolosValores.dados[k].tam != 0) s.addf(".quad %t\n", global.simbolosValores.dados[k].dados);
                 senao s.add_tex(".quad 0\n");
             }
             continue;

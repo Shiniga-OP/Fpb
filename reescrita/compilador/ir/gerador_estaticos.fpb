@@ -1,29 +1,94 @@
 // compilador/ir/gerador_estaticos.fpb
+#incluir "~acumulador.fpb"
 #incluir "geradorir.fpb"
 
+Texto nomeDeEstatico(car* prefixo, car* classe, car* separador, car* campo) {
+    Acumulador a;
+    a.add_tex(prefixo).add_tex(classe).add_tex(separador).add_tex(campo);
+    Texto nome = a.texto();
+    retorne nome;
+}
+
+// campo estatico da classe ou de uma base. Não final é a global escalar "Classe.campo"
 CampoEstatico* GeradorIR.buscarEstatico(int idEspaco, car* campo, Texto* simbolo) {
-    falhar("'buscarEstatico' ainda não foi portado");
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
+        por(int i = 0; i < espaco.estaticos.tam; i++) {
+            se(!texcomp(espaco.estaticos.dados[i].nome, campo)) continue;
+            // "simbolo[0] = ..." gravaria em "simbolo.dados[0]"
+            Texto nome = nomeDeEstatico("_estatico_", espaco.nome, "_", campo);
+            simbolo.copiar(@nome);
+            retorne espaco.estaticos.dados + i;
+        }
+        Texto completo = nomeDeEstatico("", espaco.nome, ".", campo);
+        por(int i = 0; i < globais.tam; i++) {
+            DeclaracaoVariavel* g = globais.dados[i];
+            se(g.ehArray || g.tipo == TipoVariavel.ESPACO || !texcomp(g.nome, completo)) continue;
+            campoGlobalAtual.tipo = g.tipo;
+            campoGlobalAtual.nome = g.nome.dados;
+            campoGlobalAtual.valorInicial = valoresIniciais.dados[i];
+            campoGlobalAtual.ehFinal = falso;
+            Texto nome = nomeSimboloGlobal(g.nome);
+            simbolo.copiar(@nome);
+            retorne @este.campoGlobalAtual;
+        }
+    }
     retorne nulo;
 }
 
-ArgumentoIR GeradorIR.resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'resolverAcessoEstatico' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
+// "nomeBase" é uma classe ou uma variável de espaço. -1 se não for, ou se "campo" é de instância
+int GeradorIR.idClasseDoEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx) {
+    ArgumentoIR variavel;
+    se(ctx.variaveisLocais.buscar(nomeBase, @variavel)) {
+        se(variavel.idEspaco < 0 || existeCampo(variavel.idEspaco, campo)) retorne -1;
+        retorne variavel.idEspaco;
+    }
+    retorne espacos.buscar(nomeBase);
 }
 
 bool GeradorIR.localizarEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx, Texto* simbolo, CampoEstatico** campoEst) {
-    falhar("'localizarEstatico' ainda não foi portado");
-    retorne falso;
+    int id = idClasseDoEstatico(nomeBase, campo, ctx);
+    se(id < 0) retorne falso;
+    campoEst[0] = buscarEstatico(id, campo, simbolo);
+    retorne campoEst[0] != nulo;
 }
 
+// "Classe.campo" que é array ou espaço: vincularGlobais já criou o slot com esse nome
 bool GeradorIR.localizarGlobalDeClasse(car* nomeBase, car* campo, ContextoFuncao* ctx, ArgumentoIR* resultado) {
-    falhar("'localizarGlobalDeClasse' ainda não foi portado");
+    por(int id = idClasseDoEstatico(nomeBase, campo, ctx); id >= 0; id = baseDoEspaco(id)) {
+        Texto completo = nomeDeEstatico("", nomeDoEspaco(id), ".", campo);
+        se(ctx.variaveisLocais.buscar(completo, resultado)) retorne verdade;
+    }
     retorne falso;
 }
 
 ArgumentoIR GeradorIR.enderecoDeGlobal(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'enderecoDeGlobal' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
+    int largura = larguraDoTipo(campoEst.tipo);
+    se(!temGlobal(@este.programaIR.globais, simbolo)) {
+        VariavelGlobalIR v;
+        v.simbolo = simbolo;
+        v.largura = largura;
+        v.valorInicial = campoEst.valorInicial;
+        programaIR.globais.addMover(v);
+    }
+    ArgumentoIR texto;
+    texto.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
+    texto.simbolo = simbolo;
+    texto.larguraBytes = 8;
+    texto.ehPonteiro = verdade;
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarReatribuicao(saida, slot, texto, 8);
+
+    ArgumentoIR endereco = argumentoSlotLargura(slot, 8);
+    endereco.ehPonteiro = verdade;
+    endereco.larguraElemento = largura;
+    retorne endereco;
+}
+
+ArgumentoIR GeradorIR.resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(campoEst.ehFinal) retorne constanteDoTipo(campoEst.valorInicial, campoEst.tipo);
+    ArgumentoIR endereco = enderecoDeGlobal(simbolo, campoEst, saida, ctx);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarLeituraIndexada(saida, slot, endereco, imediatoInt(0));
+    retorne argumentoSlot(slot, campoEst.tipo);
 }

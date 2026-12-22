@@ -1,35 +1,258 @@
 // compilador/ir/gerador_chamadas.fpb
+#incluir "~acumulador.fpb"
 #incluir "geradorir.fpb"
 
+int posDoUltimoPonto(car* nome) {
+    int pos = -1;
+    por(int i = 0; nome[i] != 0; i++) {
+        se(nome[i] == '.') pos = i;
+    }
+    retorne pos;
+}
+
+Texto trechoDoNome(car* nome, int inicio, int fim) {
+    Acumulador a;
+    por(int i = inicio; i < fim; i++) a.add_car(nome[i]);
+    Texto trecho = a.texto();
+    retorne trecho;
+}
+
+// "a" ou "a.b.c" antes de um método. Falso se o começo não é um objeto(pode ser uma classe)
+bool GeradorIR.resolverReceptor(car* base, ArgumentoIR* receptor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int fim = 0;
+    enq(base[fim] != 0 && base[fim] != '.') fim++;
+    Texto primeiro = trechoDoNome(base, 0, fim);
+    se(!ctx.variaveisLocais.buscar(primeiro.dados, receptor)) {
+        ArgumentoIR dono;
+        se(idEspacoDaGlobal(primeiro.dados) >= 0) {
+            receptor[0] = lerGlobal(buscarGlobal(primeiro.dados), saida, ctx);
+        } senao se(ctx.variaveisLocais.buscar("este", @dono) && dono.idEspaco >= 0 && existeCampo(dono.idEspaco, primeiro.dados)) {
+            receptor[0] = lerCampoDeBase(@dono, primeiro.dados, saida, ctx);
+        } senao {
+            retorne falso;
+        }
+    }
+    enq(base[fim] != 0) {
+        int inicio = fim + 1;
+        fim = inicio;
+        enq(base[fim] != 0 && base[fim] != '.') fim++;
+        Texto campo = trechoDoNome(base, inicio, fim);
+        ArgumentoIR lido = lerCampoDeBase(receptor, campo.dados, saida, ctx);
+        receptor[0] = lido;
+    }
+    retorne verdade;
+}
+
+nulo GeradorIR.chamarMetodo(ArgumentoIR* receptor, car* metodo, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int id = receptor.idEspaco;
+    se(id < 0) falhar("O valor à esquerda de '.%t' não é um espaço, não tem métodos", metodo);
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
+    Texto nomeFuncao;
+    se(espaco.ehInterface) {
+        por(int m = 0; m < espaco.metodos.tam; m++) {
+            se(!texcomp(espaco.metodos.dados[m].nome, metodo)) continue;
+            se(espaco.metodos.dados[m].ehConsulta) falhar("'obterInterface' ainda não foi portado('%t')", metodo);
+            nomeFuncao = nomeDeEstatico("", espaco.nome, "_", metodo);
+            chamarPelaTabela(receptor, m, nomeFuncao.dados, argumentos, inicio, resultado, saida, ctx);
+            retorne;
+        }
+        falhar("A interface '%t' não tem o método '%t'", espaco.nome.dados, metodo);
+    }
+    // por valor o tipo é exato: chamada direta
+    se(!receptor.espacoPorValor && metodoEhSobreposto(id, metodo) && buscarMetodo(id, metodo, @nomeFuncao)) {
+        int pos = posicaoNaTabela(id, metodo);
+        se(pos >= 0) {
+            chamarPelaTabela(receptor, pos, nomeFuncao.dados, argumentos, inicio, resultado, saida, ctx);
+            retorne;
+        }
+    }
+    se(!buscarMetodo(id, metodo, @nomeFuncao)) falhar("'%t' não tem o método '%t'", nomeDoEspaco(id), metodo);
+    chamarFuncao(nomeFuncao.dados, receptor, argumentos, inicio, resultado, saida, ctx);
+}
+
+// com "resultado" nulo a chamada é um comando
+nulo GeradorIR.chamarFuncao(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    TipoRetorno tipo;
+    se(!funcoesUsuario.buscarTipoRetorno(nome, tipo)) falhar("Função '%t' não foi declarada", nome);
+    se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nome);
+    se(!tipo.ehNulo && tipo.tipo == TipoVariavel.ESPACO) falhar("Retorno de espaço por valor ainda não foi portado('%t')", nome);
+    ComandoIR comando = montarChamada(nome);
+    resolverArgumentosComReceptor(nome, receptor, argumentos, inicio, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    se(resultado == nulo) {
+        saida.addMover(comando);
+        retorne;
+    }
+    resultado[0] = capturarChamada(comando, tipo.tipo, saida, ctx);
+    se(tipo.nomeEspaco.tam > 0 && resultado.idEspaco < 0) resultado.idEspaco = obterIdEspaco(tipo.nomeEspaco);
+}
+
+// chamada por uma variável que guarda o endereço de uma função
+nulo GeradorIR.chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(alvo.larguraBytes != 8) falhar("Só um endereço de 8 bytes pode ser chamado como função");
+    ComandoIR comando;
+    comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    comando.chamadaFuncaoUsuario.indireta = verdade;
+    comando.chamadaFuncaoUsuario.enderecoAlvo = alvo[0];
+    por(int i = 0; i < argumentos.tam; i++) {
+        ArgumentoIR arg = resolverExpressao(argumentos.dados + i, saida, ctx);
+        comando.chamadaFuncaoUsuario.argumentos.add(arg);
+    }
+    se(resultado != nulo) {
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        comando.chamadaFuncaoUsuario.capturaResultado = verdade;
+        comando.chamadaFuncaoUsuario.slotDestino = slot;
+        comando.chamadaFuncaoUsuario.resultadoLargura = 8;
+        resultado[0] = argumentoSlotLargura(slot, 8);
+    }
+    saida.addMover(comando);
+}
+
+nulo GeradorIR.resolverChamada(car* nome, Vetor<Expressao>* argumentos, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    // "expr.metodo()": o receptor vem como primeiro argumento
+    se(nome[0] == '.') {
+        ArgumentoIR receptor = resolverExpressao(argumentos.dados, saida, ctx);
+        chamarMetodo(@receptor, nome + 1, argumentos, 1, resultado, saida, ctx);
+        retorne;
+    }
+    int totalParametros;
+    bool declarada = funcoesUsuario.buscar(nome, @totalParametros);
+    int ponto = posDoUltimoPonto(nome);
+    se(!declarada && ponto > 0) {
+        Texto base = trechoDoNome(nome, 0, ponto);
+        car* metodo = nome + ponto + 1;
+        ArgumentoIR receptor;
+        se(resolverReceptor(base.dados, @receptor, saida, ctx)) {
+            chamarMetodo(@receptor, metodo, argumentos, 0, resultado, saida, ctx);
+            retorne;
+        }
+        // "Classe.metodo()"
+        int id = espacos.buscar(base.dados);
+        se(id < 0) falhar("'%t' não é uma variável nem uma classe", base.dados);
+        Texto nomeFuncao;
+        se(!buscarMetodo(id, metodo, @nomeFuncao)) falhar("'%t' não tem o método '%t'", nomeDoEspaco(id), metodo);
+        chamarFuncao(nomeFuncao.dados, nulo, argumentos, 0, resultado, saida, ctx);
+        retorne;
+    }
+    ArgumentoIR local;
+    se(ctx.variaveisLocais.buscar(nome, @local)) {
+        chamarPorVariavel(@local, argumentos, resultado, saida, ctx);
+        retorne;
+    }
+    // "metodo()" dentro de um método vale "este.metodo()"
+    ArgumentoIR dono;
+    Texto doDono;
+    se(ctx.variaveisLocais.buscar("este", @dono) && dono.idEspaco >= 0 && buscarMetodo(dono.idEspaco, nome, @doDono)) {
+        chamarMetodo(@dono, nome, argumentos, 0, resultado, saida, ctx);
+        retorne;
+    }
+    chamarFuncao(nome, nulo, argumentos, 0, resultado, saida, ctx);
+}
+
 nulo GeradorIR.resolverArgumentosChamada(car* nome, Vetor<Expressao>* argumentos, Vetor<ArgumentoIR>* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    resolverArgumentosComReceptor(nome, nulo, argumentos, 0, destino, saida, ctx);
+}
+
+// "receptor"(o "este") já vem resolvido. Os argumentos começam em "inicio"
+nulo GeradorIR.resolverArgumentosComReceptor(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* argumentos, int inicio, Vetor<ArgumentoIR>* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nome);
     se(f == nulo) falhar("Função '%t' não foi declarada", nome);
-    se(argumentos.tam != f.parametros.tam) falhar("Número de argumentos errado em '%t'(valor padrão ainda não foi portado)", nome);
-    por(int i = 0; i < argumentos.tam; i++) {
-        TipoVariavel tipo = f.parametros.dados[i].tipo;
-        int largura = larguraDoTipo(tipo);
-        ArgumentoIR valor = resolverExpressao(argumentos.dados + i, saida, ctx);
-        valor = ajustarValor(valor, tipoEhFlutuante(tipo), largura, saida, ctx);
-        // int num parâmetro longo: estende o sinal num slot novo
-        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && valor.larguraBytes < 8) {
-            int slot = ctx.variaveisLocais.proximoSlot++;
-            empurrarReatribuicao(saida, slot, valor, 8);
-            valor = argumentoSlot(slot, tipo);
-        }
-        destino.add(valor);
+    int primeiro = 0;
+    se(receptor != nulo) {
+        se(f.parametros.tam == 0) falhar("Método '%t' sem 'este'", nome);
+        destino.add(receptor[0]);
+        primeiro = 1;
     }
+    int recebidos = argumentos.tam - inicio;
+    int fixos = f.ehVariadica ? f.parametros.tam - 1 : f.parametros.tam;
+    se(!f.ehVariadica && primeiro + recebidos > fixos) falhar("Argumentos demais em '%t'", nome);
+    por(int j = primeiro; j < fixos; j++) {
+        Parametro* p = f.parametros.dados + j;
+        int posArgumento = j - primeiro;
+        Expressao* expressao;
+        se(posArgumento < recebidos) {
+            expressao = argumentos.dados + inicio + posArgumento;
+        } senao {
+            se(!p.temPadrao) falhar("Faltam argumentos em '%t'", nome);
+            expressao = @p.valorPadrao;
+        }
+        int idParametro = p.tipo == TipoVariavel.ESPACO ? obterIdEspaco(p.nomeEspaco) : -1;
+        ArgumentoIR arg = resolverExpressaoDeEspaco(expressao, idParametro, saida, ctx);
+        se(idParametro >= 0) {
+            se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR && arg.idEspaco == idParametro) {
+                arg = criarCopiaEspaco(@arg, idParametro, saida, ctx);
+            } senao {
+                se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR && arg.idEspaco >= 0) falhar("'%t' recebeu um espaço de outro tipo", nome);
+                arg = criarTemporarioDeValor(idParametro, arg, saida, ctx);
+            }
+        } senao {
+            int largura = larguraDoTipo(p.tipo);
+            arg = valorRepresentante(arg, p.tipo, saida, ctx);
+            arg = ajustarValor(arg, tipoEhFlutuante(p.tipo), largura, saida, ctx);
+            // int num parâmetro longo: estende o sinal num slot novo
+            se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && arg.larguraBytes < 8) {
+                int slot = ctx.variaveisLocais.proximoSlot++;
+                empurrarReatribuicao(saida, slot, arg, 8);
+                arg = argumentoSlot(slot, p.tipo);
+            }
+        }
+        destino.add(arg);
+    }
+    se(!f.ehVariadica) retorne;
+
+    // os extras vão num pacote de 8 bytes por item no frame
+    int extras = primeiro + recebidos - fixos;
+    se(extras < 0) falhar("Faltam argumentos em '%t'", nome);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(extras * 8, slot, saida);
+    ArgumentoIR pacote = argumentoSlotLargura(slot, 8);
+    pacote.larguraElemento = 8;
+    pacote.elementoSinalizado = verdade;
+    por(int i = 0; i < extras; i++) {
+        ArgumentoIR valor = resolverExpressao(argumentos.dados + inicio + fixos - primeiro + i, saida, ctx);
+        se(valor.ehFlutuante) valor = converterParaTipo(valor, verdade, 8, saida, ctx);
+        se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor.larguraBytes = 8;
+        ArgumentoIR indice = imediatoInt(i);
+        empurrarEscritaIndexada(saida, pacote, indice, valor);
+    }
+    destino.add(pacote);
 }
 
 ArgumentoIR GeradorIR.resolverChamadaFuncaoComoValor(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    car* nome = expressao.nomeFuncao.dados;
-    TipoRetorno tipo;
-    se(!funcoesUsuario.buscarTipoRetorno(nome, tipo)) falhar("Função '%t' não foi declarada", nome);
-    se(tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nome);
-    ComandoIR comando = montarChamada(nome);
-    resolverArgumentosChamada(nome, @expressao.argumentosFuncao, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    retorne capturarChamada(comando, tipo.tipo, saida, ctx);
+    ArgumentoIR resultado;
+    resolverChamada(expressao.nomeFuncao.dados, @expressao.argumentosFuncao, @resultado, saida, ctx);
+    retorne resultado;
+}
+
+ArgumentoIR GeradorIR.lerPosTabela(ArgumentoIR* base, int pos, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR ponteiro = base[0];
+    ponteiro.larguraElemento = 8;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(pos));
+    ArgumentoIR lido = argumentoSlotLargura(slot, 8);
+    lido.ehPonteiro = verdade;
+    lido.larguraElemento = 8;
+    retorne lido;
 }
 
 nulo GeradorIR.preencherChamadaTabela(ArgumentoIR* objeto, int pos, InstrucaoChamadaFuncaoUsuario* chamada, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'preencherChamadaTabela' ainda não foi portado");
+    ArgumentoIR tabela = lerPosTabela(objeto, 0, saida, ctx);
+    chamada.indireta = verdade;
+    chamada.enderecoAlvo = lerPosTabela(@tabela, pos, saida, ctx);
+}
+
+nulo GeradorIR.chamarPelaTabela(ArgumentoIR* receptor, int pos, car* nomeFuncao, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    TipoRetorno tipo;
+    se(!funcoesUsuario.buscarTipoRetorno(nomeFuncao, tipo)) falhar("Função '%t' não foi declarada", nomeFuncao);
+    se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nomeFuncao);
+    se(!tipo.ehNulo && tipo.tipo == TipoVariavel.ESPACO) falhar("Retorno de espaço por valor ainda não foi portado('%t')", nomeFuncao);
+    ComandoIR comando;
+    comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    preencherChamadaTabela(receptor, pos, @comando.chamadaFuncaoUsuario, saida, ctx);
+    resolverArgumentosComReceptor(nomeFuncao, receptor, argumentos, inicio, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    se(resultado == nulo) {
+        saida.addMover(comando);
+        retorne;
+    }
+    resultado[0] = capturarChamada(comando, tipo.tipo, saida, ctx);
+    se(tipo.nomeEspaco.tam > 0 && resultado.idEspaco < 0) resultado.idEspaco = obterIdEspaco(tipo.nomeEspaco);
 }

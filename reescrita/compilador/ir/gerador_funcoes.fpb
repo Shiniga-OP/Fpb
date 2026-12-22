@@ -1,22 +1,46 @@
 // compilador/ir/gerador_funcoes.fpb
 #incluir "geradorir.fpb"
 
-// nomes das funções chamadas num bloco, inclusive nos aninhados
+// função usada como valor ("@nome"): também precisa ser gerada
+nulo coletarReferencia(ArgumentoIR* arg, Vetor<car*>* saida) {
+    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO && arg.ehFuncao) saida.add(arg.simbolo.dados);
+}
+
+// nomes das funções chamadas ou referenciadas num bloco, inclusive nos aninhados
 nulo coletarChamadas(Vetor<ComandoIR>* bloco, Vetor<car*>* saida) {
     por(int i = 0; i < bloco.tam; i++) {
         ComandoIR* c = bloco.dados + i;
-        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO && !c.chamadaFuncaoUsuario.indireta) saida.add(c.chamadaFuncaoUsuario.nome.dados);
+        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO) {
+            se(!c.chamadaFuncaoUsuario.indireta) saida.add(c.chamadaFuncaoUsuario.nome.dados);
+            por(int a = 0; a < c.chamadaFuncaoUsuario.argumentos.tam; a++) {
+                coletarReferencia(c.chamadaFuncaoUsuario.argumentos.dados + a, saida);
+            }
+        } senao se(c.tipo == ComandoIR.Tipo.REATRIBUICAO) {
+            coletarReferencia(@c.instrucaoReatribuicao.valor, saida);
+        } senao se(c.tipo == ComandoIR.Tipo.ESCRITA_INDEXADA) {
+            coletarReferencia(@c.instrucaoEscritaIndexada.valor, saida);
+        }
         paraCadaFilho(c, @coletarChamadas, saida);
     }
 }
 
-// versão mínima: espaços, globais e "#ligar" das bibliotecas são ignorados
-ProgramaIR* GeradorIR.gerar(Programa* programa) {
-    se(programa.espacos.tam > 0) falhar("'#espaco' e '#classe' ainda não foram portados");
-    se(programa.ligacoes.tam > 0) falhar("'#ligar' ainda não foi portado");
+// nomes das "#ligar" de um programa, sem repetir
+nulo registrarLigacoes(Programa* programa, Vetor<car*>* ligacoes) {
+    por(int i = 0; i < programa.ligacoes.tam; i++) {
+        car* nome = programa.ligacoes.dados[i].caminho.dados;
+        se(buscarCar(ligacoes, nome) < 0) ligacoes.add(nome);
+    }
+}
 
+ProgramaIR* GeradorIR.gerar(Programa* programa) {
     registrarFuncoes(programa);
-    por(int i = 0; i < carregador.programas.tam; i++) registrarFuncoes(carregador.programas.dados[i]);
+    registrarEspacos(programa, "programa principal");
+    registrarLigacoes(programa, @este.ligacoes);
+    por(int i = 0; i < carregador.programas.tam; i++) {
+        registrarFuncoes(carregador.programas.dados[i]);
+        registrarEspacos(carregador.programas.dados[i], "biblioteca");
+        registrarLigacoes(carregador.programas.dados[i], @este.ligacoes);
+    }
     int total;
     se(!funcoesUsuario.buscar("inicio", @total)) falhar("Bibliotecas ainda não foram portadas: o programa precisa de 'inicio'");
 
@@ -28,7 +52,27 @@ ProgramaIR* GeradorIR.gerar(Programa* programa) {
     // do principal gera todas(pra acusar erros). Das bibliotecas, só o que for alcançado
     gerarRaizes(programa, verdade, ir, @geradas);
     por(int i = 0; i < carregador.programas.tam; i++) gerarRaizes(carregador.programas.dados[i], falso, ir, @geradas);
+    gerarMetodosDasTabelas(ir, @geradas);
     retorne ir;
+}
+
+// os métodos de uma tabela não aparecem como chamada. Um método pode criar outra tabela: repete até parar
+nulo GeradorIR.gerarMetodosDasTabelas(ProgramaIR* ir, Vetor<car*>* geradas) {
+    int funcoesAntes = -1;
+    int globaisAntes = -1;
+    enq(funcoesAntes != geradas.tam || globaisAntes != ir.globais.tam) {
+        funcoesAntes = geradas.tam;
+        globaisAntes = ir.globais.tam;
+        por(int i = 0; i < ir.globais.tam; i++) {
+            se(!ir.globais.dados[i].ehTabela) continue;
+            // sempre por índice: gerar uma função pode mudar "ir.globais" de lugar
+            por(int k = 0; k < ir.globais.dados[i].simbolosValores.tam; k++) {
+                se(ir.globais.dados[i].simbolosValores.dados[k].tam == 0) continue;
+                DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(ir.globais.dados[i].simbolosValores.dados[k].dados);
+                se(f != nulo) gerarAlcancavel(f.nome, ir, geradas);
+            }
+        }
+    }
 }
 
 // uma declaração sem corpo e uma definição de mesmo nome valem como uma função só
@@ -71,7 +115,7 @@ nulo GeradorIR.gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas) 
 
 nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
     se(funcao.ehNua || funcao.ehExcecao) falhar("'@nua' e '@excecao' ainda não foram portados");
-    se(funcao.ehVariadica) falhar("Função variádica ainda não foi portada");
+    se(funcao.ehVariadica && texcomp(funcao.nome, "inicio")) falhar("Função 'inicio' não pode ser variádica");
 
     FuncaoIR f;
     f.nome = funcao.nome;
@@ -83,17 +127,30 @@ nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
     f.retornoLargura = f.temRetornoTipado ? larguraDoTipo(funcao.tipoRetorno.tipo) : 8;
 
     ContextoFuncao ctx = { funcao, @ir.dados };
+    bytesArraysAtual = 0;
+    contextoAtual = @ctx;
+    iniciarInternosZerados = falso;
+    se(f.temRetornoTipado && funcao.tipoRetorno.tipo == TipoVariavel.ESPACO) falhar("Retorno de espaço por valor ainda não foi portado('%t')", funcao.nome.dados);
     ctx.variaveisLocais.iniciar(funcao.parametros.tam);
     por(int i = 0; i < funcao.parametros.tam; i++) {
         Parametro* p = funcao.parametros.dados + i;
-        se(p.tipo == TipoVariavel.ESPACO || p.nomeEspaco.tam > 0) falhar("Parâmetro de espaço ainda não foi portado");
         ArgumentoIR arg = argumentoSlot(i, p.tipo);
+        se(p.nomeEspaco.tam > 0) arg.idEspaco = obterIdEspaco(p.nomeEspaco);
+        se(p.tipo == TipoVariavel.ESPACO) arg.espacoPorValor = verdade;
         ctx.variaveisLocais.definirComSlot(p.nome, arg, i);
+        se(p.tipo == TipoVariavel.ESPACO) registrarLiberacaoAutomatica(i, arg.idEspaco, @ctx);
         f.parametrosLargura.add(arg.larguraBytes);
         f.parametrosFlutuante.add(arg.ehFlutuante);
     }
     se(f.ehInicio) iniciarTextosGlobais(@f.instrucoes, @ctx);
+    // depois de iniciar: o ponteiro dos espaços globais já precisa estar gravado
+    vincularGlobais(@f.instrucoes, @ctx);
+    emitirConstrutorBase(funcao, @f.instrucoes);
     gerarBloco(@funcao.corpo, @f.instrucoes, @ctx);
+    // o bloco já liberou os locais: aqui sobram os parâmetros por valor
+    se(funcao.corpo.tam == 0 || funcao.corpo.dados[funcao.corpo.tam - 1].tipo != Comando.Tipo.RETORNE) {
+        emitirLiberacoesDeEscopo(0, falso, @f.instrucoes, @ctx);
+    }
 
     se(f.temRetornoTipado && (funcao.corpo.tam == 0 || funcao.corpo.dados[funcao.corpo.tam - 1].tipo != Comando.Tipo.RETORNE)) {
         falhar("Função '%t' precisa terminar com 'retorne <valor>;'", funcao.nome.dados);
@@ -107,5 +164,26 @@ nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
     }
     // sem alocador de registradores: todo slot fica na pilha
     f.totalSlots = ctx.variaveisLocais.proximoSlot;
+    f.bytesArrays = bytesArraysAtual;
+    contextoAtual = nulo;
     ir.funcoes.addMover(f);
+}
+
+// o construtor de uma classe que herda chama o da base antes do corpo
+nulo GeradorIR.emitirConstrutorBase(DeclaracaoFuncao* funcao, Vetor<ComandoIR>* saida) {
+    se(funcao.parametros.tam == 0) retorne;
+    Parametro* dono = funcao.parametros.dados;
+    se(dono.nomeEspaco.tam == 0 || !texcomp(dono.nome, "este")) retorne;
+    int id = obterIdEspaco(dono.nomeEspaco);
+    Texto criar = nomeCriar(id);
+    se(!texcomp(criar.dados, funcao.nome)) retorne;
+    int idBase = baseDoEspaco(id);
+    se(idBase < 0) retorne;
+    Texto criarBase;
+    se(!buscarMetodo(idBase, ".criar", @criarBase)) retorne;
+    int totalParametros;
+    funcoesUsuario.buscar(criarBase.dados, @totalParametros);
+    se(totalParametros != 1) falhar("O construtor da base de '%t' é chamado sozinho e só pode ter 'este'", nomeDoEspaco(id));
+    ArgumentoIR objeto = argumentoEspaco(0, idBase);
+    emitirChamada(criarBase.dados, @objeto, nulo, saida);
 }

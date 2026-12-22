@@ -1,55 +1,325 @@
 // compilador/ir/gerador_campos.fpb
 #incluir "geradorir.fpb"
 
+// compara o conteúdo: serve para car* e para Texto(que vale o representante)
+bool nomesIguais(car* a, car* b) {
+    se(a == nulo || b == nulo) retorne @a == @b;
+    int i = 0;
+    enq(a[i] != '\0' && a[i] == b[i]) i++;
+    retorne a[i] == b[i];
+}
+
+bool nomeVazio(car* nome) {
+    se(nome == nulo) retorne verdade;
+    retorne nome[0] == '\0';
+}
+
+int alinhar(int pos, int alinhamento) {
+    retorne ((pos + alinhamento - 1) / alinhamento) * alinhamento;
+}
+
+// base de "nome.campo": local, campo de "este" ou global de espaço
+bool GeradorIR.buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(ctx.variaveisLocais.buscar(nome, base)) retorne verdade;
+    ArgumentoIR esteBase;
+    se(ctx.variaveisLocais.buscar("este", esteBase) && esteBase.idEspaco >= 0 && existeCampo(esteBase.idEspaco, nome)) {
+        base[0] = lerCampoDeBase(esteBase, nome, saida, ctx);
+        retorne verdade;
+    }
+    // objeto global: a portar com os globais
+    retorne falso;
+}
+
+nulo GeradorIR.registrarEspacos(Programa* programa, car* origem = "programa principal") {
+    por(int i = 0; i < programa.espacos.tam; i++) {
+        DeclaracaoEspaco* espaco = programa.espacos.dados + i;
+        se(espacos.buscar(espaco.nome) >= 0) {
+            falhar("Espaço '%t' definido mais de uma vez (conflito ao incluir '%t')", espaco.nome.dados, origem);
+        }
+        por(int a = 0; a < espaco.campos.tam; a++) {
+            por(int b = a + 1; b < espaco.campos.tam; b++) {
+                se(nomesIguais(espaco.campos.dados[a].nome, espaco.campos.dados[b].nome)) {
+                    falhar("Espaço '%t' tem o campo '%t' repetido", espaco.nome.dados, espaco.campos.dados[a].nome.dados);
+                }
+            }
+        }
+        espacos.definir(espaco.nome, espaco);
+    }
+}
+
 int GeradorIR.obterIdEspaco(car* nome) {
-    falhar("'obterIdEspaco' ainda não foi portado");
-    retorne 0;
+    int id = espacos.buscar(nome);
+    se(id < 0) falhar("Espaço '%t' não foi declarado (faltou #incluir a biblioteca correta?)", nome);
+    retorne id;
 }
 
-int GeradorIR.tamDoEspaco(int idEspaco) {
-    falhar("'tamDoEspaco' ainda não foi portado");
-    retorne 0;
+// campos de instância, contando os da base
+int GeradorIR.totalCampos(int idEspaco) {
+    int idBase = baseDoEspaco(idEspaco);
+    int total = espacos.declaracoes.dados[idEspaco].campos.tam;
+    se(idBase >= 0) total += totalCampos(idBase);
+    retorne total;
 }
 
-bool GeradorIR.existeCampo(int idEspaco, car* campo) {
-    falhar("'existeCampo' ainda não foi portado");
-    retorne 0;
+// ordem do layout: primeiro os da base
+CampoEspaco* GeradorIR.campoDoIndice(int idEspaco, int indice) {
+    int idBase = baseDoEspaco(idEspaco);
+    int totalBase = 0;
+    se(idBase >= 0) totalBase = totalCampos(idBase);
+    se(indice < totalBase) retorne campoDoIndice(idBase, indice);
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idEspaco];
+    retorne espaco.campos.dados + (indice - totalBase);
 }
 
-ArgumentoIR GeradorIR.resolverAcessoCampo(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'resolverAcessoCampo' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
-}
-
-ArgumentoIR GeradorIR.lerCampoDeBase(ArgumentoIR* base, car* campo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'lerCampoDeBase' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
-}
-
-ArgumentoIR GeradorIR.gravarEmCampo(car* nome, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'gravarEmCampo' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
-}
-
-ArgumentoIR GeradorIR.gravarEmCampoBase(ArgumentoIR* base, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'gravarEmCampoBase' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
-}
-
-nulo GeradorIR.posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida) {
-    falhar("'posicaoDoCampo' ainda não foi portado");
-}
-
-CampoEspaco* GeradorIR.campoRepresentante(int idEspaco) {
-    falhar("'campoRepresentante' ainda não foi portado");
+CampoEspaco* GeradorIR.buscarCampo(int idEspaco, car* campo) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* atual = campoDoIndice(idEspaco, i);
+        se(nomesIguais(atual.nome, campo)) retorne atual;
+    }
     retorne nulo;
 }
 
-bool GeradorIR.buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'buscarBaseDeCampo' ainda não foi portado");
-    retorne falso;
+bool GeradorIR.existeCampo(int idEspaco, car* campo) {
+    retorne buscarCampo(idEspaco, campo) != nulo;
+}
+
+CampoEspaco* GeradorIR.campoRepresentante(int idEspaco) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* atual = campoDoIndice(idEspaco, i);
+        se(atual.ehRepresentante) retorne atual;
+    }
+    retorne nulo;
+}
+
+// objeto onde se espera o tipo do representante: vale o campo
+ArgumentoIR GeradorIR.valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.idEspaco < 0 || nivelEspaco(valor) > 0) retorne valor;
+    se(tipoDestino == TipoVariavel.ESPACO || tipoDestino == TipoVariavel.ESPACO_PONTEIRO) retorne valor;
+    CampoEspaco* rep = campoRepresentante(valor.idEspaco);
+    se(rep == nulo || rep.tipo != tipoDestino) retorne valor;
+    retorne lerCampoDeBase(valor, rep.nome, saida, ctx);
+}
+
+// mesma regra, com o destino já resolvido
+ArgumentoIR GeradorIR.valorRepresentanteDe(ArgumentoIR valor, ArgumentoIR* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.idEspaco < 0 || nivelEspaco(valor) > 0) retorne valor;
+    se(!destino.ehPonteiro || destino.idEspaco >= 0) retorne valor;
+    CampoEspaco* rep = campoRepresentante(valor.idEspaco);
+    se(rep == nulo) retorne valor;
+    ArgumentoIR modelo = argumentoSlot(0, rep.tipo);
+    se(modelo.larguraElemento != destino.larguraElemento || modelo.elementoSinalizado != destino.elementoSinalizado || modelo.elementoFlutuante != destino.elementoFlutuante) retorne valor;
+    retorne lerCampoDeBase(valor, rep.nome, saida, ctx);
+}
+
+// valores padrão: depois de zerar e antes do construtor
+nulo GeradorIR.aplicarPadroes(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        se(!campo.temPadrao) continue;
+        ArgumentoIR valor = resolverExpressao(campo.valorPadrao, saida, ctx);
+        gravarEmCampoBase(objeto, campo.nome, valor, saida, ctx);
+    }
+}
+
+nulo GeradorIR.entrarNoLayout(CampoEspaco* campo) {
+    profundidadeLayout++;
+    se(profundidadeLayout > 32) {
+        profundidadeLayout = 0;
+        falhar("O espaço '%t' contém a si mesmo por valor: use 'Nome*'", campo.nomeEspaco.dados);
+    }
+}
+
+int GeradorIR.tamDoCampo(CampoEspaco* campo) {
+    se(campo.tipo != TipoVariavel.ESPACO) retorne larguraDoTipo(campo.tipo);
+    entrarNoLayout(campo);
+    int tam = tamDoEspaco(obterIdEspaco(campo.nomeEspaco));
+    profundidadeLayout--;
+    retorne tam;
+}
+
+int GeradorIR.alinhamentoDoCampo(CampoEspaco* campo) {
+    se(campo.tipo != TipoVariavel.ESPACO) retorne larguraDoTipo(campo.tipo);
+    entrarNoLayout(campo);
+    int alinhamento = alinhamentoDoEspaco(obterIdEspaco(campo.nomeEspaco));
+    profundidadeLayout--;
+    retorne alinhamento;
+}
+
+int GeradorIR.alinhamentoDoEspaco(int idEspaco) {
+    int maior = 1;
+    se(tamCabecalho(idEspaco) > 0) maior = 8;
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        int alinhamento = alinhamentoDoCampo(campoDoIndice(idEspaco, i));
+        se(alinhamento > maior) maior = alinhamento;
+    }
+    retorne maior;
+}
+
+nulo GeradorIR.posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida) {
+    int total = totalCampos(idEspaco);
+    int pos = tamCabecalho(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* atual = campoDoIndice(idEspaco, i);
+        pos = alinhar(pos, alinhamentoDoCampo(atual));
+        se(nomesIguais(atual.nome, campo)) {
+            posSaida[0] = pos;
+            tipoSaida[0] = atual.tipo;
+            retorne;
+        }
+        pos += tamDoCampo(atual);
+    }
+    falhar("Espaço '%t' não tem o campo '%t'", nomeDoEspaco(idEspaco), campo);
+}
+
+int GeradorIR.tamDoEspaco(int idEspaco) {
+    int total = totalCampos(idEspaco);
+    int pos = tamCabecalho(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* atual = campoDoIndice(idEspaco, i);
+        pos = alinhar(pos, alinhamentoDoCampo(atual)) + tamDoCampo(atual);
+    }
+    retorne alinhar(pos, alinhamentoDoEspaco(idEspaco));
+}
+
+// endereço de um campo que é espaço por valor
+ArgumentoIR GeradorIR.enderecoDoCampoEspaco(ArgumentoIR* base, int posCampo, int idInterno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR endereco = base[0];
+    endereco.larguraBytes = 8;
+    ArgumentoIR deslocamento = imediatoInt(posCampo);
+    deslocamento.larguraBytes = 8;
+    empurrarOperacao(saida, slot, endereco, OperadorAritmetico.SOMA, deslocamento);
+    ArgumentoIR interno = argumentoEspaco(slot, idInterno);
+    interno.espacoPorValor = verdade;
+    retorne interno;
+}
+
+int GeradorIR.idEspacoDoCampo(int idEspaco, car* campo) {
+    CampoEspaco* atual = buscarCampo(idEspaco, campo);
+    se(atual == nulo || nomeVazio(atual.nomeEspaco)) retorne -1;
+    retorne obterIdEspaco(atual.nomeEspaco);
+}
+
+nulo GeradorIR.conferirBase(ArgumentoIR* base, car* campo) {
+    se(base.idEspaco < 0) falhar("O valor à esquerda de '.%t' não é um espaço, não tem campos", campo);
+    se(nivelEspaco(base) > 0) falhar("O valor à esquerda de '.%t' é ponteiro de ponteiro de espaço: indexe antes('p[i].%t')", campo, campo);
+}
+
+ArgumentoIR GeradorIR.lerCampoDeBase(ArgumentoIR* base, car* campo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    conferirBase(base, campo);
+    int posCampo;
+    TipoVariavel tipoCampo;
+    posicaoDoCampo(base.idEspaco, campo, @posCampo, @tipoCampo);
+    se(tipoCampo == TipoVariavel.ESPACO) retorne enderecoDoCampoEspaco(base, posCampo, idEspacoDoCampo(base.idEspaco, campo), saida, ctx);
+    int largura = larguraDoTipo(tipoCampo);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR ponteiro = base[0];
+    ponteiro.larguraElemento = largura;
+    empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(posCampo / largura));
+    ArgumentoIR lido = argumentoSlot(slot, tipoCampo);
+    se(niveisPonteiroEspaco(tipoCampo) >= 0) lido.idEspaco = idEspacoDoCampo(base.idEspaco, campo);
+    retorne lido;
+}
+
+ArgumentoIR GeradorIR.resolverAcessoCampo(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Expressao* esquerda = expressao.esquerda.p;
+    se(esquerda.tipo != Expressao.Tipo.IDENTIFICADOR) {
+        ArgumentoIR composta = resolverExpressao(esquerda, saida, ctx);
+        retorne lerCampoDeBase(composta, expressao.valor, saida, ctx);
+    }
+    car* nome = esquerda.valor;
+    car* campo = expressao.valor;
+    // "Classe.campo" estático: escalar, array ou espaço
+    Texto simbolo;
+    // sem "localizarEstatico": "@campoEst" passaria o valor do ponteiro(nulo), não o endereço da variável
+    CampoEstatico* campoEst = nulo;
+    int idClasse = idClasseDoEstatico(nome, campo, ctx);
+    se(idClasse >= 0) campoEst = buscarEstatico(idClasse, campo, @simbolo);
+    se(campoEst != nulo) {
+        ArgumentoIR lido = resolverAcessoEstatico(simbolo.dados, campoEst, saida, ctx);
+        // "Classe.ptr.campo"
+        se(campoEst.tipo == TipoVariavel.ESPACO_PONTEIRO && !nomeVazio(campoEst.nome)) lido.idEspaco = idEspacoDaGlobal(campoEst.nome);
+        retorne lido;
+    }
+    ArgumentoIR global;
+    se(localizarGlobalDeClasse(nome, campo, ctx, @global)) retorne global;
+    ArgumentoIR base;
+    se(!buscarBaseDeCampo(nome, base, saida, ctx)) {
+        se(espacos.buscar(nome) >= 0) falhar("Classe '%t' não tem o campo estatico '%t'", nome, campo);
+        falhar("Variável '%t' não foi declarada", nome);
+    }
+    se(base.idEspaco < 0) falhar("Variável '%t' não é um espaço, não tem campos", nome);
+    retorne lerCampoDeBase(base, campo, saida, ctx);
+}
+
+nulo GeradorIR.emitirEscritaCampo(ArgumentoIR* base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, Vetor<ComandoIR>* saida) {
+    int largura = larguraDoTipo(tipoCampo);
+    se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor.larguraBytes = largura;
+    ArgumentoIR ponteiro = base[0];
+    ponteiro.larguraElemento = largura;
+    empurrarEscritaIndexada(saida, ponteiro, imediatoInt(posCampo / largura), valor);
+}
+
+ArgumentoIR GeradorIR.gravarEmCampo(car* nome, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Texto simbolo;
+    // sem "localizarEstatico": "@campoEst" passaria o valor do ponteiro(nulo), não o endereço da variável
+    CampoEstatico* campoEst = nulo;
+    int idClasse = idClasseDoEstatico(nome, campo, ctx);
+    se(idClasse >= 0) campoEst = buscarEstatico(idClasse, campo, @simbolo);
+    se(campoEst != nulo) {
+        se(campoEst.ehFinal) falhar("'%t.%t' é final e não pode ser alterado", nome, campo);
+        ArgumentoIR endereco = enderecoDeGlobal(simbolo.dados, campoEst, saida, ctx);
+        se(campoEst.tipo == TipoVariavel.ESPACO_PONTEIRO && !nomeVazio(campoEst.nome) && valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, idEspacoDaGlobal(campoEst.nome))) {
+            falhar("'%t.%t' recebe um ponteiro de outro espaço", nome, campo);
+        }
+        valor = valorRepresentante(valor, campoEst.tipo, saida, ctx);
+        valor = converterParaTipo(valor, tipoEhFlutuante(campoEst.tipo), larguraDoTipo(campoEst.tipo), saida, ctx);
+        emitirEscritaCampo(@endereco, 0, campoEst.tipo, valor, saida);
+        retorne valor;
+    }
+    ArgumentoIR global;
+    se(localizarGlobalDeClasse(nome, campo, ctx, @global)) {
+        int idDestino = global.idEspaco;
+        se(idDestino < 0) falhar("'%t.%t' é array e não pode ser atribuído", nome, campo);
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != idDestino) {
+            falhar("'%t.%t' só pode receber um espaço do mesmo tipo", nome, campo);
+        }
+        // x = x
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco == idDestino && valor.registrador == global.registrador) retorne valor;
+        emitirLiberar(@global, idDestino, saida);
+        atribuirEspaco(@global, valor, idDestino, saida, ctx);
+        retorne valor;
+    }
+    ArgumentoIR base;
+    se(!buscarBaseDeCampo(nome, base, saida, ctx)) {
+        se(espacos.buscar(nome) >= 0) falhar("Classe '%t' não tem o campo estatico '%t'", nome, campo);
+        falhar("Variável '%t' não foi declarada", nome);
+    }
+    se(base.idEspaco < 0) falhar("Variável '%t' não é um espaço, não tem campos", nome);
+    retorne gravarEmCampoBase(base, campo, valor, saida, ctx);
+}
+
+ArgumentoIR GeradorIR.gravarEmCampoBase(ArgumentoIR* base, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    conferirBase(base, campo);
+    int posCampo;
+    TipoVariavel tipoCampo;
+    posicaoDoCampo(base.idEspaco, campo, @posCampo, @tipoCampo);
+    se(tipoCampo == TipoVariavel.ESPACO) {
+        int idDestino = idEspacoDoCampo(base.idEspaco, campo);
+        ArgumentoIR destino = enderecoDoCampoEspaco(base, posCampo, idDestino, saida, ctx);
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && valor.idEspaco != idDestino) {
+            falhar("O campo '%t' só pode receber um espaço do mesmo tipo", campo);
+        }
+        emitirLiberar(destino, idDestino, saida);
+        atribuirEspaco(destino, valor, idDestino, saida, ctx);
+        retorne valor;
+    }
+    valor = valorRepresentante(valor, tipoCampo, saida, ctx);
+    valor = converterParaTipo(valor, tipoEhFlutuante(tipoCampo), larguraDoTipo(tipoCampo), saida, ctx);
+    emitirEscritaCampo(base, posCampo, tipoCampo, valor, saida);
+    retorne valor;
 }

@@ -1,23 +1,11 @@
 // compilador/ir/gerador_vida.fpb
 #incluir "geradorir.fpb"
 
-nulo GeradorIR.emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'emitirAlocar' ainda não foi portado");
-}
-
 ArgumentoIR GeradorIR.argumentoEspaco(int slot, int idEspaco) {
-    falhar("'argumentoEspaco' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
-}
-
-bool GeradorIR.temConstrutor(int idEspaco) {
-    falhar("'temConstrutor' ainda não foi portado");
-    retorne 0;
-}
-
-nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
-    falhar("'zerarEspaco' ainda não foi portado");
+    ArgumentoIR arg = argumentoSlotLargura(slot, 8);
+    arg.ehPonteiro = verdade;
+    arg.idEspaco = idEspaco;
+    retorne arg;
 }
 
 ComandoIR GeradorIR.montarChamada(car* nome, Vetor<ArgumentoIR>* args = nulo) {
@@ -26,6 +14,15 @@ ComandoIR GeradorIR.montarChamada(car* nome, Vetor<ArgumentoIR>* args = nulo) {
     c.chamadaFuncaoUsuario.nome = nome;
     se(args != nulo) c.chamadaFuncaoUsuario.argumentos.copiar(args);
     retorne c;
+}
+
+// chamada sem retorno com um ou dois argumentos
+nulo GeradorIR.emitirChamada(car* nome, ArgumentoIR* primeiro, ArgumentoIR* segundo, Vetor<ComandoIR>* saida) {
+    Vetor<ArgumentoIR> args;
+    args.add(primeiro[0]);
+    se(segundo != nulo) args.add(segundo[0]);
+    ComandoIR c = montarChamada(nome, @args);
+    saida.addMover(c);
 }
 
 ArgumentoIR GeradorIR.capturarChamada(ComandoIR* comando, TipoVariavel tipoRetorno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
@@ -39,30 +36,277 @@ ArgumentoIR GeradorIR.capturarChamada(ComandoIR* comando, TipoVariavel tipoRetor
     retorne resultado;
 }
 
-ArgumentoIR GeradorIR.criarTemporarioDeValor(int idEspaco, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'criarTemporarioDeValor' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
+// reserva "bytes"(arredondado pra 16) no frame e deixa o endereço no slot
+nulo GeradorIR.reservarNoFrame(int bytes, int slot, Vetor<ComandoIR>* saida) {
+    ComandoIR c;
+    c.tipo = ComandoIR.Tipo.ENDERECO_FRAME;
+    c.instrucaoEnderecoFrame.slotDestino = slot;
+    c.instrucaoEnderecoFrame.posArray = bytesArraysAtual;
+    bytesArraysAtual += (bytes + 15) / 16 * 16;
+    saida.addMover(c);
 }
 
-ArgumentoIR GeradorIR.criarCopiaEspaco(ArgumentoIR* origem, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'criarCopiaEspaco' ainda não foi portado");
-    ArgumentoIR vazio;
-    retorne vazio;
+bool GeradorIR.temConstrutor(int idEspaco) {
+    int totalParametros;
+    Texto criar = nomeCriar(idEspaco);
+    retorne funcoesUsuario.buscar(criar.dados, @totalParametros);
 }
 
-nulo GeradorIR.registrarTemporario(int slot, int idEspaco, bool heap, ContextoFuncao* ctx) {
-    falhar("'registrarTemporario' ainda não foi portado");
+nulo GeradorIR.emitirCriar(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida) {
+    Texto criar = nomeCriar(idEspaco);
+    int totalParametros;
+    se(!funcoesUsuario.buscar(criar.dados, @totalParametros)) falhar("Espaço '%t' não tem construtor", nomeDoEspaco(idEspaco));
+    se(totalParametros != 2) falhar("O construtor de '%t' precisa ter exatamente 1 parâmetro além de 'este'", nomeDoEspaco(idEspaco));
+    emitirChamada(criar.dados, destino, @valor, saida);
 }
 
-nulo GeradorIR.removerTemporario(int slot, ContextoFuncao* ctx) {
-    falhar("'removerTemporario' ainda não foi portado");
+// destrutor da classe, depois os campos por valor dela, e sobe pelas bases
+nulo GeradorIR.emitirLiberar(ArgumentoIR* alvo, int idEspaco, Vetor<ComandoIR>* saida) {
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        Texto liberar = nomeLiberar(id);
+        int totalParametros;
+        se(funcoesUsuario.buscar(liberar.dados, @totalParametros)) emitirChamada(liberar.dados, alvo, nulo, saida);
+        liberarCamposInternos(alvo, idEspaco, id, saida);
+    }
 }
 
-nulo GeradorIR.emitirGravarTabela(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'emitirGravarTabela' ainda não foi portado");
+nulo GeradorIR.liberarCamposInternos(ArgumentoIR* alvo, int idEspaco, int idClasse, Vetor<ComandoIR>* saida) {
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idClasse];
+    por(int c = espaco.campos.tam - 1; c >= 0; c--) {
+        CampoEspaco* campo = espaco.campos.dados + c;
+        se(campo.tipo != TipoVariavel.ESPACO) continue;
+        int idInterno = obterIdEspaco(campo.nomeEspaco);
+        se(!espacoTemDestrutor(idInterno)) continue;
+        se(contextoAtual == nulo) falhar("Não dá pra liberar o campo '%t' fora de uma função", campo.nome.dados);
+        int pos;
+        TipoVariavel tipo;
+        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        ArgumentoIR interno = enderecoDoCampoEspaco(alvo, pos, idInterno, saida, contextoAtual);
+        emitirLiberar(@interno, idInterno, saida);
+    }
+}
+
+// o espaço, uma base ou um espaço interno tem destrutor
+bool GeradorIR.espacoTemDestrutor(int idEspaco) {
+    se(++profundidadeLayout > 32) {
+        profundidadeLayout = 0;
+        falhar("O espaço '%t' contém a si mesmo por valor: use 'Nome*'", nomeDoEspaco(idEspaco));
+    }
+    bool tem = falso;
+    por(int id = idEspaco; id >= 0 && !tem; id = baseDoEspaco(id)) {
+        Texto liberar = nomeLiberar(id);
+        int totalParametros;
+        se(funcoesUsuario.buscar(liberar.dados, @totalParametros)) tem = verdade;
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
+        por(int c = 0; c < espaco.campos.tam && !tem; c++) {
+            se(espaco.campos.dados[c].tipo == TipoVariavel.ESPACO) tem = espacoTemDestrutor(obterIdEspaco(espaco.campos.dados[c].nomeEspaco));
+        }
+    }
+    profundidadeLayout--;
+    retorne tem;
+}
+
+nulo GeradorIR.emitirMliberar(ArgumentoIR* alvo, Vetor<ComandoIR>* saida) {
+    int totalParametros;
+    se(!funcoesUsuario.buscar("mliberar", @totalParametros)) falhar("Falta 'mliberar'(faltou #incluir a biblioteca de memória?)");
+    emitirChamada("mliberar", alvo, nulo, saida);
+}
+
+// "Nome_copiar(destino, origem)". Sem "copiar" e sem destrutor é cópia rasa
+nulo GeradorIR.copiarObjeto(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Texto copiar = nomeDeEstatico("", nomeDoEspaco(idEspaco), "_", "copiar");
+    int totalParametros;
+    se(funcoesUsuario.buscar(copiar.dados, @totalParametros)) {
+        se(totalParametros != 2) falhar("'copiar' de '%t' precisa ter exatamente 1 parâmetro além de 'este'", nomeDoEspaco(idEspaco));
+        emitirChamada(copiar.dados, destino, origem, saida);
+        retorne;
+    }
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        Texto liberar = nomeLiberar(id);
+        se(funcoesUsuario.buscar(liberar.dados, @totalParametros)) falhar("Espaço '%t' tem destrutor mas não tem 'copiar'", nomeDoEspaco(idEspaco));
+    }
+    copiarEspaco(origem, destino, idEspaco, saida, ctx);
 }
 
 nulo GeradorIR.moverOuCopiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    falhar("'moverOuCopiarEspaco' ainda não foi portado");
+    se(origem.ehTemporario) moverEspaco(origem, destino, idEspaco, saida, ctx);
+    senao copiarObjeto(origem, destino, idEspaco, saida, ctx);
+}
+
+// "destino = valor" num espaço já vazio
+nulo GeradorIR.atribuirEspaco(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco == idEspaco) moverOuCopiarEspaco(@valor, destino, idEspaco, saida, ctx);
+    senao emitirCriar(destino, valor, idEspaco, saida);
+}
+
+nulo GeradorIR.moverEspaco(ArgumentoIR* temp, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    copiarEspaco(temp, destino, idEspaco, saida, ctx);
+    emitirMliberar(temp, saida);
+    removerTemporario(temp.registrador, ctx);
+}
+
+// roda assim que o corpo passa a existir
+nulo GeradorIR.emitirGravarTabela(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(espacos.declaracoes.dados[idEspaco].ehInterface) retorne;
+    se(temTabela(idEspaco)) {
+        ArgumentoIR tabela = enderecoDaTabela(idEspaco, saida, ctx);
+        emitirEscritaCampo(objeto, 0, TipoVariavel.NULO_PONTEIRO, tabela, saida);
+    }
+    se(!iniciarInternosZerados) aplicarPadroes(objeto, idEspaco, saida, ctx);
+    iniciarCamposInternos(objeto, idEspaco, saida, ctx);
+}
+
+// campos por valor nascem junto com o objeto
+nulo GeradorIR.iniciarCamposInternos(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        se(campo.tipo != TipoVariavel.ESPACO) continue;
+        int pos;
+        TipoVariavel tipo;
+        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        int idInterno = obterIdEspaco(campo.nomeEspaco);
+        ArgumentoIR interno = enderecoDoCampoEspaco(objeto, pos, idInterno, saida, ctx);
+        emitirGravarTabela(@interno, idInterno, saida, ctx);
+        Texto criar = nomeCriar(idInterno);
+        int totalParametros = 0;
+        se(!iniciarInternosZerados && funcoesUsuario.buscar(criar.dados, @totalParametros) && totalParametros == 1) {
+            emitirChamada(criar.dados, @interno, nulo, saida);
+        } senao {
+            zerarEspaco(@interno, idInterno, saida);
+        }
+    }
+}
+
+// espaço interno já foi iniciado, e campo com padrão já recebeu o valor
+nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        se(campo.tipo == TipoVariavel.ESPACO || campo.temPadrao) continue;
+        int pos;
+        TipoVariavel tipo;
+        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        emitirEscritaCampo(destino, pos, tipo, imediatoInt(0), saida);
+    }
+}
+
+ArgumentoIR GeradorIR.criarTemporarioDeValor(int idEspaco, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(tamDoEspaco(idEspaco), slot, saida);
+    ArgumentoIR temp = argumentoEspaco(slot, idEspaco);
+    temp.espacoPorValor = verdade;
+    emitirGravarTabela(@temp, idEspaco, saida, ctx);
+    emitirCriar(@temp, valor, idEspaco, saida);
+    registrarTemporario(slot, idEspaco, falso, ctx);
+    retorne temp;
+}
+
+nulo GeradorIR.registrarLiberacaoAutomatica(int slot, int idEspaco, ContextoFuncao* ctx) {
+    se(!espacoTemDestrutor(idEspaco)) retorne;
+    ctx.liberarSlot.add(slot);
+    ctx.liberarId.add(idEspaco);
+}
+
+// em ordem inversa. "truncar" falso no "retorne"
+nulo GeradorIR.emitirLiberacoesDeEscopo(int marca, bool truncar, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    por(int i = ctx.liberarSlot.tam - 1; i >= marca; i--) {
+        ArgumentoIR alvo = argumentoEspaco(ctx.liberarSlot.dados[i], ctx.liberarId.dados[i]);
+        emitirLiberar(@alvo, ctx.liberarId.dados[i], saida);
+    }
+    se(truncar && ctx.liberarSlot.tam > marca) ctx.truncarLiberar(marca);
+}
+
+nulo GeradorIR.registrarTemporario(int slot, int idEspaco, bool heap, ContextoFuncao* ctx) {
+    ctx.tempSlot.add(slot);
+    ctx.tempId.add(idEspaco);
+    ctx.tempHeap.add(heap);
+}
+
+nulo GeradorIR.removerTemporario(int slot, ContextoFuncao* ctx) {
+    por(int i = 0; i < ctx.tempSlot.tam; i++) {
+        se(ctx.tempSlot.dados[i] != slot) continue;
+        por(int j = i; j + 1 < ctx.tempSlot.tam; j++) {
+            ctx.tempSlot.dados[j] = ctx.tempSlot.dados[j + 1];
+            ctx.tempId.dados[j] = ctx.tempId.dados[j + 1];
+            ctx.tempHeap.dados[j] = ctx.tempHeap.dados[j + 1];
+        }
+        ctx.truncarTemp(ctx.tempSlot.tam - 1);
+        retorne;
+    }
+}
+
+nulo GeradorIR.emitirLiberacaoTemporarios(int marca, bool truncar, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    por(int i = ctx.tempSlot.tam - 1; i >= marca; i--) {
+        ArgumentoIR alvo = argumentoEspaco(ctx.tempSlot.dados[i], ctx.tempId.dados[i]);
+        emitirLiberar(@alvo, ctx.tempId.dados[i], saida);
+        se(ctx.tempHeap.dados[i]) emitirMliberar(@alvo, saida);
+    }
+    se(truncar && ctx.tempSlot.tam > marca) ctx.truncarTemp(marca);
+}
+
+nulo GeradorIR.emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int totalParametros;
+    se(!funcoesUsuario.buscar("malocar", @totalParametros)) falhar("Objeto no heap exige 'malocar'(faltou #incluir a biblioteca de memória?)");
+    ArgumentoIR tamanho = imediatoInt(tamDoEspaco(idEspaco));
+    tamanho.larguraBytes = 8;
+    Vetor<ArgumentoIR> args;
+    args.add(tamanho);
+    ComandoIR comando = montarChamada("malocar", @args);
+    comando.chamadaFuncaoUsuario.capturaResultado = verdade;
+    comando.chamadaFuncaoUsuario.slotDestino = slot;
+    comando.chamadaFuncaoUsuario.resultadoLargura = 8;
+    saida.addMover(comando);
+    ArgumentoIR objeto = argumentoEspaco(slot, idEspaco);
+    emitirGravarTabela(@objeto, idEspaco, saida, ctx);
+}
+
+// campo a campo, sem copiar o preenchimento
+nulo GeradorIR.copiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        int pos;
+        TipoVariavel tipo;
+        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        se(tipo == TipoVariavel.ESPACO) {
+            int idInterno = obterIdEspaco(campo.nomeEspaco);
+            ArgumentoIR origemInterna = enderecoDoCampoEspaco(origem, pos, idInterno, saida, ctx);
+            ArgumentoIR destinoInterno = enderecoDoCampoEspaco(destino, pos, idInterno, saida, ctx);
+            copiarObjeto(@origemInterna, @destinoInterno, idInterno, saida, ctx);
+            continue;
+        }
+        ArgumentoIR valor = lerCampoDeBase(origem, campo.nome, saida, ctx);
+        emitirEscritaCampo(destino, pos, tipo, valor, saida);
+    }
+}
+
+// corpo novo tem lixo, e o "copiar" do usuário libera o que o destino tinha
+nulo GeradorIR.zerarAntesDeCopiar(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
+    int total = totalCampos(idEspaco);
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        se(campo.tipo == TipoVariavel.ESPACO) continue;
+        int pos;
+        TipoVariavel tipo;
+        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        emitirEscritaCampo(destino, pos, tipo, imediatoInt(0), saida);
+    }
+}
+
+// cópia que um parâmetro por valor recebe
+ArgumentoIR GeradorIR.criarCopiaEspaco(ArgumentoIR* origem, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(tamDoEspaco(idEspaco), slot, saida);
+    ArgumentoIR copia = origem[0];
+    copia.registrador = slot;
+    copia.idEspaco = idEspaco;
+    copia.espacoPorValor = verdade;
+    bool zeradosAntes = iniciarInternosZerados;
+    iniciarInternosZerados = verdade;
+    emitirGravarTabela(@copia, idEspaco, saida, ctx);
+    iniciarInternosZerados = zeradosAntes;
+    zerarAntesDeCopiar(@copia, idEspaco, saida);
+    copiarObjeto(origem, @copia, idEspaco, saida, ctx);
+    retorne copia;
 }

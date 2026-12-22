@@ -68,6 +68,8 @@
     TabelaCorposFuncoesUsuario corposFuncoesUsuario;
     TabelaEspacos espacos;
     int contadorSimbolos = 0;
+    int profundidadeLayout = 0;
+    int bytesArraysAtual = 0;
     // globais que moram na memória(não possui: o dono é o Programa)
     Vetor<DeclaracaoVariavel*> globais;
     // paralelo a globais: o que vai pro .data
@@ -102,6 +104,54 @@
     ArgumentoIR argumentoSlot(int slot, TipoVariavel tipo);
     Texto nomeLiberar(int idEspaco);
 
+    // === gerador_comandos.fpb ===
+    nulo gerarDeclaracaoEspaco(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarDeclaracaoPonteiroEspaco(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gravarListaNosCampos(DeclaracaoVariavel* d, int idEspaco, ArgumentoIR* objeto, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo emitirConstrutor(ArgumentoIR* objeto, int idEspaco, Vetor<Expressao>* argumentos, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarApagar(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarDeclaracaoArray(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarDeclaracaoArrayEspaco(DeclaracaoVariavel* d, int slot, ArgumentoIR* array, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // === gerador_chamadas.fpb ===
+    bool resolverReceptor(car* base, ArgumentoIR* receptor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo resolverChamada(car* nome, Vetor<Expressao>* argumentos, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo chamarMetodo(ArgumentoIR* receptor, car* metodo, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo chamarFuncao(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo resolverArgumentosComReceptor(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* argumentos, int inicio, Vetor<ArgumentoIR>* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // === gerador_heranca.fpb ===
+    Vetor<int> cacheTemTabela;
+    bool classeExportada(int idEspaco);
+    bool metodoEhUnico(int idEspaco, car* metodo);
+    bool metodoForcadoPorExportacao(int idEspaco, car* metodo);
+    int raizDaHierarquia(int idEspaco);
+    bool temTabela(int idEspaco);
+    nulo metodosDaTabela(int idEspaco, Vetor<car*>* nomes);
+    ArgumentoIR enderecoDaTabela(int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // === gerador_chamadas.fpb ===
+    ArgumentoIR lerPosTabela(ArgumentoIR* base, int pos, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo chamarPelaTabela(ArgumentoIR* receptor, int pos, car* nomeFuncao, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // === gerador_funcoes.fpb ===
+    nulo gerarMetodosDasTabelas(ProgramaIR* ir, Vetor<car*>* geradas);
+    nulo emitirConstrutorBase(DeclaracaoFuncao* funcao, Vetor<ComandoIR>* saida);
+    // === gerador_vida.fpb ===
+    ContextoFuncao* contextoAtual = nulo;
+    bool iniciarInternosZerados = falso;
+    nulo reservarNoFrame(int bytes, int slot, Vetor<ComandoIR>* saida);
+    nulo emitirChamada(car* nome, ArgumentoIR* primeiro, ArgumentoIR* segundo, Vetor<ComandoIR>* saida);
+    nulo emitirCriar(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida);
+    nulo liberarCamposInternos(ArgumentoIR* alvo, int idEspaco, int idClasse, Vetor<ComandoIR>* saida);
+    bool espacoTemDestrutor(int idEspaco);
+    nulo emitirMliberar(ArgumentoIR* alvo, Vetor<ComandoIR>* saida);
+    nulo copiarObjeto(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo moverEspaco(ArgumentoIR* temp, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo iniciarCamposInternos(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo registrarLiberacaoAutomatica(int slot, int idEspaco, ContextoFuncao* ctx);
+    nulo emitirLiberacoesDeEscopo(int marca, bool truncar, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo emitirLiberacaoTemporarios(int marca, bool truncar, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo copiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo zerarAntesDeCopiar(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida);
+
     // === a portar: só declaradas, ficam externas até lá ===
     // gerador_tipos
     int larguraDoTipo(TipoVariavel tipo);
@@ -118,6 +168,21 @@
     car* nomeDoEspaco(int idEspaco);
     Texto nomeCriar(int idEspaco);
     // gerador_campos
+    nulo registrarEspacos(Programa* programa, car* origem);
+    int totalCampos(int idEspaco);
+    CampoEspaco* campoDoIndice(int idEspaco, int indice);
+    CampoEspaco* buscarCampo(int idEspaco, car* campo);
+    ArgumentoIR valorRepresentante(ArgumentoIR valor, TipoVariavel tipoDestino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR valorRepresentanteDe(ArgumentoIR valor, ArgumentoIR* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo aplicarPadroes(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo entrarNoLayout(CampoEspaco* campo);
+    int tamDoCampo(CampoEspaco* campo);
+    int alinhamentoDoCampo(CampoEspaco* campo);
+    int alinhamentoDoEspaco(int idEspaco);
+    ArgumentoIR enderecoDoCampoEspaco(ArgumentoIR* base, int posCampo, int idInterno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    int idEspacoDoCampo(int idEspaco, car* campo);
+    nulo conferirBase(ArgumentoIR* base, car* campo);
+    nulo emitirEscritaCampo(ArgumentoIR* base, int posCampo, TipoVariavel tipoCampo, ArgumentoIR valor, Vetor<ComandoIR>* saida);
     int obterIdEspaco(car* nome);
     int tamDoEspaco(int idEspaco);
     bool existeCampo(int idEspaco, car* campo);
@@ -130,11 +195,15 @@
     ArgumentoIR resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     int idEspacoDaGlobal(car* nome);
     // gerador_heranca
+    int baseDoEspaco(int idEspaco);
+    int tamCabecalho(int idEspaco);
     bool buscarMetodo(int idEspaco, car* metodo, Texto* nomeFuncao);
     bool ehSubespaco(int idEspaco, int idBase);
     bool metodoEhSobreposto(int idEspaco, car* metodo);
     int posicaoNaTabela(int idEspaco, car* metodo);
     // gerador_vida
+    nulo emitirLiberar(ArgumentoIR* alvo, int idEspaco, Vetor<ComandoIR>* saida);
+    nulo atribuirEspaco(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     nulo emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR argumentoEspaco(int slot, int idEspaco);
     bool temConstrutor(int idEspaco);
@@ -175,6 +244,14 @@
     ArgumentoIR gravarEmIndexacao(ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
 
     // === gerador_globais.fpb ===
+    longo constanteDeItem(Expressao* item, TipoVariavel tipo, car* nome, ContextoFuncao* ctx);
+    nulo registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx);
+    ArgumentoIR enderecoDeItem(Expressao* item, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo iniciarArrayGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo vincularGlobais(Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // === gerador_estaticos.fpb ===
+    CampoEstatico campoGlobalAtual;
+    int idClasseDoEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx);
     nulo registrarGlobais(Programa* programa, ProgramaIR* ir);
     DeclaracaoVariavel* buscarGlobal(car* nome);
     ArgumentoIR enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);

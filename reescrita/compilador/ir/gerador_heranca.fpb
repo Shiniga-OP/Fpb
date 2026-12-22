@@ -1,22 +1,153 @@
 // compilador/ir/gerador_heranca.fpb
 #incluir "geradorir.fpb"
 
+int GeradorIR.baseDoEspaco(int idEspaco) {
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idEspaco];
+    se(nomeVazio(espaco.base)) retorne -1;
+    retorne obterIdEspaco(espaco.base);
+}
+
+// "Classe_metodo", subindo pelas bases
 bool GeradorIR.buscarMetodo(int idEspaco, car* metodo, Texto* nomeFuncao) {
-    falhar("'buscarMetodo' ainda não foi portado");
-    retorne 0;
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        Texto candidato = nomeDeEstatico("", nomeDoEspaco(id), "_", metodo);
+        int totalParametros;
+        se(funcoesUsuario.buscar(candidato.dados, @totalParametros)) {
+            // copia o conteúdo: "candidato" é liberado na saída
+            nomeFuncao.copiar(@candidato);
+            retorne verdade;
+        }
+    }
+    retorne falso;
 }
 
 bool GeradorIR.ehSubespaco(int idEspaco, int idBase) {
-    falhar("'ehSubespaco' ainda não foi portado");
-    retorne 0;
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        se(id == idBase) retorne verdade;
+    }
+    retorne falso;
+}
+
+// a classe tem algum método "@exportar"
+bool GeradorIR.classeExportada(int idEspaco) {
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idEspaco];
+    por(int m = 0; m < espaco.metodos.tam; m++) {
+        Texto nomeFuncao = nomeDeEstatico("", espaco.nome, "_", espaco.metodos.dados[m].nome);
+        DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nomeFuncao.dados);
+        se(f != nulo && f.ehExportada) retorne verdade;
+    }
+    retorne falso;
+}
+
+// o método visto por "idEspaco" é "@unico"
+bool GeradorIR.metodoEhUnico(int idEspaco, car* metodo) {
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
+        por(int m = 0; m < espaco.metodos.tam; m++) {
+            se(texcomp(espaco.metodos.dados[m].nome, metodo)) retorne espaco.metodos.dados[m].ehUnico;
+        }
+    }
+    retorne falso;
+}
+
+// método de classe exportada(ou de base dela) vai pela tabela: a .so não vê as subclasses do cliente
+bool GeradorIR.metodoForcadoPorExportacao(int idEspaco, car* metodo) {
+    se(metodo[0] == '.') retorne falso;
+    se(espacos.declaracoes.dados[idEspaco].ehInterface || metodoEhUnico(idEspaco, metodo)) retorne falso;
+    por(int i = 0; i < espacos.declaracoes.tam; i++) {
+        se(ehSubespaco(i, idEspaco) && classeExportada(i)) retorne verdade;
+    }
+    retorne falso;
 }
 
 bool GeradorIR.metodoEhSobreposto(int idEspaco, car* metodo) {
-    falhar("'metodoEhSobreposto' ainda não foi portado");
-    retorne 0;
+    se(metodoForcadoPorExportacao(idEspaco, metodo)) retorne verdade;
+    por(int i = 0; i < espacos.declaracoes.tam; i++) {
+        se(i == idEspaco || !ehSubespaco(i, idEspaco)) continue;
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[i];
+        por(int m = 0; m < espaco.metodos.tam; m++) {
+            se(espaco.metodos.dados[m].ehSobrepor && texcomp(espaco.metodos.dados[m].nome, metodo)) retorne verdade;
+        }
+    }
+    retorne falso;
+}
+
+int GeradorIR.raizDaHierarquia(int idEspaco) {
+    int id = idEspaco;
+    int passos = 0;
+    enq(baseDoEspaco(id) >= 0) {
+        se(++passos > espacos.declaracoes.tam) falhar("Herança circular envolvendo '%t'", nomeDoEspaco(idEspaco));
+        id = baseDoEspaco(id);
+    }
+    retorne id;
+}
+
+// a decisão é da hierarquia inteira: Derivada* serve como Base*
+bool GeradorIR.temTabela(int idEspaco) {
+    enq(cacheTemTabela.tam < espacos.declaracoes.tam) cacheTemTabela.add(-1);
+    int raiz = raizDaHierarquia(idEspaco);
+    se(cacheTemTabela.dados[raiz] >= 0) retorne cacheTemTabela.dados[raiz] != 0;
+    bool tem = falso;
+    por(int i = 0; i < espacos.declaracoes.tam && !tem; i++) {
+        se(raizDaHierarquia(i) != raiz) continue;
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[i];
+        por(int m = 0; m < espaco.metodos.tam && !tem; m++) {
+            tem = espaco.metodos.dados[m].ehSobrepor || metodoForcadoPorExportacao(i, espaco.metodos.dados[m].nome);
+        }
+    }
+    cacheTemTabela.dados[raiz] = tem ? 1 : 0;
+    retorne tem;
+}
+
+// 8 bytes na posição 0 pro ponteiro da tabela
+int GeradorIR.tamCabecalho(int idEspaco) {
+    retorne temTabela(idEspaco) ? 8 : 0;
+}
+
+// primeiro os forçados pela exportação, depois os "@sobrepor": a biblioteca e o cliente têm as mesmas posições
+nulo GeradorIR.metodosDaTabela(int idEspaco, Vetor<car*>* nomes) {
+    int raiz = raizDaHierarquia(idEspaco);
+    por(int passada = 0; passada < 2; passada++) {
+        por(int i = 0; i < espacos.declaracoes.tam; i++) {
+            se(raizDaHierarquia(i) != raiz) continue;
+            DeclaracaoEspaco* espaco = espacos.declaracoes.dados[i];
+            por(int m = 0; m < espaco.metodos.tam; m++) {
+                car* nome = espaco.metodos.dados[m].nome.dados;
+                bool entra = passada == 0 ? metodoForcadoPorExportacao(i, nome) : espaco.metodos.dados[m].ehSobrepor;
+                se(entra && buscarCar(nomes, nome) < 0) nomes.add(nome);
+            }
+        }
+    }
 }
 
 int GeradorIR.posicaoNaTabela(int idEspaco, car* metodo) {
-    falhar("'posicaoNaTabela' ainda não foi portado");
-    retorne 0;
+    Vetor<car*> nomes;
+    metodosDaTabela(idEspaco, @nomes);
+    retorne buscarCar(@nomes, metodo);
+}
+
+// registra "_tabela_Classe" no .data e devolve o endereço dela
+ArgumentoIR GeradorIR.enderecoDaTabela(int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Texto simbolo = nomeDeEstatico("_tabela_", nomeDoEspaco(idEspaco), "", "");
+    se(!temGlobal(@este.programaIR.globais, simbolo.dados)) {
+        Vetor<car*> nomes;
+        metodosDaTabela(idEspaco, @nomes);
+        VariavelGlobalIR v;
+        v.simbolo = simbolo.dados;
+        v.largura = 8;
+        v.ehArray = verdade;
+        v.quantidade = nomes.tam;
+        v.ehTabela = verdade;
+        por(int k = 0; k < nomes.tam; k++) {
+            Texto nomeFuncao;
+            buscarMetodo(idEspaco, nomes.dados[k], @nomeFuncao);
+            v.simbolosValores.addMover(nomeFuncao);
+        }
+        programaIR.globais.addMover(v);
+    }
+    CampoEstatico ponteiro;
+    ponteiro.tipo = TipoVariavel.LONGO_PONTEIRO;
+    ponteiro.valorInicial = 0;
+    ponteiro.ehFinal = falso;
+    retorne enderecoDeGlobal(simbolo.dados, @ponteiro, saida, ctx);
 }

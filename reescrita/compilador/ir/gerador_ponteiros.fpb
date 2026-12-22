@@ -68,10 +68,12 @@ ArgumentoIR GeradorIR.resolverPonteiroIndexado(car* nome, car* campo, Vetor<Coma
     se(temCampo) {
         Texto simbolo;
         CampoEstatico* campoEst = nulo;
-        se(localizarEstatico(nome, campo, ctx, @simbolo, @campoEst)) {
+        int idClasse = idClasseDoEstatico(nome, campo, ctx);
+        se(idClasse >= 0) campoEst = buscarEstatico(idClasse, campo, @simbolo);
+        se(campoEst != nulo) {
             se(!tipoEhPonteiro(campoEst.tipo)) falhar("O campo estatico '%t' não é um ponteiro, não pode ser indexado", campo);
             ArgumentoIR leitura = resolverAcessoEstatico(simbolo, campoEst, saida, ctx);
-            se(campoEst.tipo == TipoVariavel.ESPACO_PONTEIRO && campoEst.nome.tam > 0) leitura.idEspaco = idEspacoDaGlobal(campoEst.nome);
+            se(campoEst.tipo == TipoVariavel.ESPACO_PONTEIRO && !nomeVazio(campoEst.nome)) leitura.idEspaco = idEspacoDaGlobal(campoEst.nome);
             retorne indexarRepresentante(@leitura, saida, ctx, idEspacoEsperado);
         }
         ArgumentoIR globalDaClasse;
@@ -189,7 +191,9 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
             // "@Classe.campo" com campo estatico
             Texto simbolo;
             CampoEstatico* campoEst = nulo;
-            se(localizarEstatico(dono.valor, alvo.valor, ctx, @simbolo, @campoEst) && !campoEst.ehFinal) {
+            int idClasse = idClasseDoEstatico(dono.valor, alvo.valor, ctx);
+            se(idClasse >= 0) campoEst = buscarEstatico(idClasse, alvo.valor, @simbolo);
+            se(campoEst != nulo && !campoEst.ehFinal) {
                 retorne enderecoDeGlobalIndexavel(simbolo, campoEst, saida, ctx);
             }
             ArgumentoIR globalDaClasse;

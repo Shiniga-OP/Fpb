@@ -332,6 +332,7 @@ int principal(int argc, car** argv) {
 
 nulo inicio(int argc, car** argv, car** env) {
     Sistema.defAmbiente(env);
+    ambienteLigador = env;
     car* temp = ambobter(env, "TMPDIR");
     se(temp != nulo) pastaTemp = temp;
     car* raiz = ambobter(env, "FPB_RAIZ");

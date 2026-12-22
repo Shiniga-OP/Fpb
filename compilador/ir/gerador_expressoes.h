@@ -149,8 +149,8 @@ inline ArgumentoIR GeradorIR::resolverExpressao(const Expressao& expressao, std:
         OperadorAritmetico op = expressao.operadorAritmetico;
         bool ehSomaOuSubtracao = op == OperadorAritmetico::SOMA || op == OperadorAritmetico::SUBTRACAO;
         bool inteiroNaDireita = direita.tipo == ArgumentoIR::Tipo::IMEDIATO || (direita.tipo == ArgumentoIR::Tipo::REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
-        std::string nomeOperador;
-        if(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante && !buscarMetodo(esquerda.idEspaco, nomeMetodoOperador(op), nomeOperador)) {
+        // ponteiro + inteiro é sempre conta de ponteiro, mesmo que o espaço tenha "somar"
+        if(ehSomaOuSubtracao && !esquerda.espacoPorValor && inteiroNaDireita && !direita.ehFlutuante) {
             return somarComPasso(op, esquerda, direita, tamDoEspaco(esquerda.idEspaco), saida, ctx);
         }
         return resolverOperadorEspaco(op, esquerda, direita, saida, ctx);

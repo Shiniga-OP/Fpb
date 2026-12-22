@@ -7,6 +7,8 @@
 #incluir "ir.fpb"
 #incluir "emissao_ir.fpb"
 #incluir "tabelasir.fpb"
+#incluir "imediatos.fpb"
+#incluir "carregadorbiblis.fpb"
 
 #classe ContextoFuncao {
     DeclaracaoFuncao* funcao;
@@ -58,14 +60,6 @@
     }
 }
 
-#classe CarregadorBiblis {
-    Preprocessador* preprocessador;
-
-    // carcaça: lê as bibliotecas e expande os modelos antes do parse do principal
-    nulo prepararPrincipal(Vetor<Token>* tokens, car* diretorioBase) {
-    }
-}
-
 #classe GeradorIR {
     CarregadorBiblis carregador;
     // nomes das "#ligar"
@@ -73,6 +67,15 @@
     TabelaFuncoesUsuario funcoesUsuario;
     TabelaCorposFuncoesUsuario corposFuncoesUsuario;
     TabelaEspacos espacos;
+    int contadorSimbolos = 0;
+    // globais que moram na memória(não possui: o dono é o Programa)
+    Vetor<DeclaracaoVariavel*> globais;
+    // paralelo a globais: o que vai pro .data
+    Vetor<longo> valoresIniciais;
+    // só as globais usadas entram em programaIR.globais
+    ProgramaIR* programaIR;
+    // globais "final": viram o próprio valor em cada uso
+    TabelaVariaveisLocais constantes;
 
     GeradorIR(Preprocessador* pre) {
         carregador.preprocessador = pre;
@@ -93,6 +96,11 @@
     ArgumentoIR resolverAtribuicao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR congelarValor(ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR somarComPasso(OperadorAritmetico op, ArgumentoIR* esquerda, ArgumentoIR direita, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+
+    // === gerador_tipos.fpb e gerador_nomes.fpb ===
+    ArgumentoIR constanteDoTipo(longo valor, TipoVariavel tipo);
+    ArgumentoIR argumentoSlot(int slot, TipoVariavel tipo);
+    Texto nomeLiberar(int idEspaco);
 
     // === a portar: só declaradas, ficam externas até lá ===
     // gerador_tipos
@@ -120,7 +128,6 @@
     // gerador_estaticos e gerador_globais
     CampoEstatico* buscarEstatico(int idEspaco, car* campo, Texto* simbolo);
     ArgumentoIR resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
-    bool buscarGlobalEscalar(car* nome, CampoEstatico* campo, Texto* simbolo);
     int idEspacoDaGlobal(car* nome);
     // gerador_heranca
     bool buscarMetodo(int idEspaco, car* metodo, Texto* nomeFuncao);
@@ -146,9 +153,34 @@
     ArgumentoIR resolverIndexacao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1);
     ArgumentoIR resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR resolverPonteiroDaExpressao(Expressao* e, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1);
+    nulo marcarComoPonteiroDe(ArgumentoIR* valor, TipoVariavel tipoPonteiro);
+    nulo marcarElementoLido(ArgumentoIR* lido, ArgumentoIR* ponteiro);
+    ArgumentoIR ponteiroDoCampo(ArgumentoIR* base, car* campo, ArgumentoIR ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1);
+    ArgumentoIR enderecoDeGlobalIndexavel(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR indexarRepresentante(ArgumentoIR* ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1);
+    ArgumentoIR resolverPonteiroIndexado(car* nome, car* campo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1);
+    ArgumentoIR somarIndice(ArgumentoIR* ponteiro, ArgumentoIR* indice, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR enderecoDoElementoEspaco(ArgumentoIR* ponteiro, ArgumentoIR* indice, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    // gerador_campos, gerador_estaticos e gerador_vida(esboços)
+    nulo posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida);
+    CampoEspaco* campoRepresentante(int idEspaco);
+    bool buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    bool localizarEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx, Texto* simbolo, CampoEstatico** campoEst);
+    bool localizarGlobalDeClasse(car* nomeBase, car* campo, ContextoFuncao* ctx, ArgumentoIR* resultado);
+    ArgumentoIR enderecoDeGlobal(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo emitirGravarTabela(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo moverOuCopiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     // gerador_comandos
     ArgumentoIR gravarEmVariavel(car* nome, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR gravarEmIndexacao(ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+
+    // === gerador_globais.fpb ===
+    nulo registrarGlobais(Programa* programa, ProgramaIR* ir);
+    DeclaracaoVariavel* buscarGlobal(car* nome);
+    ArgumentoIR enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR lerGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR gravarGlobal(DeclaracaoVariavel* g, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo iniciarTextosGlobais(Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
 
     // === gerador_condicoes.fpb ===
     nulo atribuirMarcacao(int slot, longo valor, Vetor<ComandoIR>* saida);
@@ -157,12 +189,33 @@
     ArgumentoIR lerConteudo(ArgumentoIR* ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     nulo resolverOperandosComparacao(Condicao* cond, ArgumentoIR* esquerda, ArgumentoIR* direita, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
 
-    // carcaça
-    ProgramaIR* gerar(Programa* programa) {
-        ProgramaIR* ir = novo ProgramaIR;
-        retorne ir;
-    }
+    // === gerador_funcoes.fpb ===
+    ProgramaIR* gerar(Programa* programa);
+    nulo gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir);
+    nulo registrarFuncoes(Programa* programa);
+    nulo gerarRaizes(Programa* programa, bool todas, ProgramaIR* ir, Vetor<car*>* geradas);
+    nulo gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas);
+
+    // === gerador_comandos.fpb ===
+    nulo gerarBloco(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarComandos(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarDeclaracao(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    ArgumentoIR ajustarValor(ArgumentoIR valor, bool flutuante, int largura, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarLaco(Condicao* cond, Vetor<Comando>* corpo, Vetor<Comando>* passo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
+    nulo gerarRetorne(ComandoRetorne* r, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
 }
 
+#incluir "gerador_tipos.fpb"
+#incluir "gerador_nomes.fpb"
 #incluir "gerador_condicoes.fpb"
 #incluir "gerador_expressoes.fpb"
+#incluir "gerador_funcoes.fpb"
+#incluir "gerador_comandos.fpb"
+#incluir "gerador_chamadas.fpb"
+#incluir "gerador_campos.fpb"
+#incluir "gerador_estaticos.fpb"
+#incluir "gerador_globais.fpb"
+#incluir "gerador_heranca.fpb"
+#incluir "gerador_vida.fpb"
+#incluir "gerador_ponteiros.fpb"

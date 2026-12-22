@@ -380,6 +380,7 @@ inline ArgumentoIR GeradorIR::reservarRetornoEspaco(const TipoRetorno& tipoRetor
     iniciarInternosZerados = true;
     emitirGravarTabela(retorno, id, saida, ctx);
     iniciarInternosZerados = zeradosAntes;
+    zerarAntesDeCopiar(retorno, id, saida);
     registrarTemporario(slot, id, false, ctx);
     return retorno;
 }

@@ -1,0 +1,51 @@
+// compilador/arquiteturas/arm64/arm64_memoria.fpb
+#incluir "arm64.fpb"
+
+// deixa em x9 o endereço de "ponteiro[indice]" e devolve a largura do elemento
+int ARM64.emitirEnderecoIndexado(Acumulador* s, ArgumentoIR* ponteiro, ArgumentoIR* indice) {
+    emitirCarregarValorEmComLargura(s, "x9", ponteiro, 8);
+    emitirCarregarValorEmComLargura(s, "x10", indice, 8);
+    int largura = ponteiro.larguraElemento;
+    s.addf("mov x11, %i\nmul x10, x10, x11\nadd x9, x9, x10\n", largura);
+    retorne largura;
+}
+
+nulo ARM64.emitirLeituraIndexada(Acumulador* s, InstrucaoLeituraIndexada* instrucao) {
+    int largura = emitirEnderecoIndexado(s, instrucao.ponteiro, instrucao.indice);
+    se(largura == 1) {
+        s.add_tex("ldrb w9, [x9]\n");
+    } senao se(largura == 2) {
+        s.add_tex("ldrh w9, [x9]\n");
+    } senao se(largura == 4) {
+        s.add_tex("ldr w9, [x9]\n");
+    } senao {
+        s.add_tex("ldr x9, [x9]\n");
+        largura = 8;
+    }
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, largura);
+}
+
+// x19..x27 são slots: aqui só x9/x10/x11
+nulo ARM64.emitirEscritaIndexada(Acumulador* s, InstrucaoEscritaIndexada* instrucao) {
+    int largura = emitirEnderecoIndexado(s, instrucao.ponteiro, instrucao.indice);
+    s.add_tex("mov x10, x9\n");
+    ArgumentoIR* valor = instrucao.valor;
+    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", valor.simbolo.dados, valor.ehFuncao);
+    senao emitirCarregarValorEmComLargura(s, "x9", valor, largura == 8 ? 8 : 4);
+    se(largura == 1) s.add_tex("strb w9, [x10]\n");
+    senao se(largura == 2) s.add_tex("strh w9, [x10]\n");
+    senao se(largura == 4) s.add_tex("str w9, [x10]\n");
+    senao s.add_tex("str x9, [x10]\n");
+}
+
+// os arrays locais ficam no frame, e o slot guarda o ponteiro pra eles
+nulo ARM64.emitirEnderecoFrame(Acumulador* s, InstrucaoEnderecoFrame* instrucao) {
+    emitirAddSubImediato(s, "add", "x9", "sp", baseArrays + instrucao.posArray);
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, 8);
+}
+
+// o slot de origem mora na pilha: o alocador nunca dá registrador a um slot com ENDERECO_SLOT
+nulo ARM64.emitirEnderecoSlot(Acumulador* s, InstrucaoEnderecoSlot* instrucao) {
+    emitirAddSubImediato(s, "add", "x9", "sp", baseSlots + instrucao.slotOrigem * 16);
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, 8);
+}

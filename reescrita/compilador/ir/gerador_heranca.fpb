@@ -1,0 +1,22 @@
+// compilador/ir/gerador_heranca.fpb
+#incluir "geradorir.fpb"
+
+bool GeradorIR.buscarMetodo(int idEspaco, car* metodo, Texto* nomeFuncao) {
+    falhar("'buscarMetodo' ainda não foi portado");
+    retorne 0;
+}
+
+bool GeradorIR.ehSubespaco(int idEspaco, int idBase) {
+    falhar("'ehSubespaco' ainda não foi portado");
+    retorne 0;
+}
+
+bool GeradorIR.metodoEhSobreposto(int idEspaco, car* metodo) {
+    falhar("'metodoEhSobreposto' ainda não foi portado");
+    retorne 0;
+}
+
+int GeradorIR.posicaoNaTabela(int idEspaco, car* metodo) {
+    falhar("'posicaoNaTabela' ainda não foi portado");
+    retorne 0;
+}

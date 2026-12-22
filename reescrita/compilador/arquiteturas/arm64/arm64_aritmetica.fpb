@@ -1,0 +1,106 @@
+// compilador/arquiteturas/arm64/arm64_aritmetica.fpb
+#incluir "arm64.fpb"
+
+// os dois lados flutuantes(já do mesmo tipo) vão pra v16/v17
+nulo ARM64.emitirCarregarFlutuantes(Acumulador* s, ArgumentoIR* esquerda, ArgumentoIR* direita) {
+    emitirCarregarValorEm(s, "x9", esquerda);
+    emitirCarregarValorEm(s, "x10", direita);
+    se(esquerda.larguraBytes == 8) s.add_tex("fmov d16, x9\nfmov d17, x10\n");
+    senao s.add_tex("fmov s16, w9\nfmov s17, w10\n");
+}
+
+// mnemônico das operações "op rd, rn, rm"; nulo pras que têm tratamento próprio(MODULO, DESL_DIR)
+car* mnemonicoAritmetico(int operador, bool flutuante) {
+    escolher(operador) {
+        caso OperadorAritmetico.SOMA: retorne flutuante ? "fadd" : "add";
+        caso OperadorAritmetico.SUBTRACAO: retorne flutuante ? "fsub" : "sub";
+        caso OperadorAritmetico.MULTIPLICACAO: retorne flutuante ? "fmul" : "mul";
+        caso OperadorAritmetico.DIVISAO: retorne flutuante ? "fdiv" : "sdiv";
+        caso OperadorAritmetico.E_BIT: retorne "and";
+        caso OperadorAritmetico.OU_BIT: retorne "orr";
+        caso OperadorAritmetico.XOU: retorne "eor";
+        caso OperadorAritmetico.DESL_ESQ: retorne "lsl";
+    }
+    retorne nulo;
+}
+
+nulo ARM64.emitirOperacaoAritmetica(Acumulador* s, InstrucaoOperacaoAritmetica* instrucao) {
+    int operador = instrucao.operador;
+    ArgumentoIR* esquerda = instrucao.esquerda;
+    ArgumentoIR* direita = instrucao.direita;
+    se(esquerda.ehFlutuante) {
+        bool ehDobro = esquerda.larguraBytes == 8;
+        car* prefixo = ehDobro ? "d" : "s";
+        emitirCarregarFlutuantes(s, esquerda, direita);
+        car* mnemonico = mnemonicoAritmetico(operador, verdade);
+        se(mnemonico == nulo) mnemonico = "fadd";
+        s.addf("%t %t16, %t16, %t17\n", mnemonico, prefixo, prefixo, prefixo);
+        car* geral = ehDobro ? "x9" : "w9";
+        s.addf("fmov %t, %t16\n", geral, prefixo);
+        emitirGravarSlot(s, "x9", instrucao.slotDestino, ehDobro ? 8 : 4);
+        retorne;
+    }
+    // usa a maior largura entre os operandos(deslocamento usa só a da esquerda); 1 e 2 bytes viram int
+    int largura = esquerda.larguraBytes;
+    bool ehDeslocamento = operador == OperadorAritmetico.DESL_ESQ || operador == OperadorAritmetico.DESL_DIR;
+    se(!ehDeslocamento && direita.larguraBytes > largura) largura = direita.larguraBytes;
+    se(largura < 4) largura = 4;
+    car* r9 = "x9";
+    car* r10 = "x10";
+    car* r11 = "x11";
+    se(largura <= 4) {
+        r9 = "w9";
+        r10 = "w10";
+        r11 = "w11";
+    }
+    emitirCarregarValorEmComLargura(s, "x9", esquerda, largura);
+    emitirCarregarValorEmComLargura(s, "x10", direita, largura);
+    se(operador == OperadorAritmetico.MODULO) {
+        // resto = dividendo - (dividendo/divisor)*divisor, com o dividendo guardado em x11
+        emitirChecagemDivisorZero(s);
+        s.add_tex("mov x11, x9\n");
+        s.addf("sdiv %t, %t, %t\n", r9, r9, r10);
+        s.addf("msub %t, %t, %t, %t\n", r9, r9, r10, r11);
+    } senao {
+        se(operador == OperadorAritmetico.DIVISAO) emitirChecagemDivisorZero(s);
+        car* mnemonico = mnemonicoAritmetico(operador, falso);
+        // à direita: com sinal é aritmético(asr), sem sinal é lógico(lsr)
+        se(operador == OperadorAritmetico.DESL_DIR) mnemonico = esquerda.sinalizado ? "asr" : "lsr";
+        s.addf("%t %t, %t, %t\n", mnemonico, r9, r9, r10);
+    }
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, largura);
+}
+
+// divisor zero encerra com código 1(o sdiv devolveria 0 em silêncio)
+nulo ARM64.emitirChecagemDivisorZero(Acumulador* s) {
+    int id = contadorRotulos++;
+    s.addf("cbnz x10, _divisor_ok_%i\n", id);
+    s.addf("mov x0, 1\nmov x8, %l\nsvc 0\n", numSistema(ChamadaSistemaId.SAIR_GRUPO));
+    s.addf("_divisor_ok_%i:\n", id);
+}
+
+// scvtf(inteiro -> flu/dobro), fcvtzs(flu/dobro -> inteiro, trunca pra zero) e fcvt(flu <-> dobro)
+nulo ARM64.emitirConversaoNumerica(Acumulador* s, InstrucaoConversaoNumerica* instrucao) {
+    ArgumentoIR* origem = instrucao.origem;
+    int largura = instrucao.larguraDestino;
+    bool origemFlu = origem.larguraBytes == 4;
+    se(instrucao.destinoFlutuante) {
+        car* destino = largura == 4 ? "s16" : "d16";
+        se(origem.ehFlutuante) {
+            emitirCarregarValorEm(s, "x9", origem);
+            se(origemFlu) s.addf("fmov s17, w9\nfcvt %t, s17\n", destino);
+            senao s.addf("fmov d17, x9\nfcvt %t, d17\n", destino);
+        } senao {
+            emitirCarregarValorEmComLargura(s, "x9", origem, 8);
+            s.addf("scvtf %t, x9\n", destino);
+        }
+        se(largura == 4) s.add_tex("fmov w9, s16\n");
+        senao s.add_tex("fmov x9, d16\n");
+    } senao {
+        emitirCarregarValorEm(s, "x9", origem);
+        car* registrador = largura == 8 ? "x9" : "w9";
+        se(origemFlu) s.addf("fmov s16, w9\nfcvtzs %t, s16\n", registrador);
+        senao s.addf("fmov d16, x9\nfcvtzs %t, d16\n", registrador);
+    }
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, largura);
+}

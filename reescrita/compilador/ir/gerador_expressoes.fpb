@@ -108,6 +108,7 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
         caso Expressao.Tipo.IDENTIFICADOR:
             ArgumentoIR encontrado;
             se(ctx.variaveisLocais.buscar(expressao.valor, encontrado)) retorne encontrado;
+            se(constantes.buscar(expressao.valor, encontrado)) retorne encontrado;
             ArgumentoIR dono;
             se(ctx.variaveisLocais.buscar("este", dono) && dono.idEspaco >= 0) {
                 se(existeCampo(dono.idEspaco, expressao.valor)) retorne lerCampoDeBase(dono, expressao.valor, saida, ctx);
@@ -115,13 +116,8 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
                 CampoEstatico* campoEst = buscarEstatico(dono.idEspaco, expressao.valor, simbolo);
                 se(campoEst != nulo) retorne resolverAcessoEstatico(simbolo, campoEst, saida, ctx);
             }
-            CampoEstatico global;
-            Texto simboloGlobal;
-            se(buscarGlobalEscalar(expressao.valor, global, simboloGlobal)) {
-                ArgumentoIR leitura = resolverAcessoEstatico(simboloGlobal, global, saida, ctx);
-                leitura.idEspaco = idEspacoDaGlobal(expressao.valor);
-                retorne leitura;
-            }
+            DeclaracaoVariavel* g = buscarGlobal(expressao.valor);
+            se(g != nulo) retorne lerGlobal(g, saida, ctx);
             falhar("Variável '%t' não foi declarada", expressao.valor.dados);
         caso Expressao.Tipo.ACESSO_CAMPO:
             retorne resolverAcessoCampo(expressao, saida, ctx);
@@ -133,8 +129,8 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
             retorne resolverAtribuicao(expressao, saida, ctx);
     }
     // só sobra BINARIA daqui pra baixo.
-    ArgumentoIR esquerda = resolverExpressao(expressao.esquerda, saida, ctx);
-    ArgumentoIR direita = resolverExpressao(expressao.direita, saida, ctx);
+    ArgumentoIR esquerda = resolverExpressao(expressao.esquerda.p, saida, ctx);
+    ArgumentoIR direita = resolverExpressao(expressao.direita.p, saida, ctx);
     OperadorAritmetico op = expressao.operadorAritmetico;
     bool ehSomaOuSubtracao = op == OperadorAritmetico.SOMA || op == OperadorAritmetico.SUBTRACAO;
     bool inteiroNaDireita = direita.tipo == ArgumentoIR.Tipo.IMEDIATO || (direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
@@ -324,13 +320,14 @@ ArgumentoIR GeradorIR.resolverBytes(Expressao* expressao, TabelaVariaveisLocais*
         tamanho = larguraDoTipo(expressao.bytesTipoLiteral);
     } senao {
         ArgumentoIR encontrado;
-        CampoEstatico global;
-        Texto simboloGlobal;
+        DeclaracaoVariavel* g = buscarGlobal(expressao.bytesNomeVariavel);
         se(variaveisLocais.buscar(expressao.bytesNomeVariavel, encontrado)) {
             se(encontrado.espacoPorValor && encontrado.idEspaco >= 0) tamanho = tamDoEspaco(encontrado.idEspaco);
             senao tamanho = encontrado.larguraBytes;
-        } senao se(buscarGlobalEscalar(expressao.bytesNomeVariavel, global, simboloGlobal)) {
-            tamanho = larguraDoTipo(global.tipo);
+        } senao se(constantes.buscar(expressao.bytesNomeVariavel, encontrado)) {
+            tamanho = encontrado.larguraBytes;
+        } senao se(g != nulo) {
+            tamanho = larguraDoTipo(g.tipo);
         } senao {
             int idEspaco = espacos.buscar(expressao.bytesNomeVariavel);
             se(idEspaco < 0) {
@@ -346,7 +343,7 @@ ArgumentoIR GeradorIR.resolverBytes(Expressao* expressao, TabelaVariaveisLocais*
 }
 
 ArgumentoIR GeradorIR.resolverConversao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    ArgumentoIR valor = resolverExpressao(expressao.esquerda, saida, ctx);
+    ArgumentoIR valor = resolverExpressao(expressao.esquerda.p, saida, ctx);
     se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
         falhar("Erro: nao e possivel converter um texto literal para outro tipo");
     }
@@ -428,7 +425,7 @@ nulo GeradorIR.resolverArgumentosSistema(ChamadaSistemaCrua* chamada, Vetor<Argu
 
 ArgumentoIR GeradorIR.resolverChamadaSistemaComoValor(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     Vetor<ArgumentoIR> argumentos;
-    resolverArgumentosSistema(expressao.chamadaSistema, argumentos, saida, ctx);
+    resolverArgumentosSistema(expressao.chamadaSistema.p, argumentos, saida, ctx);
     int slot = ctx.variaveisLocais.proximoSlot++;
     empurrarChamadaSistema(saida, argumentos, slot);
     retorne argumentoSlotLargura(slot, 8);
@@ -437,13 +434,13 @@ ArgumentoIR GeradorIR.resolverChamadaSistemaComoValor(Expressao* expressao, Veto
 ArgumentoIR GeradorIR.resolverTernaria(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ComandoIR comandoSe;
     comandoSe.tipo = ComandoIR.Tipo.SE;
-    resolverCondicao(expressao.condicaoTernaria, saida, ctx, @comandoSe.instrucaoSe.esquerda, @comandoSe.instrucaoSe.operador, @comandoSe.instrucaoSe.direita);
+    resolverCondicao(expressao.condicaoTernaria.p, saida, ctx, @comandoSe.instrucaoSe.esquerda, @comandoSe.instrucaoSe.operador, @comandoSe.instrucaoSe.direita);
     comandoSe.instrucaoSe.temSenao = verdade;
     Vetor<ComandoIR>* blocoEntao = @comandoSe.instrucaoSe.entao;
     Vetor<ComandoIR>* blocoSenao = @comandoSe.instrucaoSe.senaoCorpo;
 
-    ArgumentoIR valorEntao = resolverExpressao(expressao.esquerda, blocoEntao, ctx);
-    ArgumentoIR valorSenao = resolverExpressao(expressao.direita, blocoSenao, ctx);
+    ArgumentoIR valorEntao = resolverExpressao(expressao.esquerda.p, blocoEntao, ctx);
+    ArgumentoIR valorSenao = resolverExpressao(expressao.direita.p, blocoSenao, ctx);
     bool flutuante = valorEntao.ehFlutuante || valorSenao.ehFlutuante;
     int largura;
     se(flutuante) {
@@ -491,11 +488,11 @@ ArgumentoIR GeradorIR.congelarValor(ArgumentoIR valor, Vetor<ComandoIR>* saida, 
 }
 
 ArgumentoIR GeradorIR.resolverAtribuicao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    Expressao* destino = expressao.esquerda;
+    Expressao* destino = expressao.esquerda.p;
     se(destino.tipo == Expressao.Tipo.INDEXACAO) {
-        ArgumentoIR ponteiro = resolverPonteiroDaExpressao(destino.esquerda, saida, ctx);
-        ArgumentoIR indice = resolverExpressao(destino.direita, saida, ctx);
-        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(expressao.direita, nivelEspaco(ponteiro) > 0 ? -1 : ponteiro.idEspaco, saida, ctx), saida, ctx);
+        ArgumentoIR ponteiro = resolverPonteiroDaExpressao(destino.esquerda.p, saida, ctx);
+        ArgumentoIR indice = resolverExpressao(destino.direita.p, saida, ctx);
+        ArgumentoIR valor = congelarValor(resolverExpressaoDeEspaco(expressao.direita.p, nivelEspaco(ponteiro) > 0 ? -1 : ponteiro.idEspaco, saida, ctx), saida, ctx);
         retorne gravarEmIndexacao(ponteiro, indice, valor, saida, ctx);
     }
     se(destino.tipo == Expressao.Tipo.IDENTIFICADOR) {
@@ -503,18 +500,18 @@ ArgumentoIR GeradorIR.resolverAtribuicao(Expressao* expressao, Vetor<ComandoIR>*
         se(ctx.variaveisLocais.buscar(destino.valor, existente) && existente.espacoPorValor) {
             falhar("Atribuição de espaço por valor só vale como comando(não como valor de expressão)");
         }
-        ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
+        ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita.p, saida, ctx), saida, ctx);
         ArgumentoIR resultado = gravarEmVariavel(destino.valor, valor, saida, ctx);
         se(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
         retorne resultado;
     }
-    se(destino.esquerda[0].tipo != Expressao.Tipo.IDENTIFICADOR) {
-        ArgumentoIR baseComposta = resolverExpressao(destino.esquerda, saida, ctx);
-        ArgumentoIR valorComposto = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
+    se(destino.esquerda.p.tipo != Expressao.Tipo.IDENTIFICADOR) {
+        ArgumentoIR baseComposta = resolverExpressao(destino.esquerda.p, saida, ctx);
+        ArgumentoIR valorComposto = congelarValor(resolverExpressao(expressao.direita.p, saida, ctx), saida, ctx);
         retorne gravarEmCampoBase(baseComposta, destino.valor, valorComposto, saida, ctx);
     }
-    ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita, saida, ctx), saida, ctx);
-    retorne gravarEmCampo(destino.esquerda[0].valor, destino.valor, valor, saida, ctx);
+    ArgumentoIR valor = congelarValor(resolverExpressao(expressao.direita.p, saida, ctx), saida, ctx);
+    retorne gravarEmCampo(destino.esquerda.p.valor, destino.valor, valor, saida, ctx);
 }
 
 ArgumentoIR GeradorIR.resolverRegistradorSistema(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
@@ -527,7 +524,7 @@ ArgumentoIR GeradorIR.resolverRegistradorSistema(Expressao* expressao, Vetor<Com
     comandoIR.instrucaoRegistradorSistema.registrador = registrador;
     comandoIR.instrucaoRegistradorSistema.slotDestino = -1;
     se(!expressao.esquerda.vazio()) {
-        ArgumentoIR valor = resolverExpressao(expressao.esquerda, saida, ctx);
+        ArgumentoIR valor = resolverExpressao(expressao.esquerda.p, saida, ctx);
         valor = converterParaTipo(valor, falso, 8, saida, ctx);
         se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor.larguraBytes = 8;
         comandoIR.instrucaoRegistradorSistema.escrever = verdade;

@@ -1,0 +1,252 @@
+// compilador/ir/gerador_ponteiros.fpb
+#incluir "geradorir.fpb"
+
+// "valor" passa a ser um ponteiro, com largura, sinal e flutuante do elemento tirados do tipo "tipoPonteiro"
+nulo GeradorIR.marcarComoPonteiroDe(ArgumentoIR* valor, TipoVariavel tipoPonteiro) {
+    valor.ehPonteiro = verdade;
+    se(tipoEhPonteiro(tipoPonteiro)) valor.tipoPonteiro = tipoPonteiro;
+    valor.larguraElemento = larguraElementoApontado(tipoPonteiro);
+    valor.elementoSinalizado = elementoEhSinalizado(tipoPonteiro);
+    valor.elementoFlutuante = elementoEhFlutuante(tipoPonteiro);
+}
+
+// se o ponteiro tem mais de um nível(int**...), o que "ponteiro[i]" leu é outro ponteiro
+nulo GeradorIR.marcarElementoLido(ArgumentoIR* lido, ArgumentoIR* ponteiro) {
+    se(!ponteiro.ehPonteiro || !tipoEhPonteiro(ponteiro.tipoPonteiro)) retorne;
+    TipoVariavel elemento = infoTipo(ponteiro.tipoPonteiro).elemento;
+    se(elemento == ponteiro.tipoPonteiro || !tipoEhPonteiro(elemento)) retorne;
+    marcarComoPonteiroDe(lido, elemento);
+}
+
+// "ponteiro" é o valor já lido do campo "campo" de "base": devolve o que "base.campo[i]" indexa
+ArgumentoIR GeradorIR.ponteiroDoCampo(ArgumentoIR* base, car* campo, ArgumentoIR ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1) {
+    int posCampo;
+    TipoVariavel tipoCampo;
+    posicaoDoCampo(base.idEspaco, campo, @posCampo, @tipoCampo);
+    se(tipoCampo == TipoVariavel.ESPACO && ponteiro.idEspaco >= 0 && campoRepresentante(ponteiro.idEspaco) != nulo) {
+        retorne indexarRepresentante(@ponteiro, saida, ctx, idEspacoEsperado);
+    }
+    se(!tipoEhPonteiro(tipoCampo)) falhar("O campo '%t' não é um ponteiro, não pode ser indexado", campo);
+    marcarComoPonteiroDe(@ponteiro, tipoCampo);
+    CampoEspaco* campoRep = campoRepresentante(base.idEspaco);
+    se(campoRep != nulo && texcomp(campoRep.nome, campo)) retorne ponteiro;
+    retorne indexarRepresentante(@ponteiro, saida, ctx, idEspacoEsperado);
+}
+
+// endereço da global no .data: "nome[i]" anda de largura em largura do tipo dela
+ArgumentoIR GeradorIR.enderecoDeGlobalIndexavel(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR endereco = enderecoDeGlobal(simbolo, campoEst, saida, ctx);
+    endereco.elementoSinalizado = tipoEhSinalizado(campoEst.tipo);
+    endereco.elementoFlutuante = tipoEhFlutuante(campoEst.tipo);
+    endereco.tipoPonteiro = apontadorPara(campoEst.tipo);
+    retorne endereco;
+}
+
+// "xs[i]" com "xs" de uma classe com campo "representante" vira "xs.dados[i]". Sem representante devolve o ponteiro intacto
+ArgumentoIR GeradorIR.indexarRepresentante(ArgumentoIR* ponteiro, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1) {
+    se(ponteiro.idEspaco < 0 || nivelEspaco(ponteiro) > 0) retorne ponteiro[0];
+    se(idEspacoEsperado >= 0 && ponteiro.idEspaco == idEspacoEsperado) retorne ponteiro[0];
+    CampoEspaco* campoRep = campoRepresentante(ponteiro.idEspaco);
+    se(campoRep == nulo) retorne ponteiro[0];
+    ArgumentoIR resultado = lerCampoDeBase(ponteiro, campoRep.nome, saida, ctx);
+    marcarComoPonteiroDe(@resultado, campoRep.tipo);
+    retorne resultado;
+}
+
+// o ponteiro sendo indexado: a variável "nome" ou, com "campo", o valor de "nome.campo"
+ArgumentoIR GeradorIR.resolverPonteiroIndexado(car* nome, car* campo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1) {
+    bool temCampo = campo != nulo && campo[0] != 0;
+    // "dados[i]" num método, com "dados" campo de "este": vale "este.dados[i]"
+    se(!temCampo) {
+        ArgumentoIR local;
+        ArgumentoIR dono;
+        se(!ctx.variaveisLocais.buscar(nome, @local) && ctx.variaveisLocais.buscar("este", @dono) && dono.idEspaco >= 0 && existeCampo(dono.idEspaco, nome)) {
+            retorne resolverPonteiroIndexado("este", nome, saida, ctx, idEspacoEsperado);
+        }
+    }
+    // "Classe.campo[i]" com campo estatico
+    se(temCampo) {
+        Texto simbolo;
+        CampoEstatico* campoEst = nulo;
+        se(localizarEstatico(nome, campo, ctx, @simbolo, @campoEst)) {
+            se(!tipoEhPonteiro(campoEst.tipo)) falhar("O campo estatico '%t' não é um ponteiro, não pode ser indexado", campo);
+            ArgumentoIR leitura = resolverAcessoEstatico(simbolo, campoEst, saida, ctx);
+            se(campoEst.tipo == TipoVariavel.ESPACO_PONTEIRO && campoEst.nome.tam > 0) leitura.idEspaco = idEspacoDaGlobal(campoEst.nome);
+            retorne indexarRepresentante(@leitura, saida, ctx, idEspacoEsperado);
+        }
+        ArgumentoIR globalDaClasse;
+        se(localizarGlobalDeClasse(nome, campo, ctx, @globalDaClasse)) retorne indexarRepresentante(@globalDaClasse, saida, ctx, idEspacoEsperado);
+    }
+    ArgumentoIR base;
+    se(temCampo) {
+        se(!buscarBaseDeCampo(nome, @base, saida, ctx)) falhar("Variável '%t' não foi declarada", nome);
+    } senao se(!ctx.variaveisLocais.buscar(nome, @base)) {
+        se(constantes.buscar(nome, @base)) retorne indexarRepresentante(@base, saida, ctx, idEspacoEsperado);
+        DeclaracaoVariavel* g = buscarGlobal(nome);
+        se(g == nulo) falhar("Variável '%t' não foi declarada", nome);
+        base = lerGlobal(g, saida, ctx);
+    }
+    se(!temCampo) retorne indexarRepresentante(@base, saida, ctx, idEspacoEsperado);
+    se(base.idEspaco < 0) falhar("Variável '%t' não é um espaço, não tem campos", nome);
+    ArgumentoIR lido = lerCampoDeBase(@base, campo, saida, ctx);
+    retorne ponteiroDoCampo(@base, campo, lido, saida, ctx, idEspacoEsperado);
+}
+
+// ponteiro sendo indexado em "alvo[i]": variável, "nome.campo" ou "qualquer.coisa.campo"
+ArgumentoIR GeradorIR.resolverPonteiroDaExpressao(Expressao* e, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1) {
+    se(e.tipo == Expressao.Tipo.IDENTIFICADOR) retorne resolverPonteiroIndexado(e.valor, nulo, saida, ctx, idEspacoEsperado);
+    se(e.tipo != Expressao.Tipo.ACESSO_CAMPO) {
+        ArgumentoIR valor = resolverExpressao(e, saida, ctx);
+        retorne indexarRepresentante(@valor, saida, ctx, idEspacoEsperado);
+    }
+    se(e.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR) retorne resolverPonteiroIndexado(e.esquerda.p.valor, e.valor, saida, ctx, idEspacoEsperado);
+    ArgumentoIR base = resolverExpressao(e.esquerda.p, saida, ctx);
+    ArgumentoIR lido = lerCampoDeBase(@base, e.valor, saida, ctx);
+    retorne ponteiroDoCampo(@base, e.valor, lido, saida, ctx, idEspacoEsperado);
+}
+
+// ponteiro + indice * tamanho, num slot novo de 8 bytes
+ArgumentoIR GeradorIR.somarIndice(ArgumentoIR* ponteiro, ArgumentoIR* indice, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR deslocamento;
+    se(indice.tipo == ArgumentoIR.Tipo.IMEDIATO && !indice.ehFlutuante) {
+        deslocamento = imediatoInt(indice.imediato * tamanho);
+    } senao {
+        ArgumentoIR passo = imediatoInt(tamanho);
+        passo.larguraBytes = 8; // promove o produto pra 64 bits
+        int slotProduto = ctx.variaveisLocais.proximoSlot++;
+        empurrarOperacao(saida, slotProduto, indice, OperadorAritmetico.MULTIPLICACAO, passo);
+        deslocamento = argumentoSlotLargura(slotProduto, 8);
+    }
+    deslocamento.larguraBytes = 8;
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarOperacao(saida, slot, comoEndereco(ponteiro), OperadorAritmetico.SOMA, deslocamento);
+    retorne argumentoSlotLargura(slot, 8);
+}
+
+// "p[i]" com "p" Nome*: o elemento é o corpo em p + i * tamDoEspaco, devolvido como Nome*
+ArgumentoIR GeradorIR.enderecoDoElementoEspaco(ArgumentoIR* ponteiro, ArgumentoIR* indice, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR elemento = somarIndice(ponteiro, indice, tamDoEspaco(ponteiro.idEspaco), saida, ctx);
+    elemento.ehPonteiro = verdade;
+    elemento.idEspaco = ponteiro.idEspaco;
+    retorne elemento;
+}
+
+// leitura de "ponteiro[indice]": a largura vem do elemento apontado
+ArgumentoIR GeradorIR.resolverIndexacao(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx, int idEspacoEsperado = -1) {
+    ArgumentoIR ponteiro = resolverPonteiroDaExpressao(expressao.esquerda.p, saida, ctx, idEspacoEsperado);
+    ArgumentoIR indice = resolverExpressao(expressao.direita.p, saida, ctx);
+    se(ponteiro.idEspaco >= 0 && nivelEspaco(@ponteiro) == 0) retorne enderecoDoElementoEspaco(@ponteiro, @indice, saida, ctx);
+
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarLeituraIndexada(saida, slot, ponteiro, indice);
+
+    ArgumentoIR lido = argumentoSlotLargura(slot, ponteiro.larguraElemento, ponteiro.elementoFlutuante);
+    lido.sinalizado = ponteiro.elementoSinalizado;
+    marcarElementoLido(@lido, @ponteiro);
+    se(nivelEspaco(@ponteiro) > 0) {
+        // Nome** lido: o elemento é Nome*(ou Nome** em Nome***) do mesmo espaço
+        lido.idEspaco = ponteiro.idEspaco;
+        lido.tipoPonteiro = infoTipo(ponteiro.tipoPonteiro).elemento;
+        lido.ehPonteiro = verdade;
+    }
+    retorne lido;
+}
+
+// "@(expr)", "@p[i]", "@nome.campo" e "@nome"
+ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Expressao* alvo = expressao.esquerda.p;
+    se(expressao.enderecoDeValor) {
+        // o valor de "expr" passa a ser um endereço
+        ArgumentoIR valor = resolverExpressao(alvo, saida, ctx);
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.larguraBytes < 8) {
+            int slot = ctx.variaveisLocais.proximoSlot++;
+            empurrarReatribuicao(saida, slot, valor, 8);
+            valor.registrador = slot;
+        }
+        valor.larguraBytes = 8;
+        valor.idEspaco = -1;
+        valor.espacoPorValor = falso;
+        valor.ehPonteiro = verdade;
+        retorne valor;
+    }
+    se(alvo.tipo == Expressao.Tipo.INDEXACAO) {
+        ArgumentoIR ponteiro = resolverPonteiroDaExpressao(alvo.esquerda.p, saida, ctx);
+        ArgumentoIR indice = resolverExpressao(alvo.direita.p, saida, ctx);
+        se(ponteiro.idEspaco >= 0 && nivelEspaco(@ponteiro) == 0) retorne enderecoDoElementoEspaco(@ponteiro, @indice, saida, ctx);
+
+        ArgumentoIR resultado = somarIndice(@ponteiro, @indice, ponteiro.larguraElemento, saida, ctx);
+        resultado.ehPonteiro = verdade;
+        resultado.larguraElemento = ponteiro.larguraElemento;
+        resultado.elementoSinalizado = ponteiro.elementoSinalizado;
+        resultado.elementoFlutuante = ponteiro.elementoFlutuante;
+        resultado.tipoPonteiro = ponteiro.tipoPonteiro;
+        retorne resultado;
+    }
+    se(alvo.tipo == Expressao.Tipo.ACESSO_CAMPO) {
+        Expressao* dono = alvo.esquerda.p;
+        ArgumentoIR base;
+        se(dono.tipo == Expressao.Tipo.IDENTIFICADOR) {
+            // "@Classe.campo" com campo estatico
+            Texto simbolo;
+            CampoEstatico* campoEst = nulo;
+            se(localizarEstatico(dono.valor, alvo.valor, ctx, @simbolo, @campoEst) && !campoEst.ehFinal) {
+                retorne enderecoDeGlobalIndexavel(simbolo, campoEst, saida, ctx);
+            }
+            ArgumentoIR globalDaClasse;
+            se(localizarGlobalDeClasse(dono.valor, alvo.valor, ctx, @globalDaClasse)) retorne globalDaClasse;
+            se(!ctx.variaveisLocais.buscar(dono.valor, @base)) falhar("Variável '%t' não foi declarada", dono.valor.dados);
+        } senao {
+            base = resolverExpressao(dono, saida, ctx);
+        }
+        se(base.idEspaco < 0) falhar("O que vem antes de '.%t' não é um espaço, não tem campos", alvo.valor.dados);
+        int posCampo;
+        TipoVariavel tipoCampo;
+        posicaoDoCampo(base.idEspaco, alvo.valor, @posCampo, @tipoCampo);
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        empurrarOperacao(saida, slot, comoEndereco(@base), OperadorAritmetico.SOMA, imediatoInt(posCampo));
+
+        ArgumentoIR campo = argumentoSlotLargura(slot, 8);
+        campo.ehPonteiro = verdade;
+        campo.larguraElemento = larguraDoTipo(tipoCampo);
+        campo.elementoSinalizado = tipoEhSinalizado(tipoCampo);
+        campo.elementoFlutuante = tipoEhFlutuante(tipoCampo);
+        campo.tipoPonteiro = apontadorPara(tipoCampo);
+        retorne campo;
+    }
+    ArgumentoIR variavel;
+    int slotVariavel;
+    se(!ctx.variaveisLocais.buscar(alvo.valor, @variavel, @slotVariavel)) {
+        DeclaracaoVariavel* g = buscarGlobal(alvo.valor);
+        se(g != nulo) {
+            ArgumentoIR endereco = enderecoDaGlobal(g, saida, ctx);
+            endereco.tipoPonteiro = apontadorPara(g.tipo);
+            retorne endereco;
+        }
+        int totalParametros;
+        se(funcoesUsuario.buscar(alvo.valor, @totalParametros)) {
+            ArgumentoIR funcao;
+            funcao.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
+            funcao.simbolo = alvo.valor;
+            funcao.larguraBytes = 8;
+            funcao.ehPonteiro = verdade;
+            funcao.ehFuncao = verdade;
+            retorne funcao;
+        }
+        falhar("'%t' não é uma variável nem uma função", alvo.valor.dados);
+    }
+    se(variavel.ehPonteiro || variavel.idEspaco >= 0) retorne comoEndereco(@variavel);
+    se(variavel.tipo == ArgumentoIR.Tipo.IMEDIATO) falhar("Variável '%t' é final: constante não tem endereço", alvo.valor.dados);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ComandoIR comando;
+    comando.tipo = ComandoIR.Tipo.ENDERECO_SLOT;
+    comando.instrucaoEnderecoSlot.slotDestino = slot;
+    comando.instrucaoEnderecoSlot.slotOrigem = slotVariavel;
+    saida.addMover(comando);
+
+    ArgumentoIR referencia = argumentoSlotLargura(slot, 8);
+    referencia.ehPonteiro = verdade;
+    referencia.larguraElemento = variavel.larguraBytes;
+    referencia.elementoSinalizado = variavel.sinalizado;
+    referencia.elementoFlutuante = variavel.ehFlutuante;
+    retorne referencia;
+}

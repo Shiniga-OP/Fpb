@@ -1,0 +1,220 @@
+// compilador/arquiteturas/arm64/arm64_slots.fpb
+#incluir "arm64.fpb"
+
+estatico car*[] ARM64_X = {
+    "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+    "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19",
+    "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"
+};
+
+estatico car*[] ARM64_W = {
+    "w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9",
+    "w10", "w11", "w12", "w13", "w14", "w15", "w16", "w17", "w18", "w19",
+    "w20", "w21", "w22", "w23", "w24", "w25", "w26", "w27", "w28"
+};
+
+// preenche "saida" com os índices de registrador físico que a função usa, em ordem, e devolve quantos são
+int ARM64.calcularRegistradoresUsados(FuncaoIR* funcao, int* saida) {
+    int total = 0;
+    por(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) {
+        por(int k = 0; k < funcao.registradorDoSlot.tam; k++) {
+            se(funcao.registradorDoSlot.dados[k] == r) {
+                saida[total++] = r;
+                pare;
+            }
+        }
+    }
+    retorne total;
+}
+
+// o registrador físico do slot(índice 0 == x19), ou nulo se ele mora na pilha
+car* ARM64.registradorFisicoDoSlot(int slot) {
+    se(funcaoAtual == nulo) retorne nulo;
+    se(slot < 0 || slot >= funcaoAtual.registradorDoSlot.tam) retorne nulo;
+    int r = funcaoAtual.registradorDoSlot.dados[slot];
+    se(r == DONO_SLOT_NENHUM) retorne nulo;
+    retorne ARM64_X[19 + r];
+}
+
+// stp/ldp dos callee-saved usados, a partir de "basePos"
+nulo ARM64.emitirPuxarPegarSalvo(Acumulador* s, int* usados, int total, int basePos, bool salvar) {
+    int i = 0;
+    enq(i < total) {
+        int pos = basePos + i * 8;
+        car* r1 = ARM64_X[19 + usados[i]];
+        se(i + 1 < total) {
+            car* op = salvar ? "stp" : "ldp";
+            car* r2 = ARM64_X[19 + usados[i + 1]];
+            s.addf("%t %t, %t, [sp, #%i]\n", op, r1, r2, pos);
+            i += 2;
+        } senao {
+            car* op = salvar ? "str" : "ldr";
+            s.addf("%t %t, [sp, #%i]\n", op, r1, pos);
+            i++;
+        }
+    }
+}
+
+// "x9" -> "w9". O que não é x(como "sp") volta igual
+car* ARM64.paraRegistrador32(car* registrador) {
+    se(registrador[0] != 'x') retorne registrador;
+    retorne ARM64_W[Numeros.valorInt(registrador + 1)];
+}
+
+nulo ARM64.conferirPilhaPermitida() {
+    se(funcaoAtual != nulo && funcaoAtual.ehNua) falhar("Função '%t' é @nua: variável na pilha(só cabem 9 registradores, use menos variáveis)", funcaoAtual.nome.dados);
+}
+
+nulo ARM64.emitirCarregarSlot(Acumulador* s, car* destino, int slot, int larguraBytes, bool sinalizado = verdade) {
+    car* fisico = registradorFisicoDoSlot(slot);
+    car* destinoW = paraRegistrador32(destino);
+    se(fisico != nulo) {
+        car* origemW = paraRegistrador32(fisico);
+        se(larguraBytes == 1 || larguraBytes == 2) {
+            // o registrador físico guarda o valor sem truncar: estende a partir da largura do tipo
+            car* op = sinalizado ? "sxt" : "uxt";
+            car* sufixo = larguraBytes == 1 ? "b" : "h";
+            s.addf("%t%t %t, %t\n", op, sufixo, destinoW, origemW);
+            retorne;
+        }
+        car* destinoFinal = destino;
+        car* origemFinal = fisico;
+        se(larguraBytes <= 4) {
+            destinoFinal = destinoW;
+            origemFinal = origemW;
+        }
+        se(!texcomp(destinoFinal, origemFinal)) s.addf("mov %t, %t\n", destinoFinal, origemFinal);
+        retorne;
+    }
+    conferirPilhaPermitida();
+    longo pos = baseSlots + slot * 16;
+    se(larguraBytes == 1) {
+        car* op = sinalizado ? "ldrsb" : "ldrb";
+        emitirMemoriaPilha(s, op, destinoW, pos, 1);
+    } senao se(larguraBytes == 2) {
+        car* op = sinalizado ? "ldrsh" : "ldrh";
+        emitirMemoriaPilha(s, op, destinoW, pos, 2);
+    } senao se(larguraBytes == 4) {
+        emitirMemoriaPilha(s, "ldr", destinoW, pos, 4);
+    } senao {
+        emitirMemoriaPilha(s, "ldr", destino, pos, 8);
+    }
+}
+
+nulo ARM64.emitirGravarSlot(Acumulador* s, car* origem, int slot, int larguraBytes) {
+    car* fisico = registradorFisicoDoSlot(slot);
+    se(fisico != nulo) {
+        car* destinoFinal = fisico;
+        car* origemFinal = origem;
+        se(larguraBytes <= 4) {
+            destinoFinal = paraRegistrador32(fisico);
+            origemFinal = paraRegistrador32(origem);
+        }
+        se(!texcomp(destinoFinal, origemFinal)) s.addf("mov %t, %t\n", destinoFinal, origemFinal);
+        retorne;
+    }
+    conferirPilhaPermitida();
+    longo pos = baseSlots + slot * 16;
+    se(larguraBytes == 1) emitirMemoriaPilha(s, "strb", paraRegistrador32(origem), pos, 1);
+    senao se(larguraBytes == 2) emitirMemoriaPilha(s, "strh", paraRegistrador32(origem), pos, 2);
+    senao se(larguraBytes == 4) emitirMemoriaPilha(s, "str", paraRegistrador32(origem), pos, 4);
+    senao emitirMemoriaPilha(s, "str", origem, pos, 8);
+}
+
+// monta qualquer imediato de 32 ou 64 bits com movz + movk, pulando os blocos zerados
+nulo ARM64.emitirMovImediato(Acumulador* s, car* destino, longo valor, bool usaW) {
+    car* registrador = destino;
+    longo bruto = valor;
+    int totalBlocos = 4;
+    se(usaW) {
+        registrador = paraRegistrador32(destino);
+        bruto = valor & 0xFFFFFFFFL;
+        totalBlocos = 2;
+    }
+    se(bruto == 0) {
+        s.addf("movz %t, #0\n", registrador);
+        retorne;
+    }
+    bool primeiro = verdade;
+    por(int i = 0; i < totalBlocos; i++) {
+        longo bloco = (bruto >> (i * 16)) & 0xFFFF;
+        se(bloco == 0) continue;
+        se(primeiro) {
+            s.addf("movz %t, #%l", registrador, bloco);
+            se(i > 0) s.addf(", lsl #%i", i * 16);
+            s.add_car('\n');
+            primeiro = falso;
+        } senao {
+            s.addf("movk %t, #%l, lsl #%i\n", registrador, bloco, i * 16);
+        }
+    }
+}
+
+nulo ARM64.emitirCarregarValorEm(Acumulador* s, car* destino, ArgumentoIR* arg) {
+    emitirCarregarValorEmComLargura(s, destino, arg, arg.larguraBytes);
+}
+
+// "larguraOperacao" pode ser maior que a do argumento(int somado a ponteiro): aí estende o sinal com sxtw
+nulo ARM64.emitirCarregarValorEmComLargura(Acumulador* s, car* destino, ArgumentoIR* arg, int larguraOperacao) {
+    se(arg.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+        emitirMovImediato(s, destino, arg.imediato, arg.larguraBytes <= 4);
+    } senao se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
+        emitirCarregarSlot(s, destino, arg.registrador, arg.larguraBytes, arg.sinalizado);
+    } senao {
+        falhar("Arquitetura ARM64: esta operação não suporta texto(SIMBOLO_TEXTO) como operando");
+    }
+    se(larguraOperacao == 8 && arg.larguraBytes <= 4) s.addf("sxtw %t, %t\n", destino, paraRegistrador32(destino));
+}
+
+nulo ARM64.emitirReatribuicao(Acumulador* s, InstrucaoReatribuicao* instrucao) {
+    ArgumentoIR* valor = instrucao.valor;
+    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
+        emitirEnderecoSimbolo(s, "x9", valor.simbolo.dados, valor.ehFuncao);
+    } senao se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
+        // carrega com largura e sinal de ORIGEM e grava só a largura do destino
+        emitirCarregarValorEmComLargura(s, "x9", valor, instrucao.larguraDestino);
+    } senao {
+        emitirMovImediato(s, "x9", valor.imediato, valor.larguraBytes <= 4);
+    }
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, instrucao.larguraDestino);
+}
+
+nulo ARM64.emitirEnderecoSimbolo(Acumulador* s, car* registrador, car* simbolo, bool ehFuncao = falso) {
+    se(ehFuncao) {
+        s.addf("adrp %t, :got:%t\n", registrador, simbolo);
+        s.addf("ldr %t, [%t, :got_lo12:%t]\n", registrador, registrador, simbolo);
+        retorne;
+    }
+    s.addf("adrp %t, %t\n", registrador, simbolo);
+    s.addf("add %t, %t, :lo12:%t\n", registrador, registrador, simbolo);
+}
+
+// próximo registrador da classe do argumento. Depois do 8o de cada classe vai pra pilha em [sp, #totalPilha*8]
+nulo ARM64.emitirArgumentoChamada(Acumulador* s, ArgumentoIR* arg, int* totalInteiros, int* totalFlutuantes, int* totalPilha) {
+    se(arg.ehFlutuante) {
+        emitirCarregarValorEm(s, "x9", arg);
+        se(totalFlutuantes[0] >= 8) {
+            totalFlutuantes[0]++;
+            s.addf("str x9, [sp, #%i]\n", totalPilha[0] * 8);
+            totalPilha[0]++;
+            retorne;
+        }
+        se(arg.larguraBytes == 4) s.addf("fmov s%i, w9\n", totalFlutuantes[0]);
+        senao s.addf("fmov d%i, x9\n", totalFlutuantes[0]);
+        totalFlutuantes[0]++;
+        retorne;
+    }
+    se(totalInteiros[0] >= 8) {
+        totalInteiros[0]++;
+        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", arg.simbolo.dados, arg.ehFuncao);
+        senao emitirCarregarValorEmComLargura(s, "x9", arg, 8);
+        s.addf("str x9, [sp, #%i]\n", totalPilha[0] * 8);
+        totalPilha[0]++;
+        retorne;
+    }
+    car* registrador = ARM64_X[totalInteiros[0]];
+    totalInteiros[0]++;
+    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo.dados, arg.ehFuncao);
+    senao se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR) emitirCarregarSlot(s, registrador, arg.registrador, arg.larguraBytes, arg.sinalizado);
+    senao emitirMovImediato(s, registrador, arg.imediato, arg.larguraBytes <= 4);
+}

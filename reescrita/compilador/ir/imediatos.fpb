@@ -1,0 +1,144 @@
+// compilador/ir/imediatos.fpb
+#incluir "~mat.fpb"
+#incluir "ir.fpb"
+
+// contas com IMEDIATO feitas em tempo de compilação: usadas pelo GeradorIR e pelas otimizações.
+
+// inteiro(não flutuante, não ponteiro, não temporário) já conhecido
+bool ehImediatoInteiro(ArgumentoIR* a) {
+    retorne a.tipo == ArgumentoIR.Tipo.IMEDIATO && !a.ehFlutuante && !a.ehPonteiro && !a.ehTemporario;
+}
+
+// os dois lados são imediatos inteiros de 4 ou 8 bytes, com a mesma largura: o único caso que as otimizações dobram
+bool ehParImediatoInteiro(ArgumentoIR* a, ArgumentoIR* b) {
+    se(!ehImediatoInteiro(a) || !ehImediatoInteiro(b)) retorne falso;
+    retorne a.larguraBytes == b.larguraBytes && (a.larguraBytes == 4 || a.larguraBytes == 8);
+}
+
+// trunca "valor" na largura e no sinal do tipo, como a gravação no slot faria. Flutuante já vem como padrão de bits: fica como está.
+longo truncarImediato(longo valor, int largura, bool sinalizado, bool flutuante) {
+    se(flutuante) retorne valor;
+    se(largura == 1) retorne sinalizado ? (longo)(byte)valor : (valor & 0xFF);
+    se(largura == 2) retorne sinalizado ? (longo)(curto)valor : (valor & 0xFFFF);
+    se(largura == 4) retorne sinalizado ? (longo)(int)valor : (valor & 0xFFFFFFFFL);
+    retorne valor;
+}
+
+// padrão de bits de um flu(4 bytes) ou dobro(8 bytes) <-> dobro
+dobro dobroDosBits(longo bits, int largura) {
+    se(largura == 4) retorne (dobro)Mat.bitsParaFlu((int)bits);
+    retorne Mat.bitsParaDobro(bits);
+}
+
+longo bitsDoDobro(dobro valor, int largura) {
+    se(largura == 4) retorne (longo)Mat.fluParaBits((flu)valor) & 0xFFFFFFFFL;
+    retorne Mat.dobroParaBits(valor);
+}
+
+// calcula "esq OP dir" em tempo de compilação quando os dois lados são IMEDIATO
+bool dobrarConstantes(OperadorAritmetico op, ArgumentoIR* esquerda, ArgumentoIR* direita, ArgumentoIR* saida) {
+    se(esquerda.tipo != ArgumentoIR.Tipo.IMEDIATO || direita.tipo != ArgumentoIR.Tipo.IMEDIATO) retorne falso;
+    se(esquerda.ehPonteiro || direita.ehPonteiro) retorne falso;
+    se(esquerda.ehFlutuante != direita.ehFlutuante) retorne falso;
+    ArgumentoIR r;
+    r.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    se(esquerda.ehFlutuante) {
+        se(esquerda.larguraBytes != direita.larguraBytes) retorne falso;
+        dobro x = dobroDosBits(esquerda.imediato, esquerda.larguraBytes);
+        dobro y = dobroDosBits(direita.imediato, direita.larguraBytes);
+        dobro z;
+        se(op == OperadorAritmetico.SOMA) z = x + y;
+        senao se(op == OperadorAritmetico.SUBTRACAO) z = x - y;
+        senao se(op == OperadorAritmetico.MULTIPLICACAO) z = x * y;
+        senao se(op == OperadorAritmetico.DIVISAO) z = x / y;
+        senao retorne falso;
+        r.imediato = bitsDoDobro(z, esquerda.larguraBytes);
+        r.larguraBytes = esquerda.larguraBytes;
+        r.ehFlutuante = verdade;
+        saida[0] = r;
+        retorne verdade;
+    }
+    longo a = esquerda.imediato;
+    longo b = direita.imediato;
+    bool deslocamento = op == OperadorAritmetico.DESL_ESQ || op == OperadorAritmetico.DESL_DIR;
+    int largura = esquerda.larguraBytes;
+    se(!deslocamento && direita.larguraBytes > largura) largura = direita.larguraBytes;
+    se(largura < 4) largura = 4;
+    se(largura == 4) {
+        a = (longo)(int)a;
+        se(!deslocamento) b = (longo)(int)b;
+    }
+    bool estoura = b == -1 && a == (1L << 63);
+    longo c;
+    escolher(op) {
+        caso OperadorAritmetico.SOMA:
+            c = a + b;
+        caso OperadorAritmetico.SUBTRACAO:
+            c = a - b;
+        caso OperadorAritmetico.MULTIPLICACAO:
+            c = a * b;
+        caso OperadorAritmetico.DIVISAO:
+            se(b == 0 || estoura) retorne falso;
+            c = a / b;
+        caso OperadorAritmetico.MODULO:
+            se(b == 0 || estoura) retorne falso;
+            c = a % b;
+        caso OperadorAritmetico.E_BIT:
+            c = a & b;
+        caso OperadorAritmetico.OU_BIT:
+            c = a | b;
+        caso OperadorAritmetico.XOU:
+            c = a ^ b;
+        caso OperadorAritmetico.DESL_ESQ:
+            se(b < 0 || b >= largura * 8) retorne falso;
+            c = a << b;
+        caso OperadorAritmetico.DESL_DIR:
+            se(b < 0 || b >= largura * 8) retorne falso;
+            se(esquerda.sinalizado || b == 0) c = a >> b;
+            senao se(largura == 4) c = (a & 0xFFFFFFFFL) >> b;
+            // deslocamento lógico de 64 bits: apaga os bits de sinal que entraram
+            senao c = (a >> b) & ((1L << (64 - b)) - 1);
+        senao:
+            retorne falso;
+    }
+    se(largura == 4) c = (longo)(int)c;
+    r.imediato = c;
+    r.larguraBytes = largura;
+    saida[0] = r;
+    retorne verdade;
+}
+
+longo inteiroDoImediato(ArgumentoIR* imediato) {
+    se(imediato.larguraBytes == 4) retorne (longo)(int)imediato.imediato;
+    retorne imediato.imediato;
+}
+
+dobro realDoImediato(ArgumentoIR* a) {
+    se(!a.ehFlutuante) retorne (dobro)inteiroDoImediato(a);
+    retorne dobroDosBits(a.imediato, a.larguraBytes);
+}
+
+bool compararImediatos(OperadorComparacao op, ArgumentoIR* esquerda, ArgumentoIR* direita, bool* resultado) {
+    se(esquerda.tipo != ArgumentoIR.Tipo.IMEDIATO || direita.tipo != ArgumentoIR.Tipo.IMEDIATO) retorne falso;
+    se(esquerda.ehPonteiro || direita.ehPonteiro) retorne falso;
+    int ordem = 0;
+    se(esquerda.ehFlutuante || direita.ehFlutuante) {
+        dobro a = realDoImediato(esquerda);
+        dobro b = realDoImediato(direita);
+        se(a != a || b != b) retorne falso;
+        se(a < b) ordem = -1;
+        senao se(a > b) ordem = 1;
+    } senao {
+        longo a = inteiroDoImediato(esquerda);
+        longo b = inteiroDoImediato(direita);
+        se(a < b) ordem = -1;
+        senao se(a > b) ordem = 1;
+    }
+    se(op == OperadorComparacao.IGUAL) resultado[0] = ordem == 0;
+    senao se(op == OperadorComparacao.DIFERENTE) resultado[0] = ordem != 0;
+    senao se(op == OperadorComparacao.MAIOR) resultado[0] = ordem > 0;
+    senao se(op == OperadorComparacao.MENOR) resultado[0] = ordem < 0;
+    senao se(op == OperadorComparacao.MAIOR_IGUAL) resultado[0] = ordem >= 0;
+    senao resultado[0] = ordem <= 0;
+    retorne verdade;
+}

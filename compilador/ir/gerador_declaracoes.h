@@ -111,7 +111,10 @@ inline void GeradorIR::gerarDeclaracaoEspaco(const DeclaracaoVariavel& decl, int
         return;
     }
     if(!decl.temLista && decl.listaInicial.size() == 1) {
-        atribuirEspaco(referenciaSlot, resolverExpressaoDeEspaco(decl.listaInicial[0], id, saida, ctx), id, saida, ctx);
+        ArgumentoIR valor = resolverExpressaoDeEspaco(decl.listaInicial[0], id, saida, ctx);
+        // só na cópia: o "criar" precisa dos valores padrão intactos
+        if(valor.tipo == ArgumentoIR::Tipo::REGISTRADOR && valor.idEspaco == id && !valor.ehTemporario) zerarAntesDeCopiar(referenciaSlot, id, saida);
+        atribuirEspaco(referenciaSlot, valor, id, saida, ctx);
         return;
     }
     if(!decl.temLista) {

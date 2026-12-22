@@ -21,7 +21,7 @@ bool operadorDoToken(TipoToken token, OperadorComparacao* operador) {
     };
     por(ParComparacao* par : tabela) {
         se(par.token == token) {
-            operador = par.operador;
+            operador[0] = par.operador;
             retorne verdade;
         }
     }
@@ -30,7 +30,7 @@ bool operadorDoToken(TipoToken token, OperadorComparacao* operador) {
 
 OperadorComparacao Analisador.analisarOperadorComparacao(car* nomeConstrucao) {
     OperadorComparacao operador = OperadorComparacao.IGUAL;
-    se(operadorDoToken(atual().tipo, operador)) {
+    se(operadorDoToken(atual().tipo, @operador)) {
         pos++;
         retorne operador;
     }
@@ -41,7 +41,7 @@ OperadorComparacao Analisador.analisarOperadorComparacao(car* nomeConstrucao) {
 
 bool Analisador.ehTokenComparacao(TipoToken tipo) {
     OperadorComparacao ignorado;
-    retorne operadorDoToken(tipo, ignorado);
+    retorne operadorDoToken(tipo, @ignorado);
 }
 
 // "(" no início de uma condição: agrupamento de condição, "(a == 1 || b == 2)", ou início de uma expressão, "(c % d) == 0" / "(int)x == 0"?

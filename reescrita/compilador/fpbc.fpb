@@ -44,6 +44,11 @@ estatico car* versaoAtual = "0.0.3";
     estatico car* alvoPadrao = ARQ_PADRAO "-windows";
 #sefim
 
+// TMPDIR do ambiente vale mais que a pasta padrão(o Termux não grava em /data/local/tmp)
+estatico car* pastaTemp = PASTA_TEMP;
+// raiz dos "#incluir ~": variável FPB_RAIZ, ou a pasta atual
+estatico car* raizBiblis = ".";
+
 #espaco Opcoes {
     car* caminhoFonte;
     car* alvoCompleto;
@@ -177,7 +182,7 @@ int compilar(Opcoes* opcoes) {
     bool executarDepois = daEntrada && opcoes.caminhoSaida == nulo;
     Acumulador* nomeBase = novo Acumulador;
     se(daEntrada) {
-        nomeBase.add_tex(PASTA_TEMP).add_tex("/fpbc_").add_int(Sistema.pid());
+        nomeBase.add_tex(pastaTemp).add_tex("/fpbc_").add_int(Sistema.pid());
     } senao {
         Caminho.addNomeBase(nomeBase, opcoes.caminhoFonte);
     }
@@ -223,6 +228,7 @@ int compilar(Opcoes* opcoes) {
         }
 
         Preprocessador* preprocessador = novo Preprocessador;
+        preprocessador.raizBiblis = raizBiblis;
         bool alvoAndroid = definirMacrosDoAlvo(preprocessador, nomeArquitetura.texto(), sistemaAlvo.texto());
         tokens = preprocessador.processar(tokens, diretorioBase.texto());
 
@@ -326,6 +332,10 @@ int principal(int argc, car** argv) {
 
 nulo inicio(int argc, car** argv, car** env) {
     Sistema.defAmbiente(env);
+    car* temp = ambobter(env, "TMPDIR");
+    se(temp != nulo) pastaTemp = temp;
+    car* raiz = ambobter(env, "FPB_RAIZ");
+    se(raiz != nulo && raiz[0] != 0) raizBiblis = raiz;
     int codigo = principal(argc, argv);
     sair(codigo);
 }

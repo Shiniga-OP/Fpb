@@ -1,19 +1,574 @@
 // compilador/analise/preprocessador.fpb
 #incluir "~vetores.fpb"
+#incluir "~texs.fpb"
+#incluir "~acumulador.fpb"
+#incluir "~arquivos.fpb"
+#incluir "~sistema.fpb"
 #incluir "../entrada/diagnostico.fpb"
 #incluir "../entrada/lexer.fpb"
 
+#espaco Macro {
+    car* nome;
+    Vetor<Token> corpo;
+    Vetor<car*> parametros;
+    bool comParametros;
+}
+
+#espaco ArgumentoMacro {
+    Vetor<Token> tokens;
+}
+
+#espaco BlocoCond {
+    bool paiAtivo;
+    bool tomou;
+    bool temSenao;
+    Token origem;
+}
+
+int buscarCar(Vetor<car*>* lista, car* nome) {
+    por(int i = 0; i < lista.tam; i++) {
+        se(texcomp(lista.dados[i], nome)) retorne i;
+    }
+    retorne -1;
+}
+
+car* juntarNomes(car* a, car* b) {
+    retorne texjuntar(texjuntar(a, "."), b);
+}
+
+// falso no fim do vetor
+bool tokenEh(Vetor<Token>* e, int i, TipoToken tipo) {
+    retorne i >= 0 && i < e.tam && e.dados[i].tipo == tipo;
+}
+
+nulo falharPre(car* mensagem, Token* t) {
+    lancar erroNoToken(ERRO_PRE, mensagem, t, "");
+}
+
+// caminho absoluto, sem "." nem "..". Não segue link simbólico
+car* caminhoAbsoluto(car* caminho) {
+    Acumulador* r = novo Acumulador;
+    se(caminho[0] != '/') {
+        car[4096] atual;
+        longo n = Sistema.pastaAtual(atual, 4096);
+        se(n > 1) r.add_tex(atual);
+    }
+    int i = 0;
+    enq(caminho[i] != 0) {
+        enq(caminho[i] == '/') i++;
+        int ini = i;
+        enq(caminho[i] != 0 && caminho[i] != '/') i++;
+        int n = i - ini;
+        se(n == 0) continue;
+        se(n == 1 && caminho[ini] == '.') continue;
+        se(n == 2 && caminho[ini] == '.' && caminho[ini + 1] == '.') {
+            enq(r.tam > 0 && r.dados[r.tam - 1] != '/') r.tirarUltimo();
+            se(r.tam > 0) r.tirarUltimo();
+            continue;
+        }
+        r.add_car('/');
+        por(int k = ini; k < i; k++) r.add_car(caminho[k]);
+    }
+    retorne r.texto();
+}
+
+car* pastaDe(car* caminho) {
+    Acumulador* a = Caminho.pasta(caminho);
+    retorne a.texto();
+}
+
+// "~caminho" é relativo à raiz das bibliotecas, o resto a "diretorio"
+car* resolverCaminhoInclusao(car* caminho, car* diretorio, car* raiz) {
+    Acumulador* a = novo Acumulador;
+    se(caminho[0] == '~') {
+        car* resto = caminho + 1;
+        enq(resto[0] == '/') resto = resto + 1;
+        a.add_tex(raiz).add_car('/').add_tex(resto);
+    } senao se(caminho[0] == '/' || diretorio[0] == 0) {
+        a.add_tex(caminho);
+    } senao {
+        a.add_tex(diretorio).add_car('/').add_tex(caminho);
+    }
+    retorne caminhoAbsoluto(a.texto());
+}
+
 // roda entre o Lexer e o Analisador: macros, #se/#senaose/#senao/#sefim, enum e junção de textos.
+// a tabela é uma só: macro definida numa biblioteca vale em quem a inclui
 #classe Preprocessador {
     // raiz das bibliotecas, usada nos "~caminho"
     car* raizBiblis;
+    Vetor<Macro> macros;
+    Vetor<car*> arquivosVistos;
+    // macros sendo expandidas agora, pra barrar recursão
+    Vetor<car*> pilha;
+    // "Enum.CONST" e o valor de cada uma
+    Vetor<car*> constantesEnum;
+    Vetor<longo> valoresEnum;
+    Vetor<car*> nomesEnum;
 
-    // carcaça: devolve "entrada" já expandida. "diretorio" resolve os "#incluir" relativos.
-    Vetor<Token>* processar(Vetor<Token>* entrada, car* diretorio) {
-        retorne entrada;
+    int buscar(car* nome) {
+        por(int i = 0; i < este.macros.tam; i++) {
+            Macro* m = este.macros.dados + i;
+            se(texcomp(m.nome, nome)) retorne i;
+        }
+        retorne -1;
     }
 
     // macro do compilador: corpo é só o número "valor"
     nulo defPredefinida(car* nome, longo valor) {
+        Acumulador* a = novo Acumulador;
+        a.add_longo(valor);
+        Token t;
+        t.tipo = TipoToken.NUMERO;
+        t.valor = a.texto();
+        t.arquivo = -1;
+        t.linha = 0;
+        t.coluna = 0;
+        t.tam = 0;
+        Macro m;
+        m.nome = texjuntar(nome, "");
+        m.corpo.add(t);
+        m.comParametros = falso;
+        este.registrar(@m, @t);
+    }
+
+    // repetir a mesma definição é aceito. Corpo diferente é erro
+    nulo registrar(Macro* m, Token* origem) {
+        int indice = este.buscar(m.nome);
+        se(indice < 0) {
+            este.macros.addMover(m);
+            retorne;
+        }
+        Macro* velha = este.macros.dados + indice;
+        bool igual = velha.comParametros == m.comParametros && velha.parametros.tam == m.parametros.tam && velha.corpo.tam == m.corpo.tam;
+        por(int i = 0; igual && i < m.parametros.tam; i++) igual = texcomp(velha.parametros.dados[i], m.parametros.dados[i]);
+        por(int i = 0; igual && i < m.corpo.tam; i++) {
+            Token* x = velha.corpo.dados + i;
+            Token* y = m.corpo.dados + i;
+            igual = x.tipo == y.tipo && texcomp(x.valor, y.valor);
+        }
+        se(!igual) falharPre(texjuntar("macro redefinida com corpo diferente: ", m.nome), origem);
+    }
+
+    // devolve "entrada" já expandida. "diretorio" resolve os "#incluir" relativos
+    Vetor<Token>* processar(Vetor<Token>* entrada, car* diretorio) {
+        Vetor<Token>* saida = novo Vetor<Token>();
+        Vetor<BlocoCond> conds;
+        bool ativo = verdade;
+        // #espaco/#classe/#interface abertos e a profundidade de chaves de cada um
+        Vetor<car*> escopos;
+        Vetor<int> profEscopos;
+        car* escopoPendente = nulo;
+        int profundidade = 0;
+        int pos = 0;
+        enq(pos < entrada.tam) {
+            Token t = entrada.dados[pos];
+            se(t.tipo == TipoToken.PRE_SE) {
+                pos++;
+                bool cond = este.lerCondicao(entrada, @pos, @t);
+                BlocoCond bloco;
+                bloco.paiAtivo = ativo;
+                bloco.tomou = ativo && cond;
+                bloco.temSenao = falso;
+                bloco.origem = t;
+                conds.add(bloco);
+                ativo = ativo && cond;
+                continue;
+            }
+            se(t.tipo == TipoToken.PRE_SENAOSE || t.tipo == TipoToken.PRE_SENAO) {
+                se(conds.tam == 0) falharPre("'#senao' sem '#se'", @t);
+                BlocoCond* topo = conds.ultimo();
+                se(topo.temSenao) falharPre("'#senao' inesperado", @t);
+                pos++;
+                se(t.tipo == TipoToken.PRE_SENAO) {
+                    topo.temSenao = verdade;
+                    ativo = topo.paiAtivo && !topo.tomou;
+                } senao {
+                    bool cond = este.lerCondicao(entrada, @pos, @t);
+                    ativo = topo.paiAtivo && !topo.tomou && cond;
+                    se(ativo) topo.tomou = verdade;
+                }
+                continue;
+            }
+            se(t.tipo == TipoToken.PRE_FIM) {
+                se(conds.tam == 0) falharPre("'#sefim' sem '#se'", @t);
+                BlocoCond* topo = conds.ultimo();
+                ativo = topo.paiAtivo;
+                conds.pop();
+                pos++;
+                continue;
+            }
+            se(!ativo) {
+                pos++;
+                continue;
+            }
+            se(t.tipo == TipoToken.MACRO) {
+                pos = este.lerMacro(entrada, pos);
+                continue;
+            }
+            se(t.tipo == TipoToken.MACROFIM) falharPre("'#macrofim' sem '#macro'", @t);
+            se(t.tipo == TipoToken.MACRORM) {
+                se(!tokenEh(entrada, pos + 1, TipoToken.IDENTIFICADOR)) falharPre("esperado nome da macro após '#macrorm'", @t);
+                int i = este.buscar(entrada.dados[pos + 1].valor);
+                se(i < 0) falharPre("macro não está definida", @t);
+                este.macros.rm(i);
+                pos += 2;
+                continue;
+            }
+            se(t.tipo == TipoToken.ESPACO || t.tipo == TipoToken.CLASSE || t.tipo == TipoToken.INTERFACE) {
+                se(tokenEh(entrada, pos + 1, TipoToken.IDENTIFICADOR)) escopoPendente = entrada.dados[pos + 1].valor;
+            } senao se(t.tipo == TipoToken.PONTO_VIRGULA) {
+                escopoPendente = nulo;
+            } senao se(t.tipo == TipoToken.ABRE_CHAVE) {
+                profundidade++;
+                se(escopoPendente != nulo) {
+                    escopos.add(escopoPendente);
+                    profEscopos.add(profundidade);
+                    escopoPendente = nulo;
+                }
+            } senao se(t.tipo == TipoToken.FECHA_CHAVE) {
+                se(profEscopos.tam > 0 && profEscopos.dados[profEscopos.tam - 1] == profundidade) {
+                    escopos.pop();
+                    profEscopos.pop();
+                }
+                profundidade--;
+            }
+            car* escopo = escopos.tam == 0 ? "" : escopos.dados[escopos.tam - 1];
+            se(t.tipo == TipoToken.ENUM) {
+                este.expandirCorpoEnum(entrada, pos);
+                este.registrarEnum(entrada, pos, escopo);
+            }
+            se(t.tipo == TipoToken.INCLUIR && tokenEh(entrada, pos + 1, TipoToken.TEXTO)) {
+                este.varrerInclusao(entrada.dados[pos + 1].valor, diretorio);
+                saida.add(t);
+                saida.add(entrada.dados[pos + 1]);
+                pos += 2;
+                continue;
+            }
+            se(t.tipo == TipoToken.IDENTIFICADOR) {
+                longo valor;
+                int consumidos = 0;
+                se(este.buscarConstanteEnum(entrada, pos, escopo, @valor, @consumidos)) {
+                    Acumulador* a = novo Acumulador;
+                    a.add_longo(valor);
+                    t.valor = a.texto();
+                    t.tipo = TipoToken.NUMERO;
+                    saida.add(t);
+                    pos += consumidos;
+                    continue;
+                }
+                se(este.ehEnumComoTipo(entrada, pos, escopo, @consumidos)) {
+                    t.valor = "int";
+                    t.tipo = TipoToken.INT;
+                    saida.add(t);
+                    pos += consumidos;
+                    continue;
+                }
+                int indice = este.buscar(t.valor);
+                se(indice >= 0) {
+                    Macro* m = este.macros.dados + indice;
+                    se(m.comParametros) {
+                        // o resultado entra no lugar do uso e é lido de novo
+                        int fim = pos;
+                        Vetor<Token> expansao;
+                        se(este.expandirUso(entrada, @fim, @t, @expansao)) {
+                            entrada.rmFaixa(pos, fim);
+                            entrada.inserirVetor(pos, @expansao);
+                            continue;
+                        }
+                    } senao {
+                        este.pilha.add(t.valor);
+                        este.expandir(@m.corpo, @t, saida);
+                        este.pilha.pop();
+                        pos++;
+                        continue;
+                    }
+                }
+            }
+            saida.add(t);
+            pos++;
+        }
+        se(conds.tam > 0) {
+            BlocoCond* aberto = conds.ultimo();
+            falharPre("'#se' sem '#sefim'", @aberto.origem);
+        }
+        retorne este.juntarTextos(saida);
+    }
+
+    // "(NOME)" ou "(!NOME)"
+    bool lerCondicao(Vetor<Token>* e, int* pos, Token* diretiva) {
+        int i = pos[0];
+        car* formato = "esperado '(NOME)' ou '(!NOME)' após a diretiva";
+        se(!tokenEh(e, i, TipoToken.ABRE_PARENTESE)) falharPre(formato, diretiva);
+        i++;
+        bool nega = tokenEh(e, i, TipoToken.EXCLAMACAO);
+        se(nega) i++;
+        se(!tokenEh(e, i, TipoToken.IDENTIFICADOR) || !tokenEh(e, i + 1, TipoToken.FECHA_PARENTESE)) falharPre(formato, diretiva);
+        bool definido = este.buscar(e.dados[i].valor) >= 0;
+        pos[0] = i + 2;
+        retorne definido != nega;
+    }
+
+    // "#macro NOME corpo #macrofim". Devolve a posição depois do #macrofim
+    int lerMacro(Vetor<Token>* e, int pos) {
+        Token origem = e.dados[pos];
+        pos++;
+        se(!tokenEh(e, pos, TipoToken.IDENTIFICADOR)) falharPre("esperado nome da macro após '#macro'", @origem);
+        Token nome = e.dados[pos];
+        pos++;
+        Macro m;
+        m.nome = nome.valor;
+        m.comParametros = este.lerParametros(e, @pos, @nome, @m.parametros);
+        enq(verdade) {
+            se(pos >= e.tam || e.dados[pos].tipo == TipoToken.FIM_ARQUIVO) falharPre("macro não foi fechada: falta '#macrofim'", @origem);
+            TipoToken tipo = e.dados[pos].tipo;
+            se(tipo == TipoToken.MACRO || tipo == TipoToken.MACRORM) falharPre("diretiva de macro dentro de macro", @origem);
+            se(tipo == TipoToken.MACROFIM) pare;
+            m.corpo.add(e.dados[pos]);
+            pos++;
+        }
+        este.registrar(@m, @origem);
+        retorne pos + 1;
+    }
+
+    // só é lista de parâmetros se o '(' está colado no nome
+    bool lerParametros(Vetor<Token>* e, int* pos, Token* nome, Vetor<car*>* params) {
+        int i = pos[0];
+        se(!tokenEh(e, i, TipoToken.ABRE_PARENTESE)) retorne falso;
+        Token* abre = e.dados + i;
+        se(abre.linha != nome.linha || abre.coluna != nome.coluna + textam(nome.valor)) retorne falso;
+        i++;
+        Vetor<car*> lidos;
+        enq(!tokenEh(e, i, TipoToken.FECHA_PARENTESE)) {
+            se(!tokenEh(e, i, TipoToken.IDENTIFICADOR)) retorne falso;
+            se(buscarCar(@lidos, e.dados[i].valor) >= 0) falharPre("parâmetro repetido na macro", nome);
+            lidos.add(e.dados[i].valor);
+            i++;
+            se(tokenEh(e, i, TipoToken.VIRGULA)) i++;
+            senao se(!tokenEh(e, i, TipoToken.FECHA_PARENTESE)) retorne falso;
+        }
+        params.addVetor(@lidos);
+        pos[0] = i + 1;
+        retorne verdade;
+    }
+
+    // copia o corpo pra "saida", expandindo o que houver dentro. Os tokens ganham a posição do uso
+    nulo expandir(Vetor<Token>* corpo, Token* uso, Vetor<Token>* saida) {
+        int i = 0;
+        enq(i < corpo.tam) {
+            Token t = corpo.dados[i];
+            se(t.tipo == TipoToken.IDENTIFICADOR && este.buscar(t.valor) >= 0 && este.expandirUso(corpo, @i, uso, saida)) continue;
+            t.linha = uso.linha;
+            t.coluna = uso.coluna;
+            t.tam = uso.tam;
+            t.arquivo = uso.arquivo;
+            saida.add(t);
+            i++;
+        }
+    }
+
+    // falso(sem mexer em "pos") se a macro tem parâmetros e não vem '('
+    bool expandirUso(Vetor<Token>* fonte, int* pos, Token* uso, Vetor<Token>* saida) {
+        Token nome = fonte.dados[pos[0]];
+        Macro* m = este.macros.dados + este.buscar(nome.valor);
+        int fim = pos[0] + 1;
+        Vetor<ArgumentoMacro> args;
+        se(m.comParametros) {
+            se(!tokenEh(fonte, fim, TipoToken.ABRE_PARENTESE)) retorne falso;
+            este.lerArgumentos(fonte, @fim, @nome, @args);
+            se(args.tam != m.parametros.tam) falharPre("número de argumentos errado na macro", @nome);
+        }
+        se(buscarCar(@este.pilha, nome.valor) >= 0) falharPre("macro se referencia a si mesma", uso);
+        Vetor<ArgumentoMacro> expandidos;
+        por(int i = 0; i < args.tam; i++) {
+            ArgumentoMacro* original = args.dados + i;
+            ArgumentoMacro expandido;
+            este.expandir(@original.tokens, uso, @expandido.tokens);
+            expandidos.addMover(expandido);
+        }
+        este.pilha.add(nome.valor);
+        se(m.comParametros) {
+            Vetor<Token> corpo;
+            este.substituir(m, @args, @expandidos, @corpo);
+            este.expandir(@corpo, uso, saida);
+        } senao {
+            este.expandir(@m.corpo, uso, saida);
+        }
+        este.pilha.pop();
+        pos[0] = fim;
+        retorne verdade;
+    }
+
+    // "pos" no '('. Separa por ',' fora de parênteses e termina depois do ')'
+    nulo lerArgumentos(Vetor<Token>* fonte, int* pos, Token* nome, Vetor<ArgumentoMacro>* args) {
+        int prof = 0;
+        int i = pos[0] + 1;
+        ArgumentoMacro atual;
+        enq(verdade) {
+            se(i >= fonte.tam || fonte.dados[i].tipo == TipoToken.FIM_ARQUIVO) falharPre("uso de macro não foi fechado: falta ')'", nome);
+            Token t = fonte.dados[i];
+            se(t.tipo == TipoToken.ABRE_PARENTESE) {
+                prof++;
+            } senao se(t.tipo == TipoToken.FECHA_PARENTESE) {
+                se(prof == 0) pare;
+                prof--;
+            } senao se(t.tipo == TipoToken.VIRGULA && prof == 0) {
+                args.addMover(atual);
+                i++;
+                continue;
+            }
+            atual.tokens.add(t);
+            i++;
+        }
+        se(args.tam > 0 || atual.tokens.tam > 0) args.addMover(atual);
+        pos[0] = i + 1;
+    }
+
+    // troca os parâmetros. "__TEXTO(p)" vira o texto do argumento
+    nulo substituir(Macro* m, Vetor<ArgumentoMacro>* args, Vetor<ArgumentoMacro>* expandidos, Vetor<Token>* saida) {
+        por(int i = 0; i < m.corpo.tam; i++) {
+            Token t = m.corpo.dados[i];
+            se(t.tipo != TipoToken.IDENTIFICADOR) {
+                saida.add(t);
+                continue;
+            }
+            se(texcomp(t.valor, "__TEXTO")) {
+                int p = -1;
+                se(tokenEh(@m.corpo, i + 1, TipoToken.ABRE_PARENTESE) && tokenEh(@m.corpo, i + 2, TipoToken.IDENTIFICADOR) && tokenEh(@m.corpo, i + 3, TipoToken.FECHA_PARENTESE)) {
+                    p = buscarCar(@m.parametros, m.corpo.dados[i + 2].valor);
+                }
+                se(p < 0) falharPre("'__TEXTO' espera um parâmetro da macro", @t);
+                ArgumentoMacro* a = args.dados + p;
+                se(a.tokens.tam != 1) falharPre("'__TEXTO' espera um argumento de um token só", @t);
+                Token texto = a.tokens.dados[0];
+                texto.tipo = TipoToken.TEXTO;
+                saida.add(texto);
+                i += 3;
+                continue;
+            }
+            int p = buscarCar(@m.parametros, t.valor);
+            se(p >= 0) {
+                ArgumentoMacro* a = expandidos.dados + p;
+                saida.addVetor(@a.tokens);
+            } senao {
+                saida.add(t);
+            }
+        }
+    }
+
+    nulo expandirCorpoEnum(Vetor<Token>* e, int pos) {
+        int i = pos + 1;
+        se(tokenEh(e, i, TipoToken.IDENTIFICADOR)) i++;
+        se(!tokenEh(e, i, TipoToken.ABRE_CHAVE)) retorne;
+        i++;
+        enq(i < e.tam && e.dados[i].tipo != TipoToken.FECHA_CHAVE && e.dados[i].tipo != TipoToken.FIM_ARQUIVO) {
+            se(e.dados[i].tipo == TipoToken.IDENTIFICADOR && este.buscar(e.dados[i].valor) >= 0) {
+                Token uso = e.dados[i];
+                int fim = i;
+                Vetor<Token> expansao;
+                se(este.expandirUso(e, @fim, @uso, @expansao)) {
+                    e.rmFaixa(i, fim);
+                    e.inserirVetor(i, @expansao);
+                    continue;
+                }
+            }
+            i++;
+        }
+    }
+
+    // guarda "Nome.A"(ou "Espaco.Nome.A") sem consumir token
+    nulo registrarEnum(Vetor<Token>* e, int pos, car* escopo) {
+        int i = pos + 1;
+        se(!tokenEh(e, i, TipoToken.IDENTIFICADOR)) retorne;
+        car* prefixo = e.dados[i].valor;
+        se(escopo[0] != 0) prefixo = juntarNomes(escopo, prefixo);
+        se(buscarCar(@este.nomesEnum, prefixo) < 0) este.nomesEnum.add(prefixo);
+        i++;
+        se(!tokenEh(e, i, TipoToken.ABRE_CHAVE)) retorne;
+        i++;
+        longo proximo = 0;
+        enq(tokenEh(e, i, TipoToken.IDENTIFICADOR)) {
+            Token nome = e.dados[i];
+            car* chave = juntarNomes(prefixo, nome.valor);
+            i++;
+            se(tokenEh(e, i, TipoToken.IGUAL)) {
+                i++;
+                se(!tokenEh(e, i, TipoToken.NUMERO)) retorne;
+                proximo = Numeros.valorLongo(e.dados[i].valor, 0);
+                i++;
+            }
+            int indice = buscarCar(@este.constantesEnum, chave);
+            se(indice < 0) {
+                este.constantesEnum.add(chave);
+                este.valoresEnum.add(proximo);
+            } senao se(este.valoresEnum.dados[indice] != proximo) {
+                falharPre("constante do enum redefinida com valor diferente", @nome);
+            }
+            proximo++;
+            se(tokenEh(e, i, TipoToken.VIRGULA)) i++;
+        }
+    }
+
+    bool ehEnumComoTipo(Vetor<Token>* e, int pos, car* escopo, int* consumidos) {
+        se(este.nomesEnum.tam == 0) retorne falso;
+        se(tokenEh(e, pos - 1, TipoToken.ENUM) || tokenEh(e, pos - 1, TipoToken.PONTO)) retorne falso;
+        car* nome = e.dados[pos].valor;
+        se(tokenEh(e, pos + 1, TipoToken.PONTO)) {
+            se(!tokenEh(e, pos + 2, TipoToken.IDENTIFICADOR) || tokenEh(e, pos + 3, TipoToken.PONTO)) retorne falso;
+            se(buscarCar(@este.nomesEnum, juntarNomes(nome, e.dados[pos + 2].valor)) < 0) retorne falso;
+            consumidos[0] = 3;
+            retorne verdade;
+        }
+        bool achou = buscarCar(@este.nomesEnum, nome) >= 0;
+        se(!achou && escopo[0] != 0) achou = buscarCar(@este.nomesEnum, juntarNomes(escopo, nome)) >= 0;
+        se(achou) consumidos[0] = 1;
+        retorne achou;
+    }
+
+    bool buscarConstanteEnum(Vetor<Token>* e, int pos, car* escopo, longo* valor, int* consumidos) {
+        se(este.constantesEnum.tam == 0) retorne falso;
+        se(!tokenEh(e, pos + 1, TipoToken.PONTO) || !tokenEh(e, pos + 2, TipoToken.IDENTIFICADOR)) retorne falso;
+        car* curta = juntarNomes(e.dados[pos].valor, e.dados[pos + 2].valor);
+        se(tokenEh(e, pos + 3, TipoToken.PONTO) && tokenEh(e, pos + 4, TipoToken.IDENTIFICADOR)) {
+            int q = buscarCar(@este.constantesEnum, juntarNomes(curta, e.dados[pos + 4].valor));
+            se(q >= 0) {
+                valor[0] = este.valoresEnum.dados[q];
+                consumidos[0] = 5;
+                retorne verdade;
+            }
+        }
+        int indice = buscarCar(@este.constantesEnum, curta);
+        se(indice < 0 && escopo[0] != 0) indice = buscarCar(@este.constantesEnum, juntarNomes(escopo, curta));
+        se(indice < 0) retorne falso;
+        valor[0] = este.valoresEnum.dados[indice];
+        consumidos[0] = 3;
+        retorne verdade;
+    }
+
+    Vetor<Token>* juntarTextos(Vetor<Token>* e) {
+        Vetor<Token>* r = novo Vetor<Token>();
+        por(int i = 0; i < e.tam; i++) {
+            Token t = e.dados[i];
+            se(t.tipo == TipoToken.TEXTO && r.tam > 0) {
+                Token* ultimo = r.ultimo();
+                se(ultimo.tipo == TipoToken.TEXTO) {
+                    ultimo.valor = texjuntar(ultimo.valor, t.valor);
+                    continue;
+                }
+            }
+            r.add(t);
+        }
+        retorne r;
+    }
+
+    // lê o incluído só pra registrar as macros. Quem reporta arquivo que não abre é o CarregadorBiblis
+    nulo varrerInclusao(car* caminho, car* diretorio) {
+        car* absoluto = resolverCaminhoInclusao(caminho, diretorio, este.raizBiblis);
+        se(buscarCar(@este.arquivosVistos, absoluto) >= 0) retorne;
+        este.arquivosVistos.add(absoluto);
+        car* conteudo = Arquivo.lerTudo(absoluto, nulo);
+        se(conteudo == nulo) retorne;
+        Lexer lexer = { conteudo, RegistroFontes.registrar(absoluto, conteudo, verdade) };
+        este.processar(lexer.tokenizar(), pastaDe(absoluto));
     }
 }

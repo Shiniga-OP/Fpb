@@ -317,6 +317,7 @@ public:
     void reservarNoFrame(int bytes, int slot, std::vector<ComandoIR>& saida);
     void copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
     ArgumentoIR criarCopiaEspaco(const ArgumentoIR& origem, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx);
+    void zerarAntesDeCopiar(const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida);
 
     // === gerador_globais.h ===
     void registrarGlobaisDeclaradas(const Programa& programa);

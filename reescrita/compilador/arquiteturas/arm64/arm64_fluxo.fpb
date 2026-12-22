@@ -1,0 +1,83 @@
+// compilador/arquiteturas/arm64/arm64_fluxo.fpb
+#incluir "arm64.fpb"
+
+// salto condicional invertido: "se a condição for FALSA, salta"
+car* ARM64.mnemonicoSaltoSeFalso(int operador, bool flutuante) {
+    // fcmp com NaN tem que cair em "falso", menos no "!=": por isso < e <= usam pl e hi
+    se(flutuante && operador == OperadorComparacao.MENOR) retorne "b.pl";
+    se(flutuante && operador == OperadorComparacao.MENOR_IGUAL) retorne "b.hi";
+    escolher(operador) {
+        caso OperadorComparacao.IGUAL: retorne "b.ne";
+        caso OperadorComparacao.DIFERENTE: retorne "b.eq";
+        caso OperadorComparacao.MAIOR: retorne "b.le";
+        caso OperadorComparacao.MENOR: retorne "b.ge";
+        caso OperadorComparacao.MAIOR_IGUAL: retorne "b.lt";
+    }
+    retorne "b.gt";
+}
+
+nulo ARM64.emitirSe(Acumulador* s, InstrucaoSe* instrucao) {
+    int id = contadorRotulos++;
+    emitirComparacao(s, instrucao.esquerda, instrucao.direita);
+    car* salto = mnemonicoSaltoSeFalso(instrucao.operador, instrucao.esquerda.ehFlutuante);
+    car* alvo = instrucao.temSenao ? "senao" : "fim";
+    s.addf("%t _se_%t_%i\n\n", salto, alvo, id);
+    emitirBlocoComandos(s, instrucao.entao);
+    se(instrucao.temSenao) {
+        s.addf("b _se_fim_%i\n\n_se_senao_%i:\n", id, id);
+        emitirBlocoComandos(s, instrucao.senaoCorpo);
+    }
+    s.addf("_se_fim_%i:\n\n", id);
+}
+
+// os comandos da condição são reemitidos a cada volta: a condição depende do que o corpo muda
+nulo ARM64.emitirEnquanto(Acumulador* s, InstrucaoEnquanto* instrucao) {
+    int id = contadorRotulos++;
+    s.addf("_enquanto_topo_%i:\n", id);
+    emitirBlocoComandos(s, instrucao.comandosCondicao);
+    emitirComparacao(s, instrucao.esquerda, instrucao.direita);
+    car* salto = mnemonicoSaltoSeFalso(instrucao.operador, instrucao.esquerda.ehFlutuante);
+    s.addf("%t _enquanto_fim_%i\n\n", salto, id);
+
+    lacos.add(id);
+    emitirBlocoComandos(s, instrucao.corpo);
+    lacos.pop();
+
+    s.addf("_enquanto_continue_%i:\n", id);
+    emitirBlocoComandos(s, instrucao.passo);
+    s.addf("b _enquanto_topo_%i\n_enquanto_fim_%i:\n\n", id, id);
+}
+
+nulo ARM64.emitirRetorne(Acumulador* s, InstrucaoRetorne* instrucao) {
+    se(instrucao.temValor) {
+        ArgumentoIR* valor = instrucao.valor;
+        se(funcaoAtual.retornoFlutuante) {
+            emitirCarregarValorEm(s, "x9", valor);
+            se(funcaoAtual.retornoLargura == 4) s.add_tex("fmov s0, w9\n");
+            senao s.add_tex("fmov d0, x9\n");
+        } senao se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
+            emitirEnderecoSimbolo(s, "x0", valor.simbolo.dados, valor.ehFuncao);
+        } senao {
+            emitirCarregarValorEm(s, "x0", valor);
+        }
+    }
+    // "inicio" não tem epílogo: o retorne encerra o processo com o valor de x0
+    se(funcaoAtual.ehInicio && !funcaoAtual.ehNua) {
+        se(!instrucao.temValor) s.add_tex("mov x0, #0\n");
+        s.addf("mov x8, #%l\nsvc #0\n\n", numSistema(ChamadaSistemaId.SAIR_GRUPO));
+        retorne;
+    }
+    s.addf("b _fim_%t\n\n", funcaoAtual.nome.dados);
+}
+
+nulo ARM64.emitirComparacao(Acumulador* s, ArgumentoIR* esquerda, ArgumentoIR* direita) {
+    se(esquerda.ehFlutuante) {
+        emitirCarregarFlutuantes(s, esquerda, direita);
+        se(esquerda.larguraBytes == 8) s.add_tex("fcmp d16, d17\n");
+        senao s.add_tex("fcmp s16, s17\n");
+        retorne;
+    }
+    emitirCarregarValorEmComLargura(s, "x9", esquerda, 8);
+    emitirCarregarValorEmComLargura(s, "x10", direita, 8);
+    s.add_tex("cmp x9, x10\n");
+}

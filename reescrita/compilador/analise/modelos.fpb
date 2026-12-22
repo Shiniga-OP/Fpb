@@ -1,0 +1,601 @@
+// compilador/analise/modelos.fpb
+#incluir "~vetores.fpb"
+#incluir "~texs.fpb"
+#incluir "~acumulador.fpb"
+#incluir "../entrada/config.fpb"
+#incluir "../entrada/diagnostico.fpb"
+#incluir "preprocessador.fpb"
+
+// classe ou função com "<A, B>"
+#classe ModeloClasse {
+    car* nome;
+    Vetor<car*> parametros;
+    // a declaração sem o "<A, B>", até o "}" final
+    Vetor<Token> corpo;
+}
+
+#classe ModeloMetodo {
+    car* classe;
+    ModeloClasse* modelo;
+}
+
+// um "x.nome<A>(...)" já reescrito, esperando as classes que têm o método "nome"
+#classe PedidoMetodo {
+    // o que vem antes do '.', ou vazio
+    car* receptor;
+    car* nome;
+    car* nomeGerado;
+    Vetor<Vetor<Token>*> args;
+    Token uso;
+}
+
+// método já expandido, esperando entrar na classe
+#classe MetodoPronto {
+    car* classe;
+    Vetor<Token>* tokens;
+}
+
+Token novoIdentificador(car* nome, Token* base) {
+    Token t = base[0];
+    t.tipo = TipoToken.IDENTIFICADOR;
+    t.valor = nome;
+    retorne t;
+}
+
+// copia pra "corpo" os tokens de "j" até o "}" que fecha o primeiro "{". Devolve a posição seguinte
+int copiarBloco(Vetor<Token>* entrada, int j, ModeloClasse* m) {
+    int chaves = 0;
+    bool abriu = falso;
+    enq(j < entrada.tam && !tokenEh(entrada, j, TipoToken.FIM_ARQUIVO)) {
+        se(tokenEh(entrada, j, TipoToken.ABRE_CHAVE)) {
+            chaves++;
+            abriu = verdade;
+        } senao se(tokenEh(entrada, j, TipoToken.FECHA_CHAVE)) {
+            chaves--;
+        }
+        m.corpo.add(entrada.dados[j]);
+        j++;
+        se(abriu && chaves == 0) pare;
+    }
+    se(!abriu || chaves != 0) falhar("modelo '%t' não foi fechado", m.nome);
+    retorne j;
+}
+
+// verdade se t[i] começa "nome<A, B>(...) {": "abre" fica no '('
+bool ehModeloFuncao(Vetor<Token>* t, int i, Vetor<car*>* params, int* abre) {
+    params.limpar();
+    se(!tokenEh(t, i, TipoToken.IDENTIFICADOR) || !tokenEh(t, i + 1, TipoToken.MENOR)) retorne falso;
+    int j = i + 2;
+    enq(tokenEh(t, j, TipoToken.IDENTIFICADOR)) {
+        params.add(t.dados[j].valor);
+        j++;
+        se(!tokenEh(t, j, TipoToken.VIRGULA)) pare;
+        j++;
+    }
+    se(params.tam == 0 || !tokenEh(t, j, TipoToken.MAIOR) || !tokenEh(t, j + 1, TipoToken.ABRE_PARENTESE)) retorne falso;
+    abre[0] = j + 1;
+    int parenteses = 0;
+    por(int k = j + 1; k + 1 < t.tam; k++) {
+        se(tokenEh(t, k, TipoToken.ABRE_PARENTESE)) parenteses++;
+        senao se(tokenEh(t, k, TipoToken.FECHA_PARENTESE)) parenteses--;
+        se(parenteses == 0) retorne tokenEh(t, k + 1, TipoToken.ABRE_CHAVE);
+    }
+    retorne falso;
+}
+
+// índice onde começa o tipo de retorno que termina em r[fim - 1]
+int inicioDoRetorno(Vetor<Token>* r, int fim) {
+    int i = fim;
+    se(tokenEh(r, i - 1, TipoToken.VEZES)) i--;
+    se(tokenEh(r, i - 1, TipoToken.MAIOR) || tokenEh(r, i - 1, TipoToken.MAIOR_MAIOR)) {
+        int niveis = 0;
+        enq(i > 0) {
+            i--;
+            se(tokenEh(r, i, TipoToken.MAIOR)) niveis++;
+            senao se(tokenEh(r, i, TipoToken.MAIOR_MAIOR)) niveis += 2;
+            senao se(tokenEh(r, i, TipoToken.MENOR)) niveis--;
+            se(niveis == 0) pare;
+        }
+    }
+    se(i > 0) i--;
+    se(tokenEh(r, i - 1, TipoToken.FINAL)) i--;
+    retorne i;
+}
+
+// move r[inicio..] pro corpo do modelo
+nulo moverFim(Vetor<Token>* r, int inicio, ModeloClasse* m) {
+    por(int i = inicio; i < r.tam; i++) m.corpo.add(r.dados[i]);
+    r.rmFaixa(inicio, r.tam);
+}
+
+bool abreClasse(Vetor<Token>* t, int i) {
+    retorne (tokenEh(t, i, TipoToken.CLASSE) || tokenEh(t, i, TipoToken.ESPACO)) && tokenEh(t, i + 1, TipoToken.IDENTIFICADOR);
+}
+
+#classe Expansor {
+    Vetor<ModeloClasse*> modelos;
+    Vetor<ModeloMetodo*> metodos;
+    Vetor<PedidoMetodo*> pedidos;
+    Vetor<car*> nomesMetodos;
+    Vetor<car*> classes;
+    Vetor<MetodoPronto*> metodosProntos;
+    Vetor<car*> instanciados;
+    Vetor<Vetor<Token>*> fila;
+
+    ModeloClasse* buscarModelo(car* nome) {
+        por(int i = 0; i < este.modelos.tam; i++) {
+            ModeloClasse* m = este.modelos.dados[i];
+            se(texcomp(m.nome, nome)) retorne m;
+        }
+        retorne nulo;
+    }
+
+    bool ehNomeMetodo(car* nome) {
+        retorne buscarCar(@este.nomesMetodos, nome) >= 0;
+    }
+
+    // anota o nome dos métodos genéricos, inclusive os de classes genéricas ainda não instanciadas
+    nulo anotarNomesMetodos(Vetor<Token>* t) {
+        Vetor<car*> params;
+        int abre = 0;
+        por(int i = 0; i < t.tam; i++) {
+            se(ehModeloFuncao(t, i, @params, @abre) && !este.ehNomeMetodo(t.dados[i].valor)) este.nomesMetodos.add(t.dados[i].valor);
+        }
+    }
+
+    // tira os métodos genéricos de dentro das classes de "entrada" e guarda em "metodos"
+    Vetor<Token>* extrairMetodos(Vetor<Token>* entrada) {
+        Vetor<Token>* resto = novo Vetor<Token>();
+        Vetor<car*> params;
+        car* classe = nulo;
+        car* pendente = nulo;
+        int profundidade = 0;
+        int profundidadeClasse = 0;
+        int i = 0;
+        enq(i < entrada.tam) {
+            int abre = 0;
+            se(classe != nulo && profundidade == profundidadeClasse && ehModeloFuncao(entrada, i, @params, @abre)) {
+                ModeloMetodo* mm = novo ModeloMetodo;
+                mm.classe = classe;
+                mm.modelo = novo ModeloClasse;
+                mm.modelo.nome = entrada.dados[i].valor;
+                mm.modelo.parametros.addVetor(@params);
+                int inicio = inicioDoRetorno(resto, resto.tam);
+                enq(tokenEh(resto, inicio - 1, TipoToken.ESTATICO) || tokenEh(resto, inicio - 1, TipoToken.FINAL)) inicio--;
+                moverFim(resto, inicio, mm.modelo);
+                mm.modelo.corpo.add(entrada.dados[i]);
+                i = copiarBloco(entrada, abre, mm.modelo);
+                este.metodos.add(mm);
+                continue;
+            }
+            se(abreClasse(entrada, i)) {
+                pendente = entrada.dados[i + 1].valor;
+                este.classes.add(pendente);
+            } senao se(tokenEh(entrada, i, TipoToken.ABRE_CHAVE)) {
+                profundidade++;
+                se(pendente != nulo) {
+                    classe = pendente;
+                    profundidadeClasse = profundidade;
+                    pendente = nulo;
+                }
+            } senao se(tokenEh(entrada, i, TipoToken.FECHA_CHAVE)) {
+                se(profundidade == profundidadeClasse) classe = nulo;
+                profundidade--;
+            }
+            resto.add(entrada.dados[i]);
+            i++;
+        }
+        retorne resto;
+    }
+
+    // tira as classes e funções genéricas do fluxo e guarda em "modelos"
+    Vetor<Token>* extrairModelos(Vetor<Token>* entrada) {
+        Vetor<Token>* resto = novo Vetor<Token>();
+        Vetor<car*> params;
+        int profundidade = 0;
+        int i = 0;
+        enq(i < entrada.tam) {
+            int abre = 0;
+            se(profundidade == 0 && ehModeloFuncao(entrada, i, @params, @abre)) {
+                ModeloClasse* m = novo ModeloClasse;
+                m.nome = entrada.dados[i].valor;
+                m.parametros.addVetor(@params);
+                moverFim(resto, inicioDoRetorno(resto, resto.tam), m);
+                m.corpo.add(entrada.dados[i]);
+                i = copiarBloco(entrada, abre, m);
+                este.modelos.add(m);
+                continue;
+            }
+            bool ehClasse = tokenEh(entrada, i, TipoToken.CLASSE) && tokenEh(entrada, i + 1, TipoToken.IDENTIFICADOR) && tokenEh(entrada, i + 2, TipoToken.MENOR);
+            se(!ehClasse) {
+                se(tokenEh(entrada, i, TipoToken.ABRE_CHAVE)) profundidade++;
+                senao se(tokenEh(entrada, i, TipoToken.FECHA_CHAVE)) profundidade--;
+                resto.add(entrada.dados[i]);
+                i++;
+                continue;
+            }
+            ModeloClasse* m = novo ModeloClasse;
+            m.nome = entrada.dados[i + 1].valor;
+            m.corpo.add(entrada.dados[i]);
+            m.corpo.add(entrada.dados[i + 1]);
+            int j = i + 3;
+            enq(verdade) {
+                se(!tokenEh(entrada, j, TipoToken.IDENTIFICADOR)) falhar("esperado nome do parâmetro de tipo em '%t'", m.nome);
+                m.parametros.add(entrada.dados[j].valor);
+                j++;
+                se(!tokenEh(entrada, j, TipoToken.VIRGULA)) pare;
+                j++;
+            }
+            se(!tokenEh(entrada, j, TipoToken.MAIOR)) falhar("esperado '>' após os parâmetros de tipo de '%t'", m.nome);
+            i = copiarBloco(entrada, j + 1, m);
+            este.modelos.add(m);
+        }
+        retorne resto;
+    }
+
+    // lê um tipo em t[j]: palavra de tipo ou nome(com <...> se for modelo), mais "*" opcional.
+    // "tipo" recebe os tokens e "parte" o pedaço do nome gerado
+    bool lerTipo(Vetor<Token>* t, int* pos, Vetor<Token>* tipo, Acumulador* parte) {
+        int j = pos[0];
+        se(j >= t.tam) retorne falso;
+        Token atual = t.dados[j];
+        se(ehTokenTipoValor(atual.tipo)) {
+            tipo.add(atual);
+            parte.add_tex(atual.valor);
+            j++;
+        } senao se(atual.tipo == TipoToken.IDENTIFICADOR) {
+            se(tokenEh(t, j + 1, TipoToken.MENOR) && este.buscarModelo(atual.valor) != nulo) {
+                car* gerado = este.lerUso(t, @j);
+                se(gerado == nulo) retorne falso;
+                tipo.add(novoIdentificador(gerado, @atual));
+                parte.add_tex(gerado);
+            } senao {
+                tipo.add(atual);
+                parte.add_tex(atual.valor);
+                j++;
+            }
+        } senao {
+            retorne falso;
+        }
+        se(tokenEh(t, j, TipoToken.VEZES)) {
+            tipo.add(t.dados[j]);
+            parte.add_tex("Ptr");
+            j++;
+        }
+        pos[0] = j;
+        retorne verdade;
+    }
+
+    // t[i] é o nome e t[i + 1] é '<'. Lê os tipos e deixa "fim" depois do '>'. Devolve o nome gerado, ou nulo
+    car* lerArgs(Vetor<Token>* t, int i, int* fim, Vetor<Vetor<Token>*>* args) {
+        Acumulador* nomeGerado = novo Acumulador;
+        nomeGerado.add_tex(t.dados[i].valor);
+        int j = i + 2;
+        enq(verdade) {
+            Vetor<Token>* tipo = novo Vetor<Token>();
+            Acumulador* parte = novo Acumulador;
+            se(!este.lerTipo(t, @j, tipo, parte)) retorne nulo;
+            args.add(tipo);
+            nomeGerado.add_car('_').add_tex(parte.texto());
+            se(!tokenEh(t, j, TipoToken.VIRGULA)) pare;
+            j++;
+        }
+        se(tokenEh(t, j, TipoToken.MAIOR)) {
+            j++;
+        } senao se(tokenEh(t, j, TipoToken.MAIOR_MAIOR)) {
+            // "Par<Lista<int>>": o '>>' vira um '>' que sobra pro modelo de fora
+            Token* resto = t.dados + j;
+            resto.valor = ">";
+            resto.tipo = TipoToken.MAIOR;
+        } senao {
+            retorne nulo;
+        }
+        fim[0] = j;
+        retorne nomeGerado.texto();
+    }
+
+    // uso de classe ou função genérica. Em caso de sucesso, "pos" fica depois do '>'
+    car* lerUso(Vetor<Token>* t, int* pos) {
+        Token nome = t.dados[pos[0]];
+        int fim = 0;
+        Vetor<Vetor<Token>*> args;
+        car* nomeGerado = este.lerArgs(t, pos[0], @fim, @args);
+        se(nomeGerado == nulo) retorne nulo;
+        este.instanciar(este.buscarModelo(nome.valor), nomeGerado, @args, @nome);
+        pos[0] = fim;
+        retorne nomeGerado;
+    }
+
+    // "em 'Vetor' com T = Pessoa*, usado em arquivo:linha:coluna"
+    car* descreverInstancia(ModeloClasse* m, car* rotulo, Vetor<Vetor<Token>*>* args, Token* uso) {
+        Acumulador* texto = novo Acumulador;
+        texto.add_tex("em '").add_tex(rotulo).add_tex("' com ");
+        por(int i = 0; i < args.tam; i++) {
+            se(i > 0) texto.add_tex(", ");
+            texto.add_tex(m.parametros.dados[i]).add_tex(" = ");
+            Vetor<Token>* arg = args.dados[i];
+            por(int k = 0; k < arg.tam; k++) texto.add_tex(arg.dados[k].valor);
+        }
+        ArquivoFonte* fonte = RegistroFontes.obter(uso.arquivo);
+        se(fonte != nulo) texto.add_tex(", usado em ").add_tex(caminhoCurto(fonte.caminho)).add_car(':').add_int(uso.linha).add_car(':').add_int(uso.coluna);
+        retorne texto.texto();
+    }
+
+    nulo instanciar(ModeloClasse* m, car* nomeGerado, Vetor<Vetor<Token>*>* args, Token* uso) {
+        se(buscarCar(@este.instanciados, nomeGerado) >= 0) retorne;
+        este.instanciados.add(nomeGerado);
+        se(tokenEh(@m.corpo, 0, TipoToken.CLASSE)) este.classes.add(nomeGerado);
+        este.fila.add(este.expandir(m, m.nome, nomeGerado, args, uso));
+    }
+
+    // cria os métodos que os pedidos ainda não têm
+    nulo atenderPedidos() {
+        por(int p = 0; p < este.pedidos.tam; p++) {
+            PedidoMetodo* pedido = este.pedidos.dados[p];
+            bool receptorEhClasse = buscarCar(@este.classes, pedido.receptor) >= 0;
+            por(int i = 0; i < este.metodos.tam; i++) {
+                ModeloMetodo* mm = este.metodos.dados[i];
+                se(!texcomp(mm.modelo.nome, pedido.nome) || (receptorEhClasse && !texcomp(mm.classe, pedido.receptor))) continue;
+                car* chave = juntarNomes(mm.classe, pedido.nomeGerado);
+                se(buscarCar(@este.instanciados, chave) >= 0) continue;
+                este.instanciados.add(chave);
+                MetodoPronto* pronto = novo MetodoPronto;
+                pronto.classe = mm.classe;
+                pronto.tokens = este.expandir(mm.modelo, juntarNomes(mm.classe, mm.modelo.nome), pedido.nomeGerado, @pedido.args, @pedido.uso);
+                este.metodosProntos.add(pronto);
+            }
+        }
+    }
+
+    // cada arquivo do modelo ganha um id próprio desta instância: qualquer erro nesses tokens mostra o contexto
+    Token marcar(Token t, Vetor<int>* originais, Vetor<int>* virtuais, car* contexto) {
+        int k = 0;
+        enq(k < originais.tam && originais.dados[k] != t.arquivo) k++;
+        se(k == originais.tam) {
+            originais.add(t.arquivo);
+            virtuais.add(RegistroFontes.registrarInstancia(t.arquivo, contexto));
+        }
+        t.arquivo = virtuais.dados[k];
+        retorne t;
+    }
+
+    // copia o corpo do modelo trocando os parâmetros de tipo pelos argumentos
+    Vetor<Token>* expandir(ModeloClasse* m, car* rotulo, car* nomeGerado, Vetor<Vetor<Token>*>* args, Token* uso) {
+        se(args.tam != m.parametros.tam) {
+            Acumulador* a = novo Acumulador;
+            a.add_tex("o modelo '").add_tex(rotulo).add_tex("' espera ").add_int(m.parametros.tam).add_tex(" tipo(s), mas recebeu ").add_int(args.tam);
+            lancar erroNoToken(ERRO_SEMANTICO, a.texto(), uso, "");
+        }
+        car* contexto = este.descreverInstancia(m, rotulo, args, uso);
+        bool ehClasse = tokenEh(@m.corpo, 0, TipoToken.CLASSE);
+        Vetor<int> originais;
+        Vetor<int> virtuais;
+        Vetor<Token>* expandido = novo Vetor<Token>();
+        por(int i = 0; i < m.corpo.tam; i++) {
+            Token tk = m.corpo.dados[i];
+            se(tk.tipo == TipoToken.IDENTIFICADOR) {
+                int p = buscarCar(@m.parametros, tk.valor);
+                se(p >= 0) {
+                    // o tipo assume a posição do "T": o erro aponta pra dentro do modelo
+                    Vetor<Token>* arg = args.dados[p];
+                    por(int k = 0; k < arg.tam; k++) {
+                        Token t = tk;
+                        t.tipo = arg.dados[k].tipo;
+                        t.valor = arg.dados[k].valor;
+                        expandido.add(este.marcar(t, @originais, @virtuais, contexto));
+                    }
+                    continue;
+                }
+                bool proximoEhMenor = tokenEh(@m.corpo, i + 1, TipoToken.MENOR);
+                bool depoisDePonto = tokenEh(@m.corpo, i - 1, TipoToken.PONTO);
+                bool ehUsoDoNome = ehClasse || tokenEh(@m.corpo, i + 1, TipoToken.ABRE_PARENTESE);
+                se(texcomp(m.nome, tk.valor) && ehUsoDoNome && !proximoEhMenor && !depoisDePonto) {
+                    expandido.add(este.marcar(novoIdentificador(nomeGerado, @tk), @originais, @virtuais, contexto));
+                    continue;
+                }
+            }
+            expandido.add(este.marcar(tk, @originais, @virtuais, contexto));
+        }
+        retorne expandido;
+    }
+
+    // troca cada "Modelo<...>" por "Modelo_..." em "t" e joga o resultado em "saida"
+    nulo reescrever(Vetor<Token>* t, Vetor<Token>* saida) {
+        int i = 0;
+        enq(i < t.tam) {
+            Token atual = t.dados[i];
+            bool abreTipos = atual.tipo == TipoToken.IDENTIFICADOR && tokenEh(t, i + 1, TipoToken.MENOR);
+            bool depoisDePonto = tokenEh(t, i - 1, TipoToken.PONTO);
+            se(abreTipos && este.ehNomeMetodo(atual.valor) && (depoisDePonto || este.buscarModelo(atual.valor) == nulo)) {
+                PedidoMetodo* pedido = novo PedidoMetodo;
+                int j = 0;
+                car* gerado = este.lerArgs(t, i, @j, @pedido.args);
+                // só é uso se vier '(' depois do '>': senão é uma comparação
+                se(gerado != nulo && tokenEh(t, j, TipoToken.ABRE_PARENTESE)) {
+                    pedido.receptor = "";
+                    se(depoisDePonto && saida.tam >= 2) pedido.receptor = saida.dados[saida.tam - 2].valor;
+                    pedido.nome = atual.valor;
+                    pedido.nomeGerado = gerado;
+                    pedido.uso = atual;
+                    este.pedidos.add(pedido);
+                    saida.add(novoIdentificador(gerado, @atual));
+                    i = j;
+                    continue;
+                }
+            }
+            se(abreTipos && este.buscarModelo(atual.valor) != nulo) {
+                int j = i;
+                car* gerado = este.lerUso(t, @j);
+                se(gerado != nulo) {
+                    saida.add(novoIdentificador(gerado, @atual));
+                    i = j;
+                    continue;
+                }
+            }
+            // relido: lerArgs pode ter trocado um ">>" por ">"
+            saida.add(t.dados[i]);
+            i++;
+        }
+    }
+}
+
+// põe "metodo" antes do '}' que fecha a classe "nome". falso se ela não está em "t"
+bool inserirNaClasse(Vetor<Token>* t, car* nome, Vetor<Token>* metodo) {
+    por(int i = 0; i < t.tam; i++) {
+        se(!abreClasse(t, i) || !texcomp(t.dados[i + 1].valor, nome)) continue;
+        int chaves = 0;
+        por(int j = i + 2; j < t.tam; j++) {
+            se(tokenEh(t, j, TipoToken.ABRE_CHAVE)) {
+                chaves++;
+            } senao se(tokenEh(t, j, TipoToken.FECHA_CHAVE)) {
+                chaves--;
+                se(chaves == 0) {
+                    t.inserirVetor(j, metodo);
+                    retorne verdade;
+                }
+            }
+        }
+    }
+    retorne falso;
+}
+
+// põe o método no lugar do protótipo dele, ou antes do '}' da classe. falso se a classe não está em "t"
+bool moverPraClasse(Vetor<Token>* t, car* classe, car* nome, Vetor<Token>* metodo) {
+    por(int i = 0; i < t.tam; i++) {
+        se(!abreClasse(t, i) || !texcomp(t.dados[i + 1].valor, classe)) continue;
+        int chaves = 0;
+        por(int j = i + 2; j < t.tam; j++) {
+            se(tokenEh(t, j, TipoToken.ABRE_CHAVE)) {
+                chaves++;
+            } senao se(tokenEh(t, j, TipoToken.FECHA_CHAVE)) {
+                chaves--;
+                se(chaves == 0) {
+                    t.inserirVetor(j, metodo);
+                    retorne verdade;
+                }
+            } senao se(chaves == 1 && tokenEh(t, j, TipoToken.IDENTIFICADOR) && texcomp(t.dados[j].valor, nome) && tokenEh(t, j + 1, TipoToken.ABRE_PARENTESE)) {
+                int k = j + 1;
+                enq(k + 1 < t.tam && !tokenEh(t, k, TipoToken.FECHA_PARENTESE)) k++;
+                se(!tokenEh(t, k + 1, TipoToken.PONTO_VIRGULA)) continue;
+                int inicio = inicioDoRetorno(t, j);
+                t.rmFaixa(inicio, k + 2);
+                t.inserirVetor(inicio, metodo);
+                retorne verdade;
+            }
+        }
+    }
+    retorne falso;
+}
+
+// "Tipo Classe.metodo(params) { ... }" fora da classe: a definição vai pra dentro da classe, no lugar do protótipo
+nulo moverMetodosExternos(Vetor<Vetor<Token>*>* arquivos) {
+    Vetor<ModeloMetodo*> externos;
+    por(int a = 0; a < arquivos.tam; a++) {
+        Vetor<Token>* t = arquivos.dados[a];
+        Vetor<Token>* resto = novo Vetor<Token>();
+        int profundidade = 0;
+        int i = 0;
+        enq(i < t.tam) {
+            bool ehExterno = profundidade == 0 && tokenEh(t, i, TipoToken.IDENTIFICADOR) && tokenEh(t, i + 1, TipoToken.PONTO) && tokenEh(t, i + 2, TipoToken.IDENTIFICADOR) && tokenEh(t, i + 3, TipoToken.ABRE_PARENTESE);
+            se(ehExterno) {
+                int k = i + 3;
+                int parenteses = 0;
+                enq(k + 1 < t.tam) {
+                    se(tokenEh(t, k, TipoToken.ABRE_PARENTESE)) {
+                        parenteses++;
+                    } senao se(tokenEh(t, k, TipoToken.FECHA_PARENTESE)) {
+                        parenteses--;
+                        se(parenteses == 0) pare;
+                    }
+                    k++;
+                }
+                ehExterno = tokenEh(t, k + 1, TipoToken.ABRE_CHAVE);
+            }
+            se(ehExterno) {
+                ModeloMetodo* externo = novo ModeloMetodo;
+                externo.classe = t.dados[i].valor;
+                externo.modelo = novo ModeloClasse;
+                externo.modelo.nome = t.dados[i + 2].valor;
+                moverFim(resto, inicioDoRetorno(resto, resto.tam), externo.modelo);
+                i = copiarBloco(t, i + 2, externo.modelo);
+                externos.add(externo);
+                continue;
+            }
+            se(tokenEh(t, i, TipoToken.ABRE_CHAVE)) profundidade++;
+            senao se(tokenEh(t, i, TipoToken.FECHA_CHAVE)) profundidade--;
+            resto.add(t.dados[i]);
+            i++;
+        }
+        t.limpar();
+        t.addVetor(resto);
+    }
+
+    por(int e = 0; e < externos.tam; e++) {
+        ModeloMetodo* externo = externos.dados[e];
+        bool achou = falso;
+        por(int a = 0; a < arquivos.tam && !achou; a++) {
+            achou = moverPraClasse(arquivos.dados[a], externo.classe, externo.modelo.nome, @externo.modelo.corpo);
+        }
+        se(!achou) falhar("classe '%t' não encontrada para o método '%t'", externo.classe, externo.modelo.nome);
+    }
+}
+
+// o último de "arquivos" é o principal: todas as instâncias vão pra ele, sem repetir
+nulo expandirModelosTodos(Vetor<Vetor<Token>*>* arquivos) {
+    moverMetodosExternos(arquivos);
+    Expansor* ex = novo Expansor;
+    Vetor<Vetor<Token>*> restos;
+    por(int i = 0; i < arquivos.tam; i++) restos.add(ex.extrairModelos(arquivos.dados[i]));
+    por(int i = 0; i < ex.modelos.tam; i++) {
+        ModeloClasse* m = ex.modelos.dados[i];
+        ex.anotarNomesMetodos(@m.corpo);
+    }
+    por(int i = 0; i < restos.tam; i++) ex.anotarNomesMetodos(restos.dados[i]);
+    se(ex.modelos.tam == 0 && ex.nomesMetodos.tam == 0) retorne;
+    por(int i = 0; i < restos.tam; i++) restos.dados[i] = ex.extrairMetodos(restos.dados[i]);
+    Vetor<Token> fins;
+    Vetor<Vetor<Token>*> saidas;
+    por(int i = 0; i < restos.tam; i++) {
+        Vetor<Token>* resto = restos.dados[i];
+        fins.add(resto.dados[resto.tam - 1]);
+        resto.pop();
+        Vetor<Token>* saida = novo Vetor<Token>();
+        ex.reescrever(resto, saida);
+        saidas.add(saida);
+    }
+    Vetor<Token>* arquivoPrincipal = saidas.dados[saidas.tam - 1];
+    Vetor<MetodoPronto*> reescritos;
+    // as filas crescem durante o laço: uma expansão pode pedir outra
+    int k = 0;
+    int n = 0;
+    enq(verdade) {
+        ex.atenderPedidos();
+        se(k < ex.fila.tam) {
+            Vetor<Token>* expandido = ex.extrairMetodos(ex.fila.dados[k]);
+            k++;
+            ex.reescrever(expandido, arquivoPrincipal);
+        } senao se(n < ex.metodosProntos.tam) {
+            MetodoPronto* pronto = ex.metodosProntos.dados[n];
+            n++;
+            MetodoPronto* reescrito = novo MetodoPronto;
+            reescrito.classe = pronto.classe;
+            reescrito.tokens = novo Vetor<Token>();
+            ex.reescrever(pronto.tokens, reescrito.tokens);
+            reescritos.add(reescrito);
+        } senao {
+            pare;
+        }
+    }
+    por(int i = 0; i < reescritos.tam; i++) {
+        MetodoPronto* metodo = reescritos.dados[i];
+        por(int a = 0; a < saidas.tam; a++) {
+            se(inserirNaClasse(saidas.dados[a], metodo.classe, metodo.tokens)) pare;
+        }
+    }
+    por(int i = 0; i < arquivos.tam; i++) {
+        Vetor<Token>* destino = arquivos.dados[i];
+        destino.limpar();
+        destino.addVetor(saidas.dados[i]);
+        destino.add(fins.dados[i]);
+    }
+}

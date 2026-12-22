@@ -1,0 +1,35 @@
+// compilador/ir/gerador_chamadas.fpb
+#incluir "geradorir.fpb"
+
+nulo GeradorIR.resolverArgumentosChamada(car* nome, Vetor<Expressao>* argumentos, Vetor<ArgumentoIR>* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nome);
+    se(f == nulo) falhar("Função '%t' não foi declarada", nome);
+    se(argumentos.tam != f.parametros.tam) falhar("Número de argumentos errado em '%t'(valor padrão ainda não foi portado)", nome);
+    por(int i = 0; i < argumentos.tam; i++) {
+        TipoVariavel tipo = f.parametros.dados[i].tipo;
+        int largura = larguraDoTipo(tipo);
+        ArgumentoIR valor = resolverExpressao(argumentos.dados + i, saida, ctx);
+        valor = ajustarValor(valor, tipoEhFlutuante(tipo), largura, saida, ctx);
+        // int num parâmetro longo: estende o sinal num slot novo
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && valor.larguraBytes < 8) {
+            int slot = ctx.variaveisLocais.proximoSlot++;
+            empurrarReatribuicao(saida, slot, valor, 8);
+            valor = argumentoSlot(slot, tipo);
+        }
+        destino.add(valor);
+    }
+}
+
+ArgumentoIR GeradorIR.resolverChamadaFuncaoComoValor(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    car* nome = expressao.nomeFuncao.dados;
+    TipoRetorno tipo;
+    se(!funcoesUsuario.buscarTipoRetorno(nome, tipo)) falhar("Função '%t' não foi declarada", nome);
+    se(tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nome);
+    ComandoIR comando = montarChamada(nome);
+    resolverArgumentosChamada(nome, @expressao.argumentosFuncao, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
+    retorne capturarChamada(comando, tipo.tipo, saida, ctx);
+}
+
+nulo GeradorIR.preencherChamadaTabela(ArgumentoIR* objeto, int pos, InstrucaoChamadaFuncaoUsuario* chamada, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'preencherChamadaTabela' ainda não foi portado");
+}

@@ -300,6 +300,18 @@ inline void GeradorIR::copiarEspaco(const ArgumentoIR& origem, const ArgumentoIR
     }
 }
 
+// corpo recém-reservado no frame tem lixo, e o "copiar" do usuário libera o que o destino já tem. Zera os campos próprios, inclusive os com valor padrão
+inline void GeradorIR::zerarAntesDeCopiar(const ArgumentoIR& destino, int idEspaco, std::vector<ComandoIR>& saida) {
+    int total = totalCampos(idEspaco);
+    for(int i = 0; i < total; i++) {
+        if(campoDoIndice(idEspaco, i).tipo == TipoVariavel::ESPACO) continue; // já zerado por emitirGravarTabela
+        int posCampo;
+        TipoVariavel tipoCampo;
+        posicaoDoCampo(idEspaco, campoDoIndice(idEspaco, i).nome.c_str(), &posCampo, &tipoCampo);
+        emitirEscritaCampo(destino, posCampo, tipoCampo, imediatoInt(0), saida);
+    }
+}
+
 // reserva um corpo novo do espaço "idEspaco" na área de arrays do frame de quem chama(mesmo mecanismo de gerarDeclaracaoVariavel),
 // copia o conteúdo de "origem" pra lá e devolve o argumento com o endereço base da cópia. É o que o "Nome x" por valor recebe.
 inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int idEspaco, std::vector<ComandoIR>& saida, ContextoFuncao& ctx) {
@@ -314,6 +326,7 @@ inline ArgumentoIR GeradorIR::criarCopiaEspaco(const ArgumentoIR& origem, int id
     iniciarInternosZerados = true;
     emitirGravarTabela(copia, idEspaco, saida, ctx); // a cópia tem o tipo exato do parâmetro, então a tabela é a dele, não a da origem
     iniciarInternosZerados = zeradosAntes;
+    zerarAntesDeCopiar(copia, idEspaco, saida);
     copiarObjeto(origem, copia, idEspaco, saida, ctx);
     return copia;
 }

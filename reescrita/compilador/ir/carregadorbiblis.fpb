@@ -1,0 +1,59 @@
+// compilador/ir/carregadorbiblis.fpb
+#incluir "~vetores.fpb"
+#incluir "../analise/preprocessador.fpb"
+#incluir "../analise/modelos.fpb"
+#incluir "../analise/analisador.fpb"
+
+// biblioteca tokenizada e ainda não analisada
+#espaco Pendente {
+    Vetor<Token>* tokens;
+    car* caminhoRelativo;
+}
+
+// acha, lê, expande os modelos "Nome<...>" e analisa os "#incluir"
+#classe CarregadorBiblis {
+    Preprocessador* preprocessador;
+    Vetor<car*> caminhosJaIncluidos;
+    // uma biblioteca vem antes das que ela inclui
+    Vetor<Programa*> programas;
+    Vetor<car*> origens;
+    Vetor<Pendente> pendentes;
+
+    nulo coletar(Token* t, car* diretorio) {
+        car* absoluto = resolverCaminhoInclusao(t.valor, diretorio, este.preprocessador.raizBiblis);
+        se(buscarCar(@este.caminhosJaIncluidos, absoluto) >= 0) retorne;
+        este.caminhosJaIncluidos.add(absoluto);
+        car* conteudo = Arquivo.lerTudo(absoluto, nulo);
+        se(conteudo == nulo) lancar erroNoToken(ERRO_INCLUSAO, texjuntar("não foi possível abrir a biblioteca: ", absoluto), t, "");
+        Lexer lexer = { conteudo, RegistroFontes.registrar(absoluto, conteudo, verdade) };
+        car* pasta = pastaDe(absoluto);
+        Vetor<Token>* tokens = este.preprocessador.processar(lexer.tokenizar(), pasta);
+        Pendente p;
+        p.tokens = tokens;
+        p.caminhoRelativo = t.valor;
+        este.pendentes.add(p);
+        este.coletarInclusoes(tokens, pasta);
+    }
+
+    nulo coletarInclusoes(Vetor<Token>* tokens, car* diretorio) {
+        por(int i = 0; i + 1 < tokens.tam; i++) {
+            se(tokens.dados[i].tipo != TipoToken.INCLUIR || tokens.dados[i + 1].tipo != TipoToken.TEXTO) continue;
+            este.coletar(tokens.dados + i + 1, diretorio);
+        }
+    }
+
+    nulo prepararPrincipal(Vetor<Token>* tokens, car* diretorio) {
+        este.coletarInclusoes(tokens, diretorio);
+        Vetor<Vetor<Token>*> arquivos;
+        por(int i = 0; i < este.pendentes.tam; i++) arquivos.add(este.pendentes.dados[i].tokens);
+        arquivos.add(tokens);
+        expandirModelosTodos(@arquivos);
+        por(int i = 0; i < este.pendentes.tam; i++) {
+            Pendente* p = este.pendentes.dados + i;
+            Analisador* analisador = novo Analisador(p.tokens);
+            este.programas.add(analisador.analisar());
+            este.origens.add(p.caminhoRelativo);
+        }
+        este.pendentes.limpar();
+    }
+}

@@ -145,4 +145,18 @@
             este.dados[i + j] = origem[j];
         }
     }
+
+    // como inserirTodos, mas indexa pelo representante: serve para T espaço. "o" não pode ser este mesmo vetor
+    nulo inserirVetor(int i, Vetor<T>* o) {
+        se(i < 0 || i > este.tam || o.tam <= 0) retorne;
+        int n = o.tam;
+        int antigo = este.tam;
+        este.redimensionar(antigo + n);
+        por(int j = antigo - 1; j >= i; j--) {
+            este.dados[j + n] = este.dados[j];
+        }
+        por(int j = 0; j < n; j++) {
+            este.dados[i + j] = o.dados[j];
+        }
+    }
 }

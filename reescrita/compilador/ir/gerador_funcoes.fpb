@@ -1,0 +1,111 @@
+// compilador/ir/gerador_funcoes.fpb
+#incluir "geradorir.fpb"
+
+// nomes das funções chamadas num bloco, inclusive nos aninhados
+nulo coletarChamadas(Vetor<ComandoIR>* bloco, Vetor<car*>* saida) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO && !c.chamadaFuncaoUsuario.indireta) saida.add(c.chamadaFuncaoUsuario.nome.dados);
+        paraCadaFilho(c, @coletarChamadas, saida);
+    }
+}
+
+// versão mínima: espaços, globais e "#ligar" das bibliotecas são ignorados
+ProgramaIR* GeradorIR.gerar(Programa* programa) {
+    se(programa.espacos.tam > 0) falhar("'#espaco' e '#classe' ainda não foram portados");
+    se(programa.ligacoes.tam > 0) falhar("'#ligar' ainda não foi portado");
+
+    registrarFuncoes(programa);
+    por(int i = 0; i < carregador.programas.tam; i++) registrarFuncoes(carregador.programas.dados[i]);
+    int total;
+    se(!funcoesUsuario.buscar("inicio", @total)) falhar("Bibliotecas ainda não foram portadas: o programa precisa de 'inicio'");
+
+    ProgramaIR* ir = novo ProgramaIR;
+    // uma biblioteca vem antes das que ela inclui: de trás pra frente, pra um "final" poder usar o da incluída
+    por(int i = carregador.programas.tam - 1; i >= 0; i--) registrarGlobais(carregador.programas.dados[i], ir);
+    registrarGlobais(programa, ir);
+    Vetor<car*> geradas;
+    // do principal gera todas(pra acusar erros). Das bibliotecas, só o que for alcançado
+    gerarRaizes(programa, verdade, ir, @geradas);
+    por(int i = 0; i < carregador.programas.tam; i++) gerarRaizes(carregador.programas.dados[i], falso, ir, @geradas);
+    retorne ir;
+}
+
+// uma declaração sem corpo e uma definição de mesmo nome valem como uma função só
+nulo GeradorIR.registrarFuncoes(Programa* programa) {
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        DeclaracaoFuncao* f = programa.funcoes.dados + i;
+        DeclaracaoFuncao* anterior = corposFuncoesUsuario.buscar(f.nome);
+        se(anterior == nulo) {
+            funcoesUsuario.definir(f.nome, f.parametros.tam, @f.tipoRetorno, f.ehVariadica);
+            corposFuncoesUsuario.definir(f.nome, f);
+            continue;
+        }
+        se(anterior.ehExterna == f.ehExterna) falhar("Função '%t' definida mais de uma vez", f.nome.dados);
+        se(f.ehExterna) continue;
+        funcoesUsuario.substituir(f.nome, f.parametros.tam, @f.tipoRetorno, f.ehVariadica);
+        corposFuncoesUsuario.substituir(f.nome, f);
+    }
+}
+
+nulo GeradorIR.gerarRaizes(Programa* programa, bool todas, ProgramaIR* ir, Vetor<car*>* geradas) {
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        DeclaracaoFuncao* f = programa.funcoes.dados + i;
+        se(todas || f.ehExportada || texcomp(f.nome, "inicio")) gerarAlcancavel(f.nome, ir, geradas);
+    }
+}
+
+nulo GeradorIR.gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas) {
+    se(buscarCar(geradas, nome) >= 0) retorne;
+    geradas.add(nome);
+    DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nome);
+    se(f == nulo) falhar("Função '%t' não foi declarada", nome);
+    se(f.ehExterna) retorne;
+    gerarFuncao(f, ir);
+    // coleta antes de gerar as chamadas: "ir.funcoes" pode mudar de lugar
+    Vetor<car*> chamadas;
+    FuncaoIR* gerada = ir.funcoes.ultimo();
+    coletarChamadas(@gerada.instrucoes, @chamadas);
+    por(int i = 0; i < chamadas.tam; i++) gerarAlcancavel(chamadas.dados[i], ir, geradas);
+}
+
+nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
+    se(funcao.ehNua || funcao.ehExcecao) falhar("'@nua' e '@excecao' ainda não foram portados");
+    se(funcao.ehVariadica) falhar("Função variádica ainda não foi portada");
+
+    FuncaoIR f;
+    f.nome = funcao.nome;
+    f.ehInicio = texcomp(funcao.nome, "inicio");
+    f.ehExportada = funcao.ehExportada;
+    f.totalParametros = funcao.parametros.tam;
+    f.temRetornoTipado = !funcao.tipoRetorno.ehNulo;
+    f.retornoFlutuante = f.temRetornoTipado && tipoEhFlutuante(funcao.tipoRetorno.tipo);
+    f.retornoLargura = f.temRetornoTipado ? larguraDoTipo(funcao.tipoRetorno.tipo) : 8;
+
+    ContextoFuncao ctx = { funcao, @ir.dados };
+    ctx.variaveisLocais.iniciar(funcao.parametros.tam);
+    por(int i = 0; i < funcao.parametros.tam; i++) {
+        Parametro* p = funcao.parametros.dados + i;
+        se(p.tipo == TipoVariavel.ESPACO || p.nomeEspaco.tam > 0) falhar("Parâmetro de espaço ainda não foi portado");
+        ArgumentoIR arg = argumentoSlot(i, p.tipo);
+        ctx.variaveisLocais.definirComSlot(p.nome, arg, i);
+        f.parametrosLargura.add(arg.larguraBytes);
+        f.parametrosFlutuante.add(arg.ehFlutuante);
+    }
+    se(f.ehInicio) iniciarTextosGlobais(@f.instrucoes, @ctx);
+    gerarBloco(@funcao.corpo, @f.instrucoes, @ctx);
+
+    se(f.temRetornoTipado && (funcao.corpo.tam == 0 || funcao.corpo.dados[funcao.corpo.tam - 1].tipo != Comando.Tipo.RETORNE)) {
+        falhar("Função '%t' precisa terminar com 'retorne <valor>;'", funcao.nome.dados);
+    }
+    // saída implícita do "inicio"
+    se(f.ehInicio) {
+        Vetor<ArgumentoIR> args;
+        args.add(imediatoInt(ChamadaSistemaId.SAIR_GRUPO));
+        args.add(imediatoInt(0));
+        empurrarChamadaSistema(@f.instrucoes, @args, -1);
+    }
+    // sem alocador de registradores: todo slot fica na pilha
+    f.totalSlots = ctx.variaveisLocais.proximoSlot;
+    ir.funcoes.addMover(f);
+}

@@ -1,0 +1,55 @@
+// compilador/ir/gerador_campos.fpb
+#incluir "geradorir.fpb"
+
+int GeradorIR.obterIdEspaco(car* nome) {
+    falhar("'obterIdEspaco' ainda não foi portado");
+    retorne 0;
+}
+
+int GeradorIR.tamDoEspaco(int idEspaco) {
+    falhar("'tamDoEspaco' ainda não foi portado");
+    retorne 0;
+}
+
+bool GeradorIR.existeCampo(int idEspaco, car* campo) {
+    falhar("'existeCampo' ainda não foi portado");
+    retorne 0;
+}
+
+ArgumentoIR GeradorIR.resolverAcessoCampo(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'resolverAcessoCampo' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+ArgumentoIR GeradorIR.lerCampoDeBase(ArgumentoIR* base, car* campo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'lerCampoDeBase' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+ArgumentoIR GeradorIR.gravarEmCampo(car* nome, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'gravarEmCampo' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+ArgumentoIR GeradorIR.gravarEmCampoBase(ArgumentoIR* base, car* campo, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'gravarEmCampoBase' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+nulo GeradorIR.posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida) {
+    falhar("'posicaoDoCampo' ainda não foi portado");
+}
+
+CampoEspaco* GeradorIR.campoRepresentante(int idEspaco) {
+    falhar("'campoRepresentante' ainda não foi portado");
+    retorne nulo;
+}
+
+bool GeradorIR.buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'buscarBaseDeCampo' ainda não foi portado");
+    retorne falso;
+}

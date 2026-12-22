@@ -1,0 +1,63 @@
+// compilador/arquiteturas/arm64/arm64_excecoes.fpb
+#incluir "arm64.fpb"
+
+// contexto de um "tentar": 0 anterior, 8 sp, 16 x29, 24 endereço do "pegar", 32..103 x19..x27
+nulo emitirSalvosDoContexto(Acumulador* s, car* base, bool salvar) {
+    car* par = salvar ? "stp" : "ldp";
+    car* um = salvar ? "str" : "ldr";
+    s.addf("%t x19, x20, [%t, #32]\n", par, base);
+    s.addf("%t x21, x22, [%t, #48]\n", par, base);
+    s.addf("%t x23, x24, [%t, #64]\n", par, base);
+    s.addf("%t x25, x26, [%t, #80]\n", par, base);
+    s.addf("%t x27, [%t, #96]\n", um, base);
+}
+
+// topo = contexto.anterior
+nulo ARM64.emitirDesempilharTentar(Acumulador* s, int posContexto) {
+    emitirAddSubImediato(s, "add", "x9", "sp", baseArrays + posContexto);
+    s.add_tex("ldr x11, [x9]\n");
+    emitirEnderecoSimbolo(s, "x10", "_excecao_topo");
+    s.add_tex("str x11, [x10]\n");
+}
+
+nulo ARM64.emitirExcecao(Acumulador* s, ComandoIR* comando) {
+    se(comando.tipo == ComandoIR.Tipo.LANCAR) {
+        int rotulo = contadorRotulos++;
+        emitirCarregarValorEmComLargura(s, "x9", comando.instrucaoLancar.valor, 8);
+        emitirEnderecoSimbolo(s, "x10", "_excecao_atual");
+        s.add_tex("str x9, [x10]\n");
+        emitirEnderecoSimbolo(s, "x10", "_excecao_topo");
+        s.addf("ldr x11, [x10]\ncbnz x11, _lancar_ok_%i\n", rotulo);
+        // sem "tentar" ativo: encerra o processo com erro
+        s.addf("mov x0, 1\nmov x8, %l\nsvc 0\n", numSistema(ChamadaSistemaId.SAIR_GRUPO));
+        s.addf("_lancar_ok_%i:\n", rotulo);
+        s.add_tex("ldr x12, [x11]\nstr x12, [x10]\nldr x12, [x11, #8]\nmov sp, x12\nldr x29, [x11, #16]\n");
+        emitirSalvosDoContexto(s, "x11", falso);
+        s.add_tex("ldr x12, [x11, #24]\nbr x12\n\n");
+        retorne;
+    }
+    InstrucaoTentar* t = comando.instrucaoTentar;
+    escolher(comando.tipo) {
+        caso ComandoIR.Tipo.TENTAR_ENTRAR:
+            emitirAddSubImediato(s, "add", "x9", "sp", baseArrays + t.posContexto);
+            emitirEnderecoSimbolo(s, "x10", "_excecao_topo");
+            s.add_tex("ldr x11, [x10]\nstr x11, [x9]\nstr x9, [x10]\nmov x11, sp\nstp x11, x29, [x9, #8]\n");
+            s.addf("adr x11, _tentar_pegar_%i\nstr x11, [x9, #24]\n", t.id);
+            emitirSalvosDoContexto(s, "x9", verdade);
+            s.add_car('\n');
+        caso ComandoIR.Tipo.TENTAR_SAIR:
+            emitirDesempilharTentar(s, t.posContexto);
+            s.addf("b _tentar_fim_%i\n\n", t.id);
+        caso ComandoIR.Tipo.TENTAR_PEGAR:
+            s.addf("_tentar_pegar_%i:\n", t.id);
+            emitirEnderecoSimbolo(s, "x10", "_excecao_atual");
+            s.add_tex("ldr x9, [x10]\n");
+            emitirGravarSlot(s, "x9", t.slotDestino, 8);
+            s.add_car('\n');
+        caso ComandoIR.Tipo.TENTAR_FIM:
+            s.addf("_tentar_fim_%i:\n\n", t.id);
+        senao:
+            emitirDesempilharTentar(s, t.posContexto);
+            s.add_car('\n');
+    }
+}

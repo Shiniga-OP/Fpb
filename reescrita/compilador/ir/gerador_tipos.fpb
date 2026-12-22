@@ -1,0 +1,102 @@
+// compilador/ir/gerador_tipos.fpb
+#incluir "~acumulador.fpb"
+#incluir "geradorir.fpb"
+
+// as funções abaixo só consultam TABELA_TIPOS(ast.fpb), que é o ponto único de verdade sobre tipos: tipo novo = linha nova lá.
+
+// quantos '*' além do primeiro o ponteiro de espaço "a" tem(Nome** = 1). 0 se "a" não é ponteiro de espaço ou é só Nome*.
+int nivelEspaco(ArgumentoIR* a) {
+    se(a.idEspaco < 0) retorne 0;
+    int niveis = niveisPonteiroEspaco(a.tipoPonteiro);
+    retorne niveis > 0 ? niveis : 0;
+}
+
+// largura em bytes do próprio VALOR de um tipo(qualquer ponteiro = 8)
+int GeradorIR.larguraDoTipo(TipoVariavel tipo) {
+    retorne infoTipo(tipo).largura;
+}
+
+// largura em bytes de CADA ELEMENTO apontado por um tipo ponteiro
+int GeradorIR.larguraElementoApontado(TipoVariavel tipoPonteiro) {
+    se(!temElementoTipado(tipoPonteiro)) retorne 1;
+    retorne larguraDoTipo(infoTipo(tipoPonteiro).elemento);
+}
+
+// car e bool são sem sinal, os outros com sinal. Só importa pra largura 1 e 2.
+bool GeradorIR.tipoEhSinalizado(TipoVariavel tipo) {
+    retorne infoTipo(tipo).sinalizado;
+}
+
+bool GeradorIR.tipoEhFlutuante(TipoVariavel tipo) {
+    retorne infoTipo(tipo).flutuante;
+}
+
+// sinal de CADA ELEMENTO apontado: byte*, curto*, int* e longo* com sinal; car*, bool*, flu*, dobro*, nulo* e Nome* sem.
+bool GeradorIR.elementoEhSinalizado(TipoVariavel tipoPonteiro) {
+    se(!temElementoTipado(tipoPonteiro)) retorne falso;
+    TipoVariavel elemento = infoTipo(tipoPonteiro).elemento;
+    retorne tipoEhSinalizado(elemento) && !tipoEhFlutuante(elemento);
+}
+
+bool GeradorIR.elementoEhFlutuante(TipoVariavel tipoPonteiro) {
+    se(!temElementoTipado(tipoPonteiro)) retorne falso;
+    retorne tipoEhFlutuante(infoTipo(tipoPonteiro).elemento);
+}
+
+ArgumentoIR GeradorIR.imediatoInt(longo valor) {
+    ArgumentoIR arg;
+    arg.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    arg.imediato = valor;
+    arg.larguraBytes = 4;
+    retorne arg;
+}
+
+ArgumentoIR GeradorIR.referenciaSlotInt(int slot) {
+    retorne argumentoSlotLargura(slot, 4);
+}
+
+// nome de símbolo legível a partir do texto, ex: "Ola Mundo\n" -> "_ola_mundo_0"
+Texto GeradorIR.gerarNomeSimbolo(car* textoOriginal) {
+    Acumulador a;
+    a.add_car('_');
+    por(int i = 0; textoOriginal[i] != 0; i++) {
+        car c = textoOriginal[i];
+        se(Car.ehLetraOuDigito(c)) a.add_car(Car.minuscula(c));
+        senao se(c == ' ' && a.tam > 1 && a.dados[a.tam - 1] != '_') a.add_car('_');
+    }
+    enq(a.tam > 1 && a.dados[a.tam - 1] == '_') a.tirarUltimo();
+    se(a.tam == 1) a.add_tex("str");
+    a.add_car('_').add_int(contadorSimbolos++);
+    Texto nome = a.texto();
+    retorne nome;
+}
+
+// IMEDIATO que representa uma constante "final" do tipo dado. Inteiros são truncados na largura do tipo; flu/dobro já chegam como padrão de bits.
+ArgumentoIR GeradorIR.constanteDoTipo(longo valor, TipoVariavel tipo) {
+    ArgumentoIR arg = argumentoSlot(-1, tipo);
+    arg.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    arg.imediato = truncarImediato(valor, arg.larguraBytes, arg.sinalizado, arg.ehFlutuante);
+    retorne arg;
+}
+
+// REGISTRADOR de um slot com todos os atributos derivados do tipo declarado.
+ArgumentoIR GeradorIR.argumentoSlot(int slot, TipoVariavel tipo) {
+    ArgumentoIR arg = argumentoSlotLargura(slot, larguraDoTipo(tipo), tipoEhFlutuante(tipo));
+    arg.sinalizado = tipoEhSinalizado(tipo);
+    arg.elementoSinalizado = elementoEhSinalizado(tipo);
+    arg.larguraElemento = larguraElementoApontado(tipo);
+    arg.ehPonteiro = tipoEhPonteiro(tipo);
+    arg.tipoPonteiro = tipo;
+    arg.elementoFlutuante = elementoEhFlutuante(tipo);
+    retorne arg;
+}
+
+// REGISTRADOR de um slot temporário que só tem largura(e talvez flutuante).
+ArgumentoIR GeradorIR.argumentoSlotLargura(int slot, int largura, bool flutuante = falso) {
+    ArgumentoIR arg;
+    arg.tipo = ArgumentoIR.Tipo.REGISTRADOR;
+    arg.registrador = slot;
+    arg.larguraBytes = largura;
+    arg.ehFlutuante = flutuante;
+    retorne arg;
+}

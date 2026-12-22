@@ -44,7 +44,7 @@ nulo GeradorIR.marcarSeVerdadeira(Condicao* cond, int slot, Vetor<ComandoIR>* sa
         saida.addMover(comandoIR);
         retorne;
     }
-    marcarSeVerdadeira(cond.condEsquerda, slot, saida, ctx);
+    marcarSeVerdadeira(cond.condEsquerda.p, slot, saida, ctx);
     comandoIR.instrucaoSe.esquerda = referenciaSlotInt(slot);
     comandoIR.instrucaoSe.direita = imediatoInt(0);
     se(cond.tipo == Condicao.Tipo.E) {
@@ -55,7 +55,7 @@ nulo GeradorIR.marcarSeVerdadeira(Condicao* cond, int slot, Vetor<ComandoIR>* sa
         // esquerda foi falsa: a direita decide
         comandoIR.instrucaoSe.operador = OperadorComparacao.IGUAL;
     }
-    marcarSeVerdadeira(cond.condDireita, slot, @comandoIR.instrucaoSe.entao, ctx);
+    marcarSeVerdadeira(cond.condDireita.p, slot, @comandoIR.instrucaoSe.entao, ctx);
     saida.addMover(comandoIR);
 }
 

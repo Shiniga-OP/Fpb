@@ -33,6 +33,10 @@ estatico car* COR_MAGENTA = "\e[1;35m";
     car* caminho;
     car* conteudo;
     bool ehBiblioteca;
+    // id do arquivo real. Difere do próprio id nas instâncias de modelo
+    int original;
+    // "em 'Vetor' com T = int, usado em ...". Nulo fora de instância
+    car* contexto;
 }
 
 #espaco Diagnostico {
@@ -79,6 +83,18 @@ Vetor<Diagnostico>* diagnosticos() {
         f.caminho = diagCopiar(caminho);
         f.conteudo = diagCopiar(conteudo);
         f.ehBiblioteca = ehBiblioteca;
+        f.original = lista.tam;
+        f.contexto = nulo;
+        lista.add(f);
+        retorne lista.tam - 1;
+    }
+
+    // outro id pro mesmo arquivo: os erros nele mostram o contexto da instância
+    estatico int registrarInstancia(int arquivo, car* contexto) {
+        Vetor<ArquivoFonte>* lista = diagFontes();
+        se(arquivo < 0 || arquivo >= lista.tam) retorne arquivo;
+        ArquivoFonte f = lista.dados[arquivo];
+        f.contexto = contexto;
         lista.add(f);
         retorne lista.tam - 1;
     }
@@ -120,9 +136,12 @@ ErroCompilacao* novoErroPos(car* tipo, car* mensagem, int arquivo, int linha, in
     retorne e;
 }
 
-nulo falhar(car* mensagem) {
+// formato: ver formato.fpb
+nulo falhar(car* formato, longo... args) {
+    Acumulador* a = novo Acumulador;
+    formatar(formato, args, a, @saidaacumulador);
     ErroCompilacao* e = novo ErroCompilacao;
-    e.mensagem = mensagem;
+    e.mensagem = a.texto();
     lancar e;
 }
 
@@ -300,6 +319,10 @@ nulo imprimirDiag(Diagnostico* d) {
         se(d.nota[0] != 0) s.add_car(' ').add_tex(d.nota);
         s.add_tex(cor(COR_RESET)).add_car('\n');
     }
+    se(fonte.contexto != nulo) {
+        diagEspacos(@s, largura);
+        s.add_tex(cor(COR_AZUL)).add_tex(" = ").add_tex(cor(COR_RESET)).add_tex(fonte.contexto).add_car('\n');
+    }
     apagar lin;
     escreverErro(s.texto());
 }
@@ -319,7 +342,10 @@ nulo imprimirDiagnosticosEditor(int arquivoPrincipal) {
     Acumulador s;
     por(Diagnostico d : lista) {
         bool semArquivo = d.arquivo < 0;
-        se(!semArquivo && (d.arquivo != arquivoPrincipal || d.linha < 1)) continue;
+        ArquivoFonte* fonte = RegistroFontes.obter(d.arquivo);
+        int original = d.arquivo;
+        se(fonte != nulo) original = fonte.original;
+        se(!semArquivo && (original != arquivoPrincipal || d.linha < 1)) continue;
         int linha = 0;
         int colIni = 0;
         int tamTrecho = 1;
@@ -334,6 +360,11 @@ nulo imprimirDiagnosticosEditor(int arquivoPrincipal) {
         se(d.nota[0] != 0) {
             s.add_tex(" (");
             diagAddLimpo(@s, d.nota);
+            s.add_car(')');
+        }
+        se(fonte != nulo && fonte.contexto != nulo) {
+            s.add_tex(" (");
+            diagAddLimpo(@s, fonte.contexto);
             s.add_car(')');
         }
         s.add_car('\n');

@@ -1,19 +1,86 @@
 // compilador/arquiteturas/arm64/arm64.fpb
+#incluir "~acumulador.fpb"
+#incluir "~vetores.fpb"
+#incluir "../../entrada/diagnostico.fpb"
 #incluir "../arq.fpb"
+#incluir "olho_magico.fpb"
 
-// traduz a IR genérica para assembly ARM64
+// traduz a IR genérica para assembly ARM64. Registradores: x0-x7(args e retorno), x8(número da chamada de sistema),
+// x9/x10/x11(rascunho das emissões, só valem dentro de uma emissão), x16(endereço de "blr"), x17(endereço de pilha distante),
+// v16/v17(rascunho de ponto flutuante), x19..x27(slots, chamada-salvada) e x29/x30(frame).
 #classe ARM64 herda Arquitetura {
-    // usado pra gerar labels únicos (ex: desvios de se/enquanto)
-    int contadorRotulos;
+    int contadorRotulos = 0;
+    int baseArrays = 0;
+    int baseSlots = 0;
+    // id de cada laço aberto na emissão: "pare" e "continue" saltam pro do topo
+    Vetor<int> lacos;
+    // função sendo emitida: os slots consultam se têm registrador físico
+    FuncaoIR* funcaoAtual;
 
     @sobrepor
     car* nome() {
         retorne "arm64";
     }
 
-    // carcaça
+    // === arm64_programa.fpb ===
     @sobrepor
-    car* gerarAssembly(ProgramaIR* programa) {
-        retorne "";
-    }
+    car* gerarAssembly(ProgramaIR* programa);
+    nulo emitirDados(Acumulador* s, ProgramaIR* programa);
+    nulo emitirFuncao(Acumulador* s, FuncaoIR* funcao);
+    nulo emitirParametros(Acumulador* s, FuncaoIR* funcao, int tamFrame);
+    longo numSistema(int id);
+    nulo emitirBlocoComandos(Acumulador* s, Vetor<ComandoIR>* bloco);
+    nulo emitirInstrucaoCrua(Acumulador* s, InstrucaoCrua* instrucao);
+
+    // === arm64_slots.fpb ===
+    int calcularRegistradoresUsados(FuncaoIR* funcao, int* saida);
+    car* registradorFisicoDoSlot(int slot);
+    nulo emitirPuxarPegarSalvo(Acumulador* s, int* usados, int total, int basePos, bool salvar);
+    car* paraRegistrador32(car* registrador);
+    nulo conferirPilhaPermitida();
+    nulo emitirCarregarSlot(Acumulador* s, car* destino, int slot, int larguraBytes, bool sinalizado = verdade);
+    nulo emitirGravarSlot(Acumulador* s, car* origem, int slot, int larguraBytes);
+    nulo emitirMovImediato(Acumulador* s, car* destino, longo valor, bool usaW);
+    nulo emitirCarregarValorEm(Acumulador* s, car* destino, ArgumentoIR* arg);
+    nulo emitirCarregarValorEmComLargura(Acumulador* s, car* destino, ArgumentoIR* arg, int larguraOperacao);
+    nulo emitirReatribuicao(Acumulador* s, InstrucaoReatribuicao* instrucao);
+    nulo emitirEnderecoSimbolo(Acumulador* s, car* registrador, car* simbolo, bool ehFuncao = falso);
+    nulo emitirArgumentoChamada(Acumulador* s, ArgumentoIR* arg, int* totalInteiros, int* totalFlutuantes, int* totalPilha);
+
+    // === arm64_aritmetica.fpb ===
+    nulo emitirCarregarFlutuantes(Acumulador* s, ArgumentoIR* esquerda, ArgumentoIR* direita);
+    nulo emitirOperacaoAritmetica(Acumulador* s, InstrucaoOperacaoAritmetica* instrucao);
+    nulo emitirChecagemDivisorZero(Acumulador* s);
+    nulo emitirConversaoNumerica(Acumulador* s, InstrucaoConversaoNumerica* instrucao);
+
+    // === arm64_memoria.fpb ===
+    int emitirEnderecoIndexado(Acumulador* s, ArgumentoIR* ponteiro, ArgumentoIR* indice);
+    nulo emitirLeituraIndexada(Acumulador* s, InstrucaoLeituraIndexada* instrucao);
+    nulo emitirEscritaIndexada(Acumulador* s, InstrucaoEscritaIndexada* instrucao);
+    nulo emitirEnderecoFrame(Acumulador* s, InstrucaoEnderecoFrame* instrucao);
+    nulo emitirEnderecoSlot(Acumulador* s, InstrucaoEnderecoSlot* instrucao);
+
+    // === arm64_fluxo.fpb ===
+    car* mnemonicoSaltoSeFalso(int operador, bool flutuante);
+    nulo emitirComparacao(Acumulador* s, ArgumentoIR* esquerda, ArgumentoIR* direita);
+    nulo emitirSe(Acumulador* s, InstrucaoSe* instrucao);
+    nulo emitirEnquanto(Acumulador* s, InstrucaoEnquanto* instrucao);
+    nulo emitirRetorne(Acumulador* s, InstrucaoRetorne* instrucao);
+
+    // === arm64_chamadas.fpb ===
+    nulo emitirChamadaSistemaCrua(Acumulador* s, InstrucaoChamadaSistemaCrua* instrucao);
+    nulo emitirChamadaFuncaoUsuario(Acumulador* s, InstrucaoChamadaFuncaoUsuario* instrucao);
+    nulo emitirRegistradorSistema(Acumulador* s, InstrucaoRegistradorSistema* instrucao);
+
+    // === arm64_excecoes.fpb ===
+    nulo emitirExcecao(Acumulador* s, ComandoIR* comando);
+    nulo emitirDesempilharTentar(Acumulador* s, int posContexto);
 }
+
+#incluir "arm64_programa.fpb"
+#incluir "arm64_slots.fpb"
+#incluir "arm64_aritmetica.fpb"
+#incluir "arm64_memoria.fpb"
+#incluir "arm64_fluxo.fpb"
+#incluir "arm64_chamadas.fpb"
+#incluir "arm64_excecoes.fpb"

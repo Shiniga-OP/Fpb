@@ -1,0 +1,68 @@
+// compilador/ir/gerador_vida.fpb
+#incluir "geradorir.fpb"
+
+nulo GeradorIR.emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'emitirAlocar' ainda não foi portado");
+}
+
+ArgumentoIR GeradorIR.argumentoEspaco(int slot, int idEspaco) {
+    falhar("'argumentoEspaco' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+bool GeradorIR.temConstrutor(int idEspaco) {
+    falhar("'temConstrutor' ainda não foi portado");
+    retorne 0;
+}
+
+nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
+    falhar("'zerarEspaco' ainda não foi portado");
+}
+
+ComandoIR GeradorIR.montarChamada(car* nome, Vetor<ArgumentoIR>* args = nulo) {
+    ComandoIR c;
+    c.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    c.chamadaFuncaoUsuario.nome = nome;
+    se(args != nulo) c.chamadaFuncaoUsuario.argumentos.copiar(args);
+    retorne c;
+}
+
+ArgumentoIR GeradorIR.capturarChamada(ComandoIR* comando, TipoVariavel tipoRetorno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR resultado = argumentoSlot(slot, tipoRetorno);
+    comando.chamadaFuncaoUsuario.capturaResultado = verdade;
+    comando.chamadaFuncaoUsuario.slotDestino = slot;
+    comando.chamadaFuncaoUsuario.resultadoLargura = resultado.larguraBytes;
+    comando.chamadaFuncaoUsuario.resultadoFlutuante = resultado.ehFlutuante;
+    saida.addMover(comando[0]);
+    retorne resultado;
+}
+
+ArgumentoIR GeradorIR.criarTemporarioDeValor(int idEspaco, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'criarTemporarioDeValor' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+ArgumentoIR GeradorIR.criarCopiaEspaco(ArgumentoIR* origem, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'criarCopiaEspaco' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+nulo GeradorIR.registrarTemporario(int slot, int idEspaco, bool heap, ContextoFuncao* ctx) {
+    falhar("'registrarTemporario' ainda não foi portado");
+}
+
+nulo GeradorIR.removerTemporario(int slot, ContextoFuncao* ctx) {
+    falhar("'removerTemporario' ainda não foi portado");
+}
+
+nulo GeradorIR.emitirGravarTabela(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'emitirGravarTabela' ainda não foi portado");
+}
+
+nulo GeradorIR.moverOuCopiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'moverOuCopiarEspaco' ainda não foi portado");
+}

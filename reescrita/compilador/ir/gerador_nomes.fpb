@@ -1,0 +1,24 @@
+// compilador/ir/gerador_nomes.fpb
+#incluir "~acumulador.fpb"
+#incluir "geradorir.fpb"
+
+// nome do espaço(classe) de id "idEspaco".
+car* GeradorIR.nomeDoEspaco(int idEspaco) {
+    retorne espacos.declaracoes.dados[idEspaco].nome;
+}
+
+// nome da função construtora da classe: "Nome_.criar".
+Texto GeradorIR.nomeCriar(int idEspaco) {
+    Acumulador a;
+    a.add_tex(nomeDoEspaco(idEspaco)).add_tex("_.criar");
+    Texto nome = a.texto();
+    retorne nome;
+}
+
+// nome da função destrutora da classe: "Nome_.liberar".
+Texto GeradorIR.nomeLiberar(int idEspaco) {
+    Acumulador a;
+    a.add_tex(nomeDoEspaco(idEspaco)).add_tex("_.liberar");
+    Texto nome = a.texto();
+    retorne nome;
+}

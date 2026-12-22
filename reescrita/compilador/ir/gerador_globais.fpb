@@ -1,0 +1,120 @@
+// compilador/ir/gerador_globais.fpb
+#incluir "~acumulador.fpb"
+#incluir "geradorir.fpb"
+
+Texto nomeSimboloGlobal(car* nome) {
+    Acumulador a;
+    a.add_tex("_global_").add_tex(nome);
+    Texto simbolo = a.texto();
+    retorne simbolo;
+}
+
+// "final": calcula o valor agora. "estatico": reserva no .data com o valor inicial
+nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
+    DeclaracaoFuncao semFuncao;
+    ContextoFuncao ctx = { @semFuncao, @ir.dados };
+    ctx.variaveisLocais.iniciar(0);
+    programaIR = ir;
+    por(int i = 0; i < programa.variaveisGlobais.tam; i++) {
+        DeclaracaoVariavel* g = programa.variaveisGlobais.dados + i;
+        ArgumentoIR existente;
+        se(buscarGlobal(g.nome) != nulo || constantes.buscar(g.nome, @existente)) {
+            falhar("Variável global '%t' definida mais de uma vez", g.nome.dados);
+        }
+        se(g.ehArray || g.nomeEspaco.tam > 0 || g.ehChamadaSistema || g.temLista) {
+            falhar("Variável global '%t': array, espaço e '#chamada_sistema' ainda não foram portados", g.nome.dados);
+        }
+        bool texto = g.valorInicial.tipo == Expressao.Tipo.TEXTO_LITERAL;
+        se(texto && !tipoEhPonteiro(g.tipo)) falhar("Variável global '%t': texto só pode inicializar um ponteiro(car*)", g.nome.dados);
+
+        // o endereço de um texto não é constante no .data(PIE): é gravado no começo do "inicio"
+        longo inicial = 0;
+        se(!texto || g.ehFinal) {
+            Vetor<ComandoIR> descarte;
+            ArgumentoIR valor = resolverExpressao(@g.valorInicial, @descarte, @ctx);
+            valor = ajustarValor(valor, tipoEhFlutuante(g.tipo), larguraDoTipo(g.tipo), @descarte, @ctx);
+            se(!descarte.vazio() || valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
+                falhar("Variável global '%t': o valor inicial precisa ser constante", g.nome.dados);
+            }
+            se(g.ehFinal) {
+                se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor = constanteDoTipo(valor.imediato, g.tipo);
+                constantes.definirComSlot(g.nome, @valor, -1);
+                continue;
+            }
+            inicial = valor.imediato;
+        }
+        globais.add(g);
+        valoresIniciais.add(inicial);
+    }
+}
+
+DeclaracaoVariavel* GeradorIR.buscarGlobal(car* nome) {
+    por(int i = 0; i < globais.tam; i++) {
+        DeclaracaoVariavel* g = globais.dados[i];
+        se(texcomp(g.nome, nome)) retorne g;
+    }
+    retorne nulo;
+}
+
+// endereço da global num slot, já com os dados do elemento pra leitura e escrita indexada
+ArgumentoIR GeradorIR.enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR simbolo;
+    simbolo.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
+    simbolo.simbolo = nomeSimboloGlobal(g.nome);
+    simbolo.ehPonteiro = verdade;
+    se(!temGlobal(@este.programaIR.globais, simbolo.simbolo.dados)) {
+        VariavelGlobalIR v;
+        v.simbolo = simbolo.simbolo;
+        v.largura = larguraDoTipo(g.tipo);
+        por(int i = 0; i < globais.tam; i++) {
+            se(globais.dados[i] == g) v.valorInicial = valoresIniciais.dados[i];
+        }
+        programaIR.globais.addMover(v);
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarReatribuicao(saida, slot, simbolo, 8);
+
+    ArgumentoIR endereco = argumentoSlotLargura(slot, 8);
+    endereco.ehPonteiro = verdade;
+    endereco.larguraElemento = larguraDoTipo(g.tipo);
+    endereco.elementoSinalizado = tipoEhSinalizado(g.tipo);
+    endereco.elementoFlutuante = tipoEhFlutuante(g.tipo);
+    retorne endereco;
+}
+
+ArgumentoIR GeradorIR.lerGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR endereco = enderecoDaGlobal(g, saida, ctx);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarLeituraIndexada(saida, slot, endereco, imediatoInt(0));
+    retorne argumentoSlot(slot, g.tipo);
+}
+
+ArgumentoIR GeradorIR.gravarGlobal(DeclaracaoVariavel* g, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int largura = larguraDoTipo(g.tipo);
+    valor = ajustarValor(valor, tipoEhFlutuante(g.tipo), largura, saida, ctx);
+    // int numa global longo: estende o sinal num slot novo
+    se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && valor.larguraBytes < 8) {
+        int slot = ctx.variaveisLocais.proximoSlot++;
+        empurrarReatribuicao(saida, slot, valor, 8);
+        valor = argumentoSlot(slot, g.tipo);
+    }
+    ArgumentoIR endereco = enderecoDaGlobal(g, saida, ctx);
+    ArgumentoIR zero = imediatoInt(0);
+    empurrarEscritaIndexada(saida, endereco, zero, valor);
+    retorne valor;
+}
+
+// "estatico car* x = "texto";"
+nulo GeradorIR.iniciarTextosGlobais(Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    por(int i = 0; i < globais.tam; i++) {
+        DeclaracaoVariavel* g = globais.dados[i];
+        se(g.valorInicial.tipo != Expressao.Tipo.TEXTO_LITERAL) continue;
+        ArgumentoIR texto = resolverExpressao(@g.valorInicial, saida, ctx);
+        gravarGlobal(g, texto, saida, ctx);
+    }
+}
+
+int GeradorIR.idEspacoDaGlobal(car* nome) {
+    falhar("'idEspacoDaGlobal' ainda não foi portado");
+    retorne 0;
+}

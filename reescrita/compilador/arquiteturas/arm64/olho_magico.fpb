@@ -1,0 +1,133 @@
+// compilador/arquiteturas/arm64/olho_magico.fpb
+#incluir "~acumulador.fpb"
+#incluir "~vetores.fpb"
+
+// copia "tam" caracteres pro registrador(buffer de 32). falso se não cabe
+bool copiarTrecho(car* destino, car* origem, int tam) {
+    se(tam < 0 || tam > 31) retorne falso;
+    por(int i = 0; i < tam; i++) destino[i] = origem[i];
+    destino[tam] = 0;
+    retorne verdade;
+}
+
+// verdade se "reg" é x ou w seguido só de dígitos
+bool ehRegistradorNumerado(car* reg) {
+    se(reg[0] != 'x' && reg[0] != 'w') retorne falso;
+    se(reg[1] == 0) retorne falso;
+    por(int i = 1; reg[i] != 0; i++) {
+        se(!Car.ehDigito(reg[i])) retorne falso;
+    }
+    retorne verdade;
+}
+
+// "mov DESTINO, ORIGEM" com origem registrador(não imediato)
+bool ehMovSimples(car* linha, car* destino, car* origem) {
+    se(linha[0] != 'm' || linha[1] != 'o' || linha[2] != 'v' || linha[3] != ' ') retorne falso;
+    int virgula = caridc(linha, ',');
+    se(virgula < 0) retorne falso;
+    se(!copiarTrecho(destino, linha + 4, virgula - 4)) retorne falso;
+    car* resto = linha + virgula + 1;
+    enq(resto[0] == ' ') resto = resto + 1;
+    se(!copiarTrecho(origem, resto, textam(resto))) retorne falso;
+    retorne ehRegistradorNumerado(origem);
+}
+
+// rascunho das emissões(x9/x10/x11, em x ou w)
+bool ehRascunho(car* reg) {
+    se(!ehRegistradorNumerado(reg)) retorne falso;
+    car* n = reg + 1;
+    retorne texcomp(n, "9") || texcomp(n, "10") || texcomp(n, "11");
+}
+
+bool ehMnemonicoDeDesvio(car* m) {
+    retorne texcomp(m, "b") || texcomp(m, "bl") || texcomp(m, "blr") || texcomp(m, "br") || texcomp(m, "ret") || texcomp(m, "svc") ||
+    texcomp(m, "cbz") || texcomp(m, "cbnz") || texcomp(m, "tbz") || texcomp(m, "tbnz");
+}
+
+// mnemônicos que só escrevem no primeiro operando
+bool soEscreveNoDestino(car* m) {
+    retorne texcomp(m, "mov") || texcomp(m, "movz") || texcomp(m, "ldr") || texcomp(m, "ldrb") || texcomp(m, "ldrh") ||
+    texcomp(m, "ldrsb") || texcomp(m, "ldrsh") || texcomp(m, "adrp") || texcomp(m, "fmov");
+}
+
+// verdade se o registrador(x e w) é escrito antes de qualquer leitura a partir da linha "primeira".
+// Conservador: rótulo, desvio, chamada ou leitura antes da escrita dão falso
+bool registradorMorreApos(Vetor<car*>* linhas, int primeira, int numero) {
+    car* nomeX = ARM64_X[numero];
+    car* nomeW = ARM64_W[numero];
+    car[32] mnemonico;
+    car[32] palavra;
+    por(int j = primeira; j < linhas.tam; j++) {
+        car* linha = linhas.dados[j];
+        int fim = textam(linha) - 1;
+        enq(fim >= 0 && (linha[fim] == ' ' || linha[fim] == '\t')) fim--;
+        se(fim < 0) continue;
+        se(linha[fim] == ':') retorne falso;
+        int total = 0;
+        int mencoes = 0;
+        bool noDestino = falso;
+        int i = 0;
+        enq(linha[i] != 0) {
+            se(!Car.ehLetraOuDigito(linha[i])) {
+                i++;
+                continue;
+            }
+            int tam = 0;
+            enq(Car.ehLetraOuDigito(linha[i])) {
+                se(tam < 31) palavra[tam++] = linha[i];
+                i++;
+            }
+            palavra[tam] = 0;
+            se(total == 0) {
+                copiarTrecho(mnemonico, palavra, tam);
+                se(ehMnemonicoDeDesvio(mnemonico)) retorne falso;
+            } senao se(texcomp(palavra, nomeX) || texcomp(palavra, nomeW)) {
+                mencoes++;
+                se(total == 1) noDestino = verdade;
+            }
+            total++;
+        }
+        se(mencoes == 0) continue;
+        retorne mencoes == 1 && noDestino && soEscreveNoDestino(mnemonico);
+    }
+    retorne falso;
+}
+
+// funde "mov A, B" + "mov C, A" adjacentes em "mov C, B". O "mov A, B" só some se A não é lido depois.
+// Corta "codigo" no lugar(troca cada '\n' por 0). O texto devolvido fica alocado
+car* otimizarMovsRedundantes(car* codigo) {
+    Vetor<car*> linhas;
+    car* atual = codigo;
+    por(int i = 0; codigo[i] != 0; i++) {
+        se(codigo[i] == '\n') {
+            codigo[i] = 0;
+            linhas.add(atual);
+            atual = codigo + i + 1;
+        }
+    }
+    // o que sobrou depois do último '\n'
+    se(atual[0]) linhas.add(atual);
+
+    Acumulador* r = novo Acumulador;
+    car[32] destinoA;
+    car[32] origemB;
+    car[32] destinoC;
+    car[32] origemA;
+    por(int i = 0; i < linhas.tam; i++) {
+        se(i + 1 < linhas.tam && ehMovSimples(linhas.dados[i], destinoA, origemB) && ehMovSimples(linhas.dados[i + 1], destinoC, origemA)) {
+            bool mesmaLargura = destinoA[0] == origemB[0] && destinoA[0] == destinoC[0] && destinoA[0] == origemA[0];
+            se(mesmaLargura && texcomp(origemA, destinoA) && !texcomp(destinoC, origemB)) {
+                bool podeApagar = texcomp(destinoC, destinoA);
+                se(!podeApagar && ehRascunho(destinoA)) podeApagar = registradorMorreApos(linhas, i + 2, Numeros.valorInt(destinoA + 1));
+                se(podeApagar) {
+                    r.addf("mov %t, %t\n", destinoC, origemB);
+                    i++;
+                    continue;
+                }
+            }
+        }
+        r.add_tex(linhas.dados[i]).add_car('\n');
+    }
+    linhas.liberar();
+    retorne r.texto();
+}

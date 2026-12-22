@@ -1,0 +1,29 @@
+// compilador/ir/gerador_estaticos.fpb
+#incluir "geradorir.fpb"
+
+CampoEstatico* GeradorIR.buscarEstatico(int idEspaco, car* campo, Texto* simbolo) {
+    falhar("'buscarEstatico' ainda não foi portado");
+    retorne nulo;
+}
+
+ArgumentoIR GeradorIR.resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'resolverAcessoEstatico' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}
+
+bool GeradorIR.localizarEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx, Texto* simbolo, CampoEstatico** campoEst) {
+    falhar("'localizarEstatico' ainda não foi portado");
+    retorne falso;
+}
+
+bool GeradorIR.localizarGlobalDeClasse(car* nomeBase, car* campo, ContextoFuncao* ctx, ArgumentoIR* resultado) {
+    falhar("'localizarGlobalDeClasse' ainda não foi portado");
+    retorne falso;
+}
+
+ArgumentoIR GeradorIR.enderecoDeGlobal(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    falhar("'enderecoDeGlobal' ainda não foi portado");
+    ArgumentoIR vazio;
+    retorne vazio;
+}

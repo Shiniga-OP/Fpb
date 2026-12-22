@@ -1,0 +1,109 @@
+// compilador/arquiteturas/arm64/arm64_chamadas.fpb
+#incluir "arm64.fpb"
+
+// argumentos[0] é o id abstrato; os demais vão em x0..x5
+nulo ARM64.emitirChamadaSistemaCrua(Acumulador* s, InstrucaoChamadaSistemaCrua* instrucao) {
+    int total = instrucao.argumentos.tam;
+    se(total - 1 > 6) falhar("Arquitetura ARM64: #chamada_sistema aceita no máximo 6 argumentos posicionais");
+    por(int i = 1; i < total; i++) {
+        ArgumentoIR* arg = instrucao.argumentos.dados + i;
+        car* registrador = ARM64_X[i - 1];
+        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo.dados, arg.ehFuncao);
+        senao se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR) emitirCarregarSlot(s, registrador, arg.registrador, arg.larguraBytes, arg.sinalizado);
+        senao emitirMovImediato(s, registrador, arg.imediato, arg.larguraBytes <= 4);
+    }
+    ArgumentoIR* id = instrucao.argumentos.dados;
+    se(id.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("Arquitetura ARM64: o ID da #chamada_sistema precisa ser um valor imediato (int)");
+    s.addf("mov x8, %l\nsvc 0\n", numSistema((int)id.imediato));
+    se(instrucao.capturaResultado) emitirGravarSlot(s, "x0", instrucao.slotDestino, 8);
+    s.add_car('\n');
+}
+
+nulo ARM64.emitirChamadaFuncaoUsuario(Acumulador* s, InstrucaoChamadaFuncaoUsuario* instrucao) {
+    int totalInteiros = 0;
+    int totalFlutuantes = 0;
+    int totalPilha = 0;
+    por(int i = 0; i < instrucao.argumentos.tam; i++) {
+        emitirArgumentoChamada(s, instrucao.argumentos.dados + i, @totalInteiros, @totalFlutuantes, @totalPilha);
+    }
+    se(instrucao.indireta) {
+        // o endereço vai pra x16 depois dos argumentos, que não usam x16
+        emitirCarregarSlot(s, "x16", instrucao.enderecoAlvo.registrador, 8);
+        s.add_tex("blr x16\n");
+    } senao {
+        s.addf("bl %t\n", instrucao.nome.dados);
+    }
+    se(instrucao.capturaResultado) {
+        se(instrucao.resultadoFlutuante) {
+            se(instrucao.resultadoLargura == 4) s.add_tex("fmov w9, s0\n");
+            senao s.add_tex("fmov x9, d0\n");
+            emitirGravarSlot(s, "x9", instrucao.slotDestino, instrucao.resultadoLargura);
+        } senao {
+            emitirGravarSlot(s, "x0", instrucao.slotDestino, instrucao.resultadoLargura);
+        }
+    }
+    s.add_car('\n');
+}
+
+// nome usado em mrs/msr. SP não passa por aqui
+car* nomeRegistradorSistemaArm64(int id) {
+    escolher(id) {
+        caso RegistradorSistemaId.TLS: retorne "tpidr_el0";
+        caso RegistradorSistemaId.SP_EL0: retorne "sp_el0";
+        caso RegistradorSistemaId.DAIF: retorne "daif";
+        caso RegistradorSistemaId.EL_ATUAL: retorne "CurrentEL";
+        caso RegistradorSistemaId.MPIDR_EL1: retorne "mpidr_el1";
+        caso RegistradorSistemaId.VBAR_EL1: retorne "vbar_el1";
+        caso RegistradorSistemaId.SCTLR_EL1: retorne "sctlr_el1";
+        caso RegistradorSistemaId.TCR_EL1: retorne "tcr_el1";
+        caso RegistradorSistemaId.TTBR0_EL1: retorne "ttbr0_el1";
+        caso RegistradorSistemaId.TTBR1_EL1: retorne "ttbr1_el1";
+        caso RegistradorSistemaId.MAIR_EL1: retorne "mair_el1";
+        caso RegistradorSistemaId.ESR_EL1: retorne "esr_el1";
+        caso RegistradorSistemaId.FAR_EL1: retorne "far_el1";
+        caso RegistradorSistemaId.ELR_EL1: retorne "elr_el1";
+        caso RegistradorSistemaId.SPSR_EL1: retorne "spsr_el1";
+        caso RegistradorSistemaId.CNTFRQ_EL0: retorne "cntfrq_el0";
+        caso RegistradorSistemaId.CNTVCT_EL0: retorne "cntvct_el0";
+        caso RegistradorSistemaId.CNTP_CTL_EL0: retorne "cntp_ctl_el0";
+        caso RegistradorSistemaId.CNTP_TVAL_EL0: retorne "cntp_tval_el0";
+        caso RegistradorSistemaId.CNTP_CVAL_EL0: retorne "cntp_cval_el0";
+        caso RegistradorSistemaId.SP_EL1: retorne "sp_el1";
+        caso RegistradorSistemaId.HCR_EL2: retorne "hcr_el2";
+        caso RegistradorSistemaId.SPSR_EL2: retorne "spsr_el2";
+        caso RegistradorSistemaId.ELR_EL2: retorne "elr_el2";
+        caso RegistradorSistemaId.CNTV_CTL_EL0: retorne "cntv_ctl_el0";
+        caso RegistradorSistemaId.CNTV_TVAL_EL0: retorne "cntv_tval_el0";
+        caso RegistradorSistemaId.CNTV_CVAL_EL0: retorne "cntv_cval_el0";
+        caso RegistradorSistemaId.CNTHCTL_EL2: retorne "cnthctl_el2";
+        caso RegistradorSistemaId.CNTVOFF_EL2: retorne "cntvoff_el2";
+    }
+    falhar("Arquitetura ARM64: registrador de sistema sem mapeamento");
+    retorne nulo;
+}
+
+nulo ARM64.emitirRegistradorSistema(Acumulador* s, InstrucaoRegistradorSistema* instrucao) {
+    // QUADRO_EXCECAO: o contexto salvo fica logo acima do frame da função
+    se(instrucao.registrador == RegistradorSistemaId.QUADRO_EXCECAO) {
+        se(instrucao.escrever) falhar("Arquitetura ARM64: QUADRO_EXCECAO é só de leitura");
+        se(funcaoAtual == nulo || !funcaoAtual.ehExcecao) falhar("Arquitetura ARM64: QUADRO_EXCECAO só vale dentro de uma função @excecao");
+        // mesma conta de emitirFuncao
+        longo tamFrame = (baseArrays + funcaoAtual.bytesArrays + 15) & -16;
+        emitirMovImediato(s, "x10", tamFrame, falso);
+        s.add_tex("add x9, sp, x10\n");
+        emitirGravarSlot(s, "x9", instrucao.slotDestino, 8);
+        s.add_car('\n');
+        retorne;
+    }
+    bool ehSp = instrucao.registrador == RegistradorSistemaId.SP;
+    se(instrucao.escrever) {
+        emitirCarregarValorEmComLargura(s, "x9", instrucao.valor, 8);
+        se(ehSp) s.add_tex("mov sp, x9\n\n");
+        senao s.addf("msr %t, x9\n\n", nomeRegistradorSistemaArm64(instrucao.registrador));
+        retorne;
+    }
+    se(ehSp) s.add_tex("mov x9, sp\n");
+    senao s.addf("mrs x9, %t\n", nomeRegistradorSistemaArm64(instrucao.registrador));
+    emitirGravarSlot(s, "x9", instrucao.slotDestino, 8);
+    s.add_car('\n');
+}

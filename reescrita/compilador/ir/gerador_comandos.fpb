@@ -1,0 +1,181 @@
+// compilador/ir/gerador_comandos.fpb
+#incluir "geradorir.fpb"
+
+nulo GeradorIR.gerarBloco(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    gerarComandos(bloco, saida, ctx);
+    ctx.variaveisLocais.fecharEscopo(marca);
+}
+
+// sem abrir escopo. Erro sem posição ganha a posição do comando
+nulo GeradorIR.gerarComandos(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    por(int i = 0; i < bloco.tam; i++) {
+        Comando* c = bloco.dados + i;
+        tentar {
+            gerarComando(c, saida, ctx);
+        } pegar(ErroCompilacao* e) {
+            se(!e.comPosicao) {
+                e.comPosicao = verdade;
+                e.tipo = ERRO_SEMANTICO;
+                e.arquivo = c.arquivo;
+                e.linha = c.linha;
+                e.coluna = c.coluna;
+                e.tam = c.tam;
+                e.nota = "";
+            }
+            lancar e;
+        }
+    }
+}
+
+nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    escolher(c.tipo) {
+        caso Comando.Tipo.DECLARACAO_VARIAVEL:
+            gerarDeclaracao(@c.declaracaoVariavel, saida, ctx);
+        caso Comando.Tipo.REATRIBUICAO:
+            ArgumentoIR valor = resolverExpressao(@c.reatribuicao.valor, saida, ctx);
+            gravarEmVariavel(c.reatribuicao.nome, valor, saida, ctx);
+        caso Comando.Tipo.EXPRESSAO:
+            resolverExpressao(@c.expressao, saida, ctx);
+        caso Comando.Tipo.CHAMADA_SISTEMA_CRUA:
+            Vetor<ArgumentoIR> args;
+            resolverArgumentosSistema(@c.chamadaSistemaCrua, @args, saida, ctx);
+            se(c.chamadaSistemaCrua.temDestino) {
+                int slot = ctx.variaveisLocais.proximoSlot++;
+                empurrarChamadaSistema(saida, @args, slot);
+                gravarEmVariavel(c.chamadaSistemaCrua.nomeDestino, argumentoSlotLargura(slot, 8), saida, ctx);
+            } senao {
+                empurrarChamadaSistema(saida, @args, -1);
+            }
+        caso Comando.Tipo.CHAMADA_FUNCAO:
+            ComandoIR chamada = montarChamada(c.chamadaFuncao.nome);
+            resolverArgumentosChamada(c.chamadaFuncao.nome, @c.chamadaFuncao.argumentos, @chamada.chamadaFuncaoUsuario.argumentos, saida, ctx);
+            saida.addMover(chamada);
+        caso Comando.Tipo.SE:
+            ComandoIR cmd;
+            cmd.tipo = ComandoIR.Tipo.SE;
+            resolverCondicao(@c.comandoSe.condicao, saida, ctx, @cmd.instrucaoSe.esquerda, @cmd.instrucaoSe.operador, @cmd.instrucaoSe.direita);
+            gerarBloco(@c.comandoSe.entao, @cmd.instrucaoSe.entao, ctx);
+            cmd.instrucaoSe.temSenao = c.comandoSe.temSenao;
+            se(c.comandoSe.temSenao) gerarBloco(@c.comandoSe.senaoCorpo, @cmd.instrucaoSe.senaoCorpo, ctx);
+            saida.addMover(cmd);
+        caso Comando.Tipo.ENQUANTO:
+            Vetor<Comando> semPasso;
+            gerarLaco(@c.comandoEnquanto.condicao, @c.comandoEnquanto.corpo, @semPasso, saida, ctx);
+        caso Comando.Tipo.POR:
+            int marca = ctx.variaveisLocais.abrirEscopo();
+            gerarComandos(@c.comandoPor.inicio, saida, ctx);
+            gerarLaco(@c.comandoPor.condicao, @c.comandoPor.corpo, @c.comandoPor.passo, saida, ctx);
+            ctx.variaveisLocais.fecharEscopo(marca);
+        caso Comando.Tipo.PARE, Comando.Tipo.CONTINUE:
+            se(ctx.marcasLaco.tam == 0) falhar("'pare' e 'continue' só valem dentro de um laço");
+            ComandoIR salto;
+            salto.tipo = c.tipo == Comando.Tipo.PARE ? ComandoIR.Tipo.PARE : ComandoIR.Tipo.CONTINUE;
+            saida.addMover(salto);
+        caso Comando.Tipo.RETORNE:
+            gerarRetorne(@c.comandoRetorne, saida, ctx);
+        caso Comando.Tipo.INSTRUCAO_CRUA:
+            int id;
+            se(!obterInstrucaoId(c.instrucaoCrua.texto, @id)) falhar("Instrução '%t' desconhecida", c.instrucaoCrua.texto.dados);
+            ComandoIR crua;
+            crua.tipo = ComandoIR.Tipo.INSTRUCAO_CRUA;
+            crua.instrucaoCrua.id = id;
+            saida.addMover(crua);
+        senao:
+            falhar("Este comando ainda não foi portado");
+    }
+}
+
+nulo GeradorIR.gerarDeclaracao(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(d.ehArray || d.nomeEspaco.tam > 0) falhar("Array e variável de espaço ainda não foram portados");
+    ArgumentoIR valor;
+    se(d.ehChamadaSistema) {
+        Vetor<ArgumentoIR> args;
+        resolverArgumentosSistema(@d.chamadaSistemaInicial, @args, saida, ctx);
+        int slotResultado = ctx.variaveisLocais.proximoSlot++;
+        empurrarChamadaSistema(saida, @args, slotResultado);
+        valor = argumentoSlotLargura(slotResultado, 8);
+    } senao {
+        valor = resolverExpressao(@d.valorInicial, saida, ctx);
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR variavel = argumentoSlot(slot, d.tipo);
+    valor = ajustarValor(valor, variavel.ehFlutuante, variavel.larguraBytes, saida, ctx);
+    se(d.ehFinal && !tipoEhPonteiro(d.tipo)) {
+        se(valor.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("'final' exige um valor constante ('%t')", d.nome.dados);
+        ArgumentoIR constante = constanteDoTipo(valor.imediato, d.tipo);
+        ctx.variaveisLocais.definirComSlot(d.nome, constante, slot);
+        retorne;
+    }
+    empurrarReatribuicao(saida, slot, valor, variavel.larguraBytes);
+    ctx.variaveisLocais.definirComSlot(d.nome, variavel, slot);
+}
+
+// converte pro tipo de destino. Imediato assume a largura do destino(senão -1 num longo perderia o sinal)
+ArgumentoIR GeradorIR.ajustarValor(ArgumentoIR valor, bool flutuante, int largura, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    valor = converterParaTipo(valor, flutuante, largura, saida, ctx);
+    se(valor.tipo == ArgumentoIR.Tipo.IMEDIATO) valor.larguraBytes = largura;
+    retorne valor;
+}
+
+ArgumentoIR GeradorIR.gravarEmVariavel(car* nome, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR destino;
+    int slot;
+    se(!ctx.variaveisLocais.buscar(nome, @destino, @slot)) {
+        se(constantes.buscar(nome, @destino)) falhar("'%t' é 'final' e não pode ser alterada", nome);
+        DeclaracaoVariavel* g = buscarGlobal(nome);
+        se(g == nulo) falhar("Variável '%t' não foi declarada", nome);
+        retorne gravarGlobal(g, valor, saida, ctx);
+    }
+    se(destino.tipo != ArgumentoIR.Tipo.REGISTRADOR) falhar("'%t' é 'final' e não pode ser alterada", nome);
+    valor = ajustarValor(valor, destino.ehFlutuante, destino.larguraBytes, saida, ctx);
+    empurrarReatribuicao(saida, slot, valor, destino.larguraBytes);
+    retorne destino;
+}
+
+// "enquanto" e "por"(que tem passo)
+nulo GeradorIR.gerarLaco(Condicao* cond, Vetor<Comando>* corpo, Vetor<Comando>* passo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ComandoIR cmd;
+    cmd.tipo = ComandoIR.Tipo.ENQUANTO;
+    resolverCondicao(cond, @cmd.instrucaoEnquanto.comandosCondicao, ctx, @cmd.instrucaoEnquanto.esquerda, @cmd.instrucaoEnquanto.operador, @cmd.instrucaoEnquanto.direita);
+    ctx.marcasLaco.add(0);
+    gerarBloco(corpo, @cmd.instrucaoEnquanto.corpo, ctx);
+    ctx.marcasLaco.pop();
+    gerarBloco(passo, @cmd.instrucaoEnquanto.passo, ctx);
+    saida.addMover(cmd);
+}
+
+nulo GeradorIR.gerarRetorne(ComandoRetorne* r, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ComandoIR cmd;
+    cmd.tipo = ComandoIR.Tipo.RETORNE;
+    bool ehNulo = ctx.funcao.tipoRetorno.ehNulo;
+    bool ehInicio = texcomp(ctx.funcao.nome, "inicio");
+    se(!ehNulo && !r.temValor) falhar("'retorne' precisa de um valor");
+    se(r.temValor) {
+        se(ehNulo && !ehInicio) falhar("Função 'nulo' não devolve valor");
+        TipoVariavel tipo = ehNulo ? TipoVariavel.INT : ctx.funcao.tipoRetorno.tipo;
+        ArgumentoIR valor = resolverExpressao(@r.valor, saida, ctx);
+        cmd.instrucaoRetorne.temValor = verdade;
+        cmd.instrucaoRetorne.valor = ajustarValor(valor, tipoEhFlutuante(tipo), larguraDoTipo(tipo), saida, ctx);
+    }
+    saida.addMover(cmd);
+}
+
+ArgumentoIR GeradorIR.gravarEmIndexacao(ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(ponteiro.idEspaco >= 0 && nivelEspaco(ponteiro) == 0) {
+        int id = ponteiro.idEspaco;
+        se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.idEspaco < 0 || !ehSubespaco(valor.idEspaco, id)) {
+            falhar("O elemento de um vetor de '%t' só pode receber um espaço do mesmo tipo", nomeDoEspaco(id));
+        }
+        ArgumentoIR destino = enderecoDoElementoEspaco(ponteiro, indice, saida, ctx);
+        emitirGravarTabela(@destino, id, saida, ctx);
+        moverOuCopiarEspaco(@valor, @destino, id, saida, ctx);
+        retorne valor;
+    }
+    se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && nivelEspaco(ponteiro) > 0 && nivelEspaco(@valor) == nivelEspaco(ponteiro) - 1 && !ehSubespaco(valor.idEspaco, ponteiro.idEspaco)) {
+        falhar("O elemento de um vetor de ponteiros de '%t' só pode receber um ponteiro do mesmo espaço", nomeDoEspaco(ponteiro.idEspaco));
+    }
+    valor = ajustarValor(valor, ponteiro.elementoFlutuante, ponteiro.larguraElemento, saida, ctx);
+    empurrarEscritaIndexada(saida, ponteiro, indice, valor);
+    retorne valor;
+}

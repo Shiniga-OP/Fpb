@@ -1,0 +1,367 @@
+// compilador/arquiteturas/arm64/arm64_programa.fpb
+#incluir "arm64.fpb"
+
+// "op destino, origem, #valor" com qualquer valor positivo: o imediato de add/sub só vai até 4095, ou até 4095 << 12
+nulo emitirAddSubImediato(Acumulador* s, car* op, car* destino, car* origem, longo valor, car* rascunho = "x16") {
+    se(valor <= 4095) {
+        s.addf("%t %t, %t, #%l\n", op, destino, origem, valor);
+        retorne;
+    }
+    se(valor <= 0xFFFFFF) {
+        longo alto = valor >> 12;
+        longo baixo = valor & 0xFFF;
+        s.addf("%t %t, %t, #%l, lsl #12\n", op, destino, origem, alto);
+        se(baixo != 0) s.addf("%t %t, %t, #%l\n", op, destino, destino, baixo);
+        retorne;
+    }
+    // acima de 16MB: monta no rascunho e usa a forma com registrador, que aceita sp
+    longo baixo = valor & 0xFFFF;
+    longo meio = (valor >> 16) & 0xFFFF;
+    longo alto = (valor >> 32) & 0xFFFF;
+    s.addf("movz %t, #%l\n", rascunho, baixo);
+    se(meio != 0) s.addf("movk %t, #%l, lsl #16\n", rascunho, meio);
+    se(alto != 0) s.addf("movk %t, #%l, lsl #32\n", rascunho, alto);
+    s.addf("%t %t, %t, %t\n", op, destino, origem, rascunho);
+}
+
+// ldr/str de "largura" bytes em [sp, #pos]: o imediato vai até 4095 * largura. Passou disso, calcula o endereço em x17.
+nulo emitirMemoriaPilha(Acumulador* s, car* op, car* registrador, longo pos, int largura) {
+    se(pos <= 4095L * largura) {
+        s.addf("%t %t, [sp, #%l]\n", op, registrador, pos);
+        retorne;
+    }
+    emitirAddSubImediato(s, "add", "x17", "sp", pos, "x17");
+    s.addf("%t %t, [x17]\n", op, registrador);
+}
+
+// sobe "maior" pros bytes de pilha da maior chamada do bloco(e dos aninhados) que passa dos x0-x7/v0-v7 (8 bytes cada)
+nulo acumularBytesArgsSaida(Vetor<ComandoIR>* bloco, int* maior) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO) {
+            int inteiros = 0;
+            int flutuantes = 0;
+            int pilha = 0;
+            por(int a = 0; a < c.chamadaFuncaoUsuario.argumentos.tam; a++) {
+                ArgumentoIR* arg = c.chamadaFuncaoUsuario.argumentos.dados + a;
+                se(arg.ehFlutuante) {
+                    se(flutuantes++ >= 8) pilha++;
+                } senao {
+                    se(inteiros++ >= 8) pilha++;
+                }
+            }
+            se(pilha * 8 > maior[0]) maior[0] = pilha * 8;
+        }
+        paraCadaFilho(c, @acumularBytesArgsSaida, maior);
+    }
+}
+
+int bytesArgsSaida(Vetor<ComandoIR>* bloco) {
+    int maior = 0;
+    acumularBytesArgsSaida(bloco, @maior);
+    retorne maior;
+}
+
+// contexto de uma função @excecao: x0..x30, ELR_EL1 e SPSR_EL1(272 bytes). Não salva v0..v31.
+nulo emitirSalvarContextoExcecao(Acumulador* s) {
+    s.add_tex("sub sp, sp, #272\n");
+    por(int r = 0; r < 30; r += 2) s.addf("stp x%i, x%i, [sp, #%i]\n", r, r + 1, r * 8);
+    s.add_tex("str x30, [sp, #240]\nmrs x9, elr_el1\nmrs x10, spsr_el1\nstp x9, x10, [sp, #256]\n\n");
+}
+
+// desfaz o de cima e volta ao código interrompido(eret no lugar do ret)
+nulo emitirRestaurarContextoExcecao(Acumulador* s) {
+    s.add_tex("ldp x9, x10, [sp, #256]\nmsr elr_el1, x9\nmsr spsr_el1, x10\nldr x30, [sp, #240]\n");
+    por(int r = 28; r >= 0; r -= 2) s.addf("ldp x%i, x%i, [sp, #%i]\n", r, r + 1, r * 8);
+    s.add_tex("add sp, sp, #272\neret\n\n");
+}
+
+// argc/argv/env do inicio: lidos da pilha do processo, antes do frame mexer no sp
+nulo emitirArgumentosInicio(Acumulador* s, int total) {
+    se(total == 0) retorne;
+    s.add_tex("ldr x0, [sp]\n");
+    se(total >= 2) s.add_tex("add x1, sp, #8\n");
+    se(total >= 3) s.add_tex("add x2, x1, x0, lsl #3\nadd x2, x2, #8\n");
+}
+
+// bytes como o ".asciz" entende. Fora do ASCII visível vai em octal
+nulo escaparParaAsm(Acumulador* s, car* texto, longo tam) {
+    por(longo i = 0; i < tam; i++) {
+        car c = texto[i];
+        se(c == '\\') s.add_tex("\\\\");
+        senao se(c == '"') s.add_tex("\\\"");
+        senao se(c == '\n') s.add_tex("\\n");
+        senao se(c == '\t') s.add_tex("\\t");
+        senao se(c == '\r') s.add_tex("\\r");
+        senao se(c < 32 || c >= 127) {
+            s.add_car('\\');
+            s.add_car((car)('0' + ((c >> 6) & 7)));
+            s.add_car((car)('0' + ((c >> 3) & 7)));
+            s.add_car((car)('0' + (c & 7)));
+        } senao {
+            s.add_car(c);
+        }
+    }
+}
+
+nulo ARM64.emitirDados(Acumulador* s, ProgramaIR* programa) {
+    s.add_tex(".section .rodata\n");
+    por(int i = 0; i < programa.dados.tam; i++) {
+        DadoEstaticoIR* dado = programa.dados.dados + i;
+        s.addf("%t: .asciz \"", dado.simbolo.dados);
+        escaparParaAsm(s, dado.valor.dados, dado.valor.tam);
+        s.add_tex("\"\n");
+    }
+    se(programa.globais.tam == 0) retorne;
+    bool temBss = falso;
+    s.add_tex("\n.section .data\n");
+    por(int i = 0; i < programa.globais.tam; i++) {
+        VariavelGlobalIR* global = programa.globais.dados + i;
+        se(global.ehArray && global.valores.tam == 0 && !global.ehTabela) {
+            temBss = verdade;
+            continue;
+        }
+        car* diretiva = ".quad";
+        se(global.largura == 1) diretiva = ".byte";
+        senao se(global.largura == 2) diretiva = ".hword";
+        senao se(global.largura == 4) diretiva = ".word";
+        int alinhamento = global.alinhamento > global.largura ? global.alinhamento : global.largura;
+        s.addf(".weak %t\n.hidden %t\n.balign %i\n", global.simbolo.dados, global.simbolo.dados, alinhamento);
+        se(global.ehTabela) {
+            // tabela de métodos: o endereço de cada função é constante de link
+            s.addf("%t:\n", global.simbolo.dados);
+            por(int k = 0; k < global.simbolosValores.tam; k++) {
+                Texto* simbolo = global.simbolosValores.dados + k;
+                se(simbolo.tam != 0) s.addf(".quad %t\n", simbolo.dados);
+                senao s.add_tex(".quad 0\n");
+            }
+            continue;
+        }
+        se(!global.ehArray) {
+            s.addf("%t: %t %l\n", global.simbolo.dados, diretiva, global.valorInicial);
+            continue;
+        }
+        s.addf("%t:\n", global.simbolo.dados);
+        por(int k = 0; k < global.valores.tam; k++) {
+            se(k < global.simbolosValores.tam && global.simbolosValores.dados[k].tam != 0) s.addf(".quad %t\n", global.simbolosValores.dados[k].dados);
+            senao s.addf("%t %l\n", diretiva, global.valores.dados[k]);
+        }
+        longo restante = global.quantidade - global.valores.tam;
+        se(restante > 0) s.addf(".zero %l\n", restante * global.largura);
+    }
+    se(!temBss) retorne;
+    s.add_tex("\n.section .bss\n");
+    por(int i = 0; i < programa.globais.tam; i++) {
+        VariavelGlobalIR* global = programa.globais.dados + i;
+        se(!global.ehArray || global.valores.tam != 0 || global.ehTabela) continue;
+        int alinhamento = global.alinhamento > global.largura ? global.alinhamento : global.largura;
+        longo total = (longo)global.quantidade * global.largura;
+        s.addf(".weak %t\n.hidden %t\n.balign %i\n", global.simbolo.dados, global.simbolo.dados, alinhamento);
+        s.addf("%t: .zero %l\n", global.simbolo.dados, total);
+    }
+}
+
+// materializa cada parâmetro no seu slot. Inteiros chegam em x0..x7 e flutuantes em s0..s7/d0..d7, com contadores independentes(AAPCS64)
+nulo ARM64.emitirParametros(Acumulador* s, FuncaoIR* funcao, int tamFrame) {
+    int totalInteiros = 0;
+    int totalFlutuantes = 0;
+    int totalPilha = 0;
+    por(int p = 0; p < funcao.totalParametros; p++) {
+        int largura = funcao.parametrosLargura.dados[p];
+        bool flutuante = funcao.parametrosFlutuante.dados[p];
+        int contador = flutuante ? totalFlutuantes : totalInteiros;
+        se(contador >= 8) {
+            se(flutuante) totalFlutuantes++;
+            senao totalInteiros++;
+            // args além do 8o ficam logo acima do frame, na área de saída do chamador
+            longo posArg = tamFrame + totalPilha++ * 8;
+            emitirMemoriaPilha(s, "ldr", "x9", posArg, 8);
+            emitirGravarSlot(s, "x9", p, largura);
+        } senao se(flutuante) {
+            car* origem = largura == 4 ? "w9, s" : "x9, d";
+            s.addf("fmov %t%i\n", origem, totalFlutuantes++);
+            emitirGravarSlot(s, "x9", p, largura);
+        } senao {
+            emitirGravarSlot(s, ARM64_X[totalInteiros++], p, largura);
+        }
+    }
+}
+
+nulo ARM64.emitirFuncao(Acumulador* s, FuncaoIR* funcao) {
+    funcaoAtual = funcao;
+    car* nomeFuncao = funcao.nome.dados;
+    s.addf("%t:\n", nomeFuncao);
+
+    int[9] usados;
+    int totalUsados = calcularRegistradoresUsados(funcao, usados);
+    // 16 bytes por par de callee-saved, pro sp seguir alinhado a 16
+    int espacoSalvos = ((totalUsados + 1) / 2) * 16;
+
+    // frame, do sp pra cima: args de saída, x29/x30, callee-saved, slots(16 bytes cada) e arrays
+    int bytesSaida = (bytesArgsSaida(funcao.instrucoes) + 15) & -16;
+    int posFp = bytesSaida;
+    int posSalvos = bytesSaida + 16;
+    baseSlots = posSalvos + espacoSalvos;
+    baseArrays = baseSlots + funcao.totalSlots * 16;
+    int tamFrame = (baseArrays + funcao.bytesArrays + 15) & -16;
+
+    // "inicio" também precisa de frame, mas não salva x29/x30 nem callee-saved
+    se(funcao.ehNua) {
+        se(bytesSaida > 0 || funcao.bytesArrays > 0) falhar("Função '%t' é @nua: não pode usar array nem passar argumentos pela pilha", nomeFuncao);
+    } senao {
+        se(funcao.ehExcecao) emitirSalvarContextoExcecao(s);
+        se(funcao.ehInicio) emitirArgumentosInicio(s, funcao.totalParametros);
+        emitirAddSubImediato(s, "sub", "sp", "sp", tamFrame);
+    }
+    se(!funcao.ehInicio && !funcao.ehNua) {
+        s.addf("stp x29, x30, [sp, #%i]\nadd x29, sp, #%i\n", posFp, posFp);
+        emitirPuxarPegarSalvo(s, usados, totalUsados, posSalvos, verdade);
+        emitirParametros(s, funcao, tamFrame);
+        s.add_car('\n');
+    }
+    se(funcao.ehInicio && !funcao.ehNua) {
+        por(int p = 0; p < funcao.totalParametros; p++) {
+            emitirGravarSlot(s, ARM64_X[p], p, funcao.parametrosLargura.dados[p]);
+        }
+        s.add_car('\n');
+    }
+    emitirBlocoComandos(s, funcao.instrucoes);
+    se(funcao.ehNua) s.addf("_fim_%t:\n\n", nomeFuncao);
+    se(!funcao.ehInicio && !funcao.ehNua) {
+        // único ponto de saída: "retorne" no meio do corpo salta pra cá, então a restauração tem que ficar aqui
+        s.addf("_fim_%t:\n", nomeFuncao);
+        emitirPuxarPegarSalvo(s, usados, totalUsados, posSalvos, falso);
+        s.addf("ldp x29, x30, [sp, #%i]\n", posFp);
+        emitirAddSubImediato(s, "add", "sp", "sp", tamFrame);
+        se(funcao.ehExcecao) emitirRestaurarContextoExcecao(s);
+        senao s.add_tex("ret\n\n");
+    }
+    funcaoAtual = nulo;
+}
+
+// o texto devolvido fica alocado
+car* ARM64.gerarAssembly(ProgramaIR* programa) {
+    Acumulador s;
+    bool usaExcecao = falso;
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        FuncaoIR* f = programa.funcoes.dados + i;
+        se(programa.ehBibli || f.ehExportada || f.ehInicio) s.addf(".global %t\n.type %t, %%function\n", f.nome.dados, f.nome.dados);
+        // iniciador da biblioteca: escondido, senão a .init_array de uma .so poderia resolver pro _iniciar_globais de outra
+        se(f.ehIniciador) s.addf(".hidden %t\n", f.nome.dados);
+        se(f.usaExcecao) usaExcecao = verdade;
+    }
+    emitirDados(s, programa);
+    se(usaExcecao) {
+        s.add_tex("\n.section .bss\n");
+        s.add_tex(".weak _excecao_topo\n.hidden _excecao_topo\n.balign 8\n_excecao_topo: .zero 8\n");
+        s.add_tex(".weak _excecao_atual\n.hidden _excecao_atual\n.balign 8\n_excecao_atual: .zero 8\n");
+    }
+    s.add_tex("\n.section .text\n");
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        emitirFuncao(s, programa.funcoes.dados + i);
+    }
+    // .init_array: o carregador dinâmico chama cada endereço daqui ao carregar a .so
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        FuncaoIR* f = programa.funcoes.dados + i;
+        se(!f.ehIniciador) continue;
+        s.addf("\n.section .init_array,\"aw\"\n.balign 8\n.quad %t\n", f.nome.dados);
+    }
+    retorne otimizarMovsRedundantes(s.texto());
+}
+
+// id abstrato de chamada de sistema -> número real no Linux/ARM64
+longo ARM64.numSistema(int id) {
+    escolher(id) {
+        caso ChamadaSistemaId.ESCREVER: retorne 64;
+        caso ChamadaSistemaId.SAIR: retorne 93;
+        caso ChamadaSistemaId.ALOCAR: retorne 222;
+        caso ChamadaSistemaId.LIBERAR: retorne 215;
+        caso ChamadaSistemaId.ALEATORIO: retorne 278;
+        caso ChamadaSistemaId.ABRIR: retorne 56;
+        caso ChamadaSistemaId.FECHAR: retorne 57;
+        caso ChamadaSistemaId.LER: retorne 63;
+        caso ChamadaSistemaId.POSICIONAR: retorne 62;
+        caso ChamadaSistemaId.CLONE: retorne 220;
+        caso ChamadaSistemaId.FUTEX: retorne 98;
+        caso ChamadaSistemaId.SAIR_GRUPO: retorne 94;
+        caso ChamadaSistemaId.RELOGIO: retorne 113;
+        caso ChamadaSistemaId.DORMIR: retorne 101;
+        caso ChamadaSistemaId.PID: retorne 172;
+        caso ChamadaSistemaId.TID: retorne 178;
+        caso ChamadaSistemaId.CEDER: retorne 124;
+        caso ChamadaSistemaId.EXECUTAR: retorne 221;
+        caso ChamadaSistemaId.ESPERAR: retorne 260;
+        caso ChamadaSistemaId.CANO: retorne 59;
+        caso ChamadaSistemaId.DUPLICAR: retorne 24;
+        caso ChamadaSistemaId.REMOVER: retorne 35;
+        caso ChamadaSistemaId.LER_LINK: retorne 78;
+        caso ChamadaSistemaId.PASTA_ATUAL: retorne 17;
+        caso ChamadaSistemaId.CRIAR_PASTA: retorne 34;
+        caso ChamadaSistemaId.CONTROLAR: retorne 29;
+    }
+    falhar("Arquitetura ARM64: chamada de sistema sem mapeamento");
+    retorne 0;
+}
+
+nulo ARM64.emitirInstrucaoCrua(Acumulador* s, InstrucaoCrua* instrucao) {
+    car* texto = nulo;
+    escolher(instrucao.id) {
+        caso InstrucaoId.SAIR_EXCECAO: texto = "eret\n";
+        caso InstrucaoId.ESPERAR_INT: texto = "wfi\n";
+        caso InstrucaoId.ESPERAR_EVENTO: texto = "wfe\n";
+        caso InstrucaoId.SINALIZAR_EVENTO: texto = "sev\n";
+        caso InstrucaoId.NADA: texto = "nop\n";
+        caso InstrucaoId.BARREIRA_INST: texto = "isb\n";
+        caso InstrucaoId.BARREIRA_DADOS: texto = "dsb sy\n";
+        caso InstrucaoId.BARREIRA_MEM: texto = "dmb sy\n";
+        caso InstrucaoId.LIMPAR_TLB: texto = "tlbi vmalle1\n";
+        caso InstrucaoId.LIMPAR_ICACHE: texto = "ic iallu\n";
+        caso InstrucaoId.SIS_CHAMADA: texto = "svc #0\n";
+        caso InstrucaoId.HIP_CHAMADA: texto = "hvc #0\n";
+        caso InstrucaoId.SEG_CHAMADA: texto = "smc #0\n";
+        senao: falhar("Arquitetura ARM64: instrução sem mapeamento");
+    }
+    s.add_tex(texto);
+}
+
+nulo ARM64.emitirBlocoComandos(Acumulador* s, Vetor<ComandoIR>* bloco) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        escolher(c.tipo) {
+            caso ComandoIR.Tipo.CHAMADA_SISTEMA_CRUA:
+                emitirChamadaSistemaCrua(s, c.chamadaSistemaCrua);
+            caso ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO:
+                emitirChamadaFuncaoUsuario(s, c.chamadaFuncaoUsuario);
+            caso ComandoIR.Tipo.SE:
+                emitirSe(s, c.instrucaoSe);
+            caso ComandoIR.Tipo.ENQUANTO:
+                emitirEnquanto(s, c.instrucaoEnquanto);
+            caso ComandoIR.Tipo.REATRIBUICAO:
+                emitirReatribuicao(s, c.instrucaoReatribuicao);
+            caso ComandoIR.Tipo.OPERACAO_ARITMETICA:
+                emitirOperacaoAritmetica(s, c.instrucaoOperacaoAritmetica);
+            caso ComandoIR.Tipo.LEITURA_INDEXADA:
+                emitirLeituraIndexada(s, c.instrucaoLeituraIndexada);
+            caso ComandoIR.Tipo.ESCRITA_INDEXADA:
+                emitirEscritaIndexada(s, c.instrucaoEscritaIndexada);
+            caso ComandoIR.Tipo.ENDERECO_FRAME:
+                emitirEnderecoFrame(s, c.instrucaoEnderecoFrame);
+            caso ComandoIR.Tipo.ENDERECO_SLOT:
+                emitirEnderecoSlot(s, c.instrucaoEnderecoSlot);
+            caso ComandoIR.Tipo.CONVERSAO_NUMERICA:
+                emitirConversaoNumerica(s, c.instrucaoConversaoNumerica);
+            caso ComandoIR.Tipo.REGISTRADOR_SISTEMA:
+                emitirRegistradorSistema(s, c.instrucaoRegistradorSistema);
+            caso ComandoIR.Tipo.INSTRUCAO_CRUA:
+                emitirInstrucaoCrua(s, c.instrucaoCrua);
+            caso ComandoIR.Tipo.PARE:
+                s.addf("b _enquanto_fim_%i\n\n", lacos.dados[lacos.tam - 1]);
+            caso ComandoIR.Tipo.CONTINUE:
+                s.addf("b _enquanto_continue_%i\n\n", lacos.dados[lacos.tam - 1]);
+            caso ComandoIR.Tipo.RETORNE:
+                emitirRetorne(s, c.instrucaoRetorne);
+            senao:
+                emitirExcecao(s, c);
+        }
+    }
+}

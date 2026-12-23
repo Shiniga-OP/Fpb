@@ -198,8 +198,10 @@ int compilar(Opcoes* opcoes) {
     int idPrincipal = -1;
 
     tentar {
+        longo t = Sistema.nano();
         car* codigoFonte = lerArquivo(opcoes.caminhoFonte);
-
+        escreverf("[Ler o código]: %l\n", Sistema.nano() - t);
+        
         car* caminhoLogico = opcoes.caminhoReal;
         se(caminhoLogico == nulo) caminhoLogico = opcoes.caminhoFonte;
         Acumulador* diretorioBase = Caminho.pasta(caminhoLogico);
@@ -208,8 +210,11 @@ int compilar(Opcoes* opcoes) {
         se(daEntrada && opcoes.caminhoReal == nulo) nomeFonte = "<stdin>";
         idPrincipal = RegistroFontes.registrar(nomeFonte, codigoFonte, falso);
         Lexer lexer = { codigoFonte, idPrincipal };
+        
+        longo t2 = Sistema.nano();
         Vetor<Token>* tokens = lexer.tokenizar();
-
+        escreverf("[Tokenizar]: %l\n", Sistema.nano() - t2);
+        
         // "#alvo" do fonte vale mais que o "--alvo": precisa ser lido antes do pré-processador, que define as macros do alvo
         por(int i = 0; i + 1 < tokens.tam; i++) {
             se(tokens.dados[i].tipo == TipoToken.ALVO && tokens.dados[i + 1].tipo == TipoToken.TEXTO) {
@@ -229,7 +234,6 @@ int compilar(Opcoes* opcoes) {
             nomeArquitetura = alvo.sub(0, traco);
             sistemaAlvo = alvo.sub(traco + 1, alvo.tam);
         }
-
         Preprocessador* preprocessador = novo Preprocessador;
         preprocessador.raizBiblis = raizBiblis;
         bool alvoAndroid = definirMacrosDoAlvo(preprocessador, nomeArquitetura.texto(), sistemaAlvo.texto());
@@ -239,12 +243,17 @@ int compilar(Opcoes* opcoes) {
         // as bibliotecas são lidas e os modelos "Nome<...>" expandidos antes do parse do principal.
         GeradorIR* gerador = novo GeradorIR(preprocessador);
         gerador.carregador.prepararPrincipal(tokens, diretorioBase.texto());
-
+        
         Analisador* analisador = novo Analisador(tokens);
+        longo t3 = Sistema.nano();
         Programa* programa = analisador.analisar();
+        escreverf("[Análise]: %l\n", Sistema.nano() - t3);
+        
         se(totalDiagnosticos() > 0) retorne relatar(opcoes.modoDiag, idPrincipal);
+        longo t4 = Sistema.nano();
         ProgramaIR* programaIR = gerador.gerar(programa);
-
+        escreverf("[Gerar IR]: %l\n", Sistema.nano() - t4);
+        
         Otimizador* otimizador = novo Otimizador;
         registrarOtimizacoes(otimizador);
         otimizador.nivel = opcoes.nivelOtimizacao;
@@ -257,7 +266,10 @@ int compilar(Opcoes* opcoes) {
             escreverfErro("Arquitetura desconhecida: %t\n", nomeArquitetura.texto());
             retorne 1;
         }
+        longo t5 = Sistema.nano();
         car* assembly = arquitetura.gerarAssembly(programaIR);
+        escreverf("[Gerar assembly]: %l\n", Sistema.nano() - t5);
+        
         Arquivo.escreverTudo(caminhoAsm.texto(), assembly, textam(assembly));
 
         ParametrosLigacao ligacao;
@@ -265,7 +277,6 @@ int compilar(Opcoes* opcoes) {
         por(FuncaoIR funcao : programaIR.funcoes) {
             se(funcao.ehExportada) ligacao.temExportada = verdade;
         }
-
         Acumulador* cmdMontar = novo Acumulador;
         cmdMontar.add_tex(montador).add_tex(" ").add_tex(caminhoAsm.texto()).add_tex(" -o ").add_tex(caminhoObjeto.texto());
         int status = Sistema.executar(cmdMontar.texto());

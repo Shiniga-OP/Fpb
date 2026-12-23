@@ -1,6 +1,16 @@
 // compilador/ir/gerador_comandos.fpb
 #incluir "geradorir.fpb"
 
+// marcador plano do "tentar"
+nulo empurrarTentar(Vetor<ComandoIR>* saida, ComandoIR.Tipo tipo, int id, int posContexto, int slotDestino) {
+    ComandoIR cmd;
+    cmd.tipo = tipo;
+    cmd.instrucaoTentar.id = id;
+    cmd.instrucaoTentar.posContexto = posContexto;
+    cmd.instrucaoTentar.slotDestino = slotDestino;
+    saida.addMover(cmd);
+}
+
 nulo GeradorIR.gerarBloco(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     int marca = ctx.variaveisLocais.abrirEscopo();
     int marcaLib = ctx.liberarSlot.tam;
@@ -9,26 +19,55 @@ nulo GeradorIR.gerarBloco(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, Contex
     ctx.variaveisLocais.fecharEscopo(marca);
 }
 
-// sem abrir escopo. Erro sem posição ganha a posição do comando
+// sem abrir escopo. O erro de um comando vira diagnóstico e os outros seguem
 nulo GeradorIR.gerarComandos(Vetor<Comando>* bloco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     por(int i = 0; i < bloco.tam; i++) {
         Comando* c = bloco.dados + i;
         int marcaTemp = ctx.tempSlot.tam;
+        int marcaSaida = saida.tam;
+        int marcaNomes = ctx.variaveisLocais.abrirEscopo();
+        int marcaLib = ctx.liberarSlot.tam;
+        int totalLacos = ctx.marcasLaco.tam;
+        int totalTentar = ctx.posTentar.tam;
         tentar {
             gerarComando(c, saida, ctx);
+            conferirChamadasDeclaradas(marcaSaida, saida);
             emitirLiberacaoTemporarios(marcaTemp, verdade, saida, ctx);
         } pegar(ErroCompilacao* e) {
-            se(!e.comPosicao) {
-                e.comPosicao = verdade;
-                e.tipo = ERRO_SEMANTICO;
-                e.arquivo = c.arquivo;
-                e.linha = c.linha;
-                e.coluna = c.coluna;
-                e.tam = c.tam;
-                e.nota = "";
-            }
-            lancar e;
+            se(e.comPosicao) registrarDiagnosticoErro(e);
+            senao registrarErroSemantico(e.mensagem, c.arquivo, c.linha, c.coluna, c.tam);
+            saida.redimensionar(marcaSaida);
+            ctx.truncarTemp(marcaTemp);
+            ctx.marcasLaco.redimensionar(totalLacos);
+            ctx.posTentar.redimensionar(totalTentar);
+            recuperarComando(c, marcaNomes, marcaLib, ctx);
         }
+    }
+}
+
+// desfaz o que o comando com erro deixou aberto. Declaração que falhou ainda define o nome, pra não gerar erros em cascata
+nulo GeradorIR.recuperarComando(Comando* c, int marcaNomes, int marcaLib, ContextoFuncao* ctx) {
+    se(c.tipo != Comando.Tipo.DECLARACAO_VARIAVEL) {
+        ctx.variaveisLocais.fecharEscopo(marcaNomes);
+        ctx.truncarLiberar(marcaLib);
+        retorne;
+    }
+    DeclaracaoVariavel* d = @c.declaracaoVariavel;
+    por(int i = marcaNomes; i < ctx.variaveisLocais.nomes.tam; i++) {
+        se(texcomp(ctx.variaveisLocais.nomes.dados[i].dados, d.nome)) retorne;
+    }
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR substituto = argumentoSlot(slot, d.tipo);
+    se(d.nomeEspaco.tam > 0) substituto.idEspaco = espacos.buscar(d.nomeEspaco);
+    se(d.tipo == TipoVariavel.ESPACO) substituto.espacoPorValor = verdade;
+    ctx.variaveisLocais.definirComSlot(d.nome, @substituto, slot);
+}
+
+nulo GeradorIR.conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>* saida) {
+    Vetor<car*> chamadas;
+    coletarChamadasDesde(saida, marcaSaida, @chamadas);
+    por(int i = 0; i < chamadas.tam; i++) {
+        se(corposFuncoesUsuario.buscar(chamadas.dados[i]) == nulo) falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", chamadas.dados[i]);
     }
 }
 
@@ -79,11 +118,20 @@ nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao*
         caso Comando.Tipo.PARE, Comando.Tipo.CONTINUE:
             se(ctx.marcasLaco.tam == 0) falhar("'pare' e 'continue' só valem dentro de um laço");
             emitirLiberacoesDeEscopo(ctx.marcasLaco.dados[ctx.marcasLaco.tam - 1], falso, saida, ctx);
+            // tira os "tentar" abertos dentro do laço
+            int marcaTentar = ctx.marcasLacoTentar.dados[ctx.marcasLaco.tam - 1];
+            se(ctx.posTentar.tam > marcaTentar) emitirDesempilharTentar(marcaTentar, saida, ctx);
             ComandoIR salto;
             salto.tipo = c.tipo == Comando.Tipo.PARE ? ComandoIR.Tipo.PARE : ComandoIR.Tipo.CONTINUE;
             saida.addMover(salto);
         caso Comando.Tipo.RETORNE:
             gerarRetorne(@c.comandoRetorne, saida, ctx);
+        caso Comando.Tipo.TENTAR:
+            gerarTentar(@c.comandoTentar, saida, ctx);
+        caso Comando.Tipo.LANCAR:
+            gerarLancar(@c.comandoLancar, saida, ctx);
+        caso Comando.Tipo.ESCOLHER:
+            gerarEscolher(@c.comandoEscolher, saida, ctx);
         caso Comando.Tipo.INSTRUCAO_CRUA:
             int id;
             se(!obterInstrucaoId(c.instrucaoCrua.texto, @id)) falhar("Instrução '%t' desconhecida", c.instrucaoCrua.texto.dados);
@@ -135,6 +183,9 @@ nulo GeradorIR.gerarDeclaracao(DeclaracaoVariavel* d, Vetor<ComandoIR>* saida, C
     ArgumentoIR variavel = argumentoSlot(slot, d.tipo);
     se(d.nomeEspaco.tam > 0) variavel.idEspaco = obterIdEspaco(d.nomeEspaco);
     valor = valorRepresentante(valor, d.tipo, saida, ctx);
+    se(variavel.idEspaco >= 0 && valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, variavel.idEspaco)) {
+        falhar("Variável '%t' recebe um ponteiro de outro espaço", d.nome.dados);
+    }
     valor = ajustarValor(valor, variavel.ehFlutuante, variavel.larguraBytes, saida, ctx);
     se(d.ehFinal && !tipoEhPonteiro(d.tipo)) {
         se(valor.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("'final' exige um valor constante ('%t')", d.nome.dados);
@@ -229,14 +280,6 @@ nulo GeradorIR.gerarDeclaracaoEspaco(DeclaracaoVariavel* d, Vetor<ComandoIR>* sa
     int id = obterIdEspaco(d.nomeEspaco);
     DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
     se(espaco.ehInterface) falhar("'%t' é #interface: use um ponteiro", espaco.nome.dados);
-    se(d.temLista) {
-        por(int b = id; b >= 0; b = baseDoEspaco(b)) {
-            DeclaracaoEspaco* atual = espacos.declaracoes.dados[b];
-            por(int m = 0; m < atual.metodos.tam; m++) {
-                se(atual.metodos.dados[m].ehLista) falhar("'@lista' ainda não foi portado('%t')", atual.nome.dados);
-            }
-        }
-    }
     int slot = ctx.variaveisLocais.proximoSlot++;
     reservarNoFrame(tamDoEspaco(id), slot, saida);
     ArgumentoIR objeto = argumentoEspaco(slot, id);
@@ -248,7 +291,9 @@ nulo GeradorIR.gerarDeclaracaoEspaco(DeclaracaoVariavel* d, Vetor<ComandoIR>* sa
     se(!d.temLista && d.listaInicial.tam == 1) inicial = d.listaInicial.dados;
     Texto criar = nomeCriar(id);
     int totalParametros = 0;
-    se(d.temLista) {
+    se(d.temLista && buscarMetodoLista(id) != nulo) {
+        emitirListaElementos(@d.listaInicial, id, @objeto, saida, ctx);
+    } senao se(d.temLista) {
         se(temConstrutor(id)) emitirConstrutor(@objeto, id, @d.listaInicial, saida, ctx);
         senao gravarListaNosCampos(d, id, @objeto, saida, ctx);
     } senao se(inicial == nulo) {
@@ -266,6 +311,57 @@ nulo GeradorIR.gerarDeclaracaoEspaco(DeclaracaoVariavel* d, Vetor<ComandoIR>* sa
     }
     // definida só agora: o valor inicial não enxerga a própria variável
     ctx.variaveisLocais.definirComSlot(d.nome, objeto, slot);
+}
+
+// método "@lista" da classe ou de uma base. Nulo se não tem
+car* GeradorIR.buscarMetodoLista(int idEspaco) {
+    por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
+        por(int m = 0; m < espaco.metodos.tam; m++) {
+            se(espaco.metodos.dados[m].ehLista) retorne espaco.metodos.dados[m].nome.dados;
+        }
+    }
+    retorne nulo;
+}
+
+// começa o espaço como em "Nome x;" e chama o método "@lista" com cada item
+nulo GeradorIR.emitirListaElementos(Vetor<Expressao>* itens, int idEspaco, ArgumentoIR* objeto, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    Texto criar = nomeCriar(idEspaco);
+    int totalParametros = 0;
+    se(funcoesUsuario.buscar(criar.dados, @totalParametros) && totalParametros == 1) {
+        emitirChamada(criar.dados, objeto, nulo, saida);
+    } senao {
+        zerarEspaco(objeto, idEspaco, saida);
+    }
+    car* metodo = buscarMetodoLista(idEspaco);
+    Texto nomeFuncao;
+    buscarMetodo(idEspaco, metodo, @nomeFuncao);
+    DeclaracaoFuncao* declaracao = corposFuncoesUsuario.buscar(nomeFuncao.dados);
+    por(int i = 0; i < itens.tam; i++) {
+        Expressao* item = itens.dados + i;
+        Vetor<Expressao> args;
+        se(item.tipo != Expressao.Tipo.LISTA) {
+            args.add(item[0]);
+        } senao {
+            // "{ ... }" vira uma variável oculta do tipo do parâmetro, construída do mesmo jeito
+            se(declaracao == nulo || declaracao.parametros.tam < 2 || declaracao.parametros.dados[1].tipo != TipoVariavel.ESPACO) {
+                falhar("Item '{ ... }' só vale quando o parâmetro de '%t' é um espaço por valor", nomeFuncao.dados);
+            }
+            Texto numero = Texto.converter<int>(contadorSimbolos++);
+            Texto nomeOculto = "#lista";
+            nomeOculto = nomeOculto + numero;
+            DeclaracaoVariavel oculta;
+            oculta.tipo = TipoVariavel.ESPACO;
+            oculta.nome = nomeOculto;
+            oculta.nomeEspaco = declaracao.parametros.dados[1].nomeEspaco;
+            oculta.listaInicial.addVetor(@item.argumentosFuncao);
+            oculta.temLista = verdade;
+            gerarDeclaracaoEspaco(@oculta, saida, ctx);
+            Expressao identificador = criarIdentificador(nomeOculto);
+            args.add(identificador);
+        }
+        chamarMetodo(objeto, metodo, @args, 0, nulo, saida, ctx);
+    }
 }
 
 // "Nome* x = { ... };"
@@ -294,8 +390,11 @@ ArgumentoIR GeradorIR.gravarEmVariavel(car* nome, ArgumentoIR valor, Vetor<Coman
     se(!ctx.variaveisLocais.buscar(nome, @destino, @slot)) {
         se(constantes.buscar(nome, @destino)) falhar("'%t' é 'final' e não pode ser alterada", nome);
         ArgumentoIR dono;
-        se(ctx.variaveisLocais.buscar("este", @dono) && dono.idEspaco >= 0 && existeCampo(dono.idEspaco, nome)) {
-            retorne gravarEmCampo("este", nome, valor, saida, ctx);
+        se(ctx.variaveisLocais.buscar("este", @dono) && dono.idEspaco >= 0) {
+            Texto simbolo;
+            se(existeCampo(dono.idEspaco, nome) || buscarEstatico(dono.idEspaco, nome, @simbolo) != nulo) {
+                retorne gravarEmCampo("este", nome, valor, saida, ctx);
+            }
         }
         DeclaracaoVariavel* g = buscarGlobal(nome);
         se(g == nulo) falhar("Variável '%t' não foi declarada", nome);
@@ -337,7 +436,18 @@ nulo GeradorIR.gerarRetorne(ComandoRetorne* r, Vetor<ComandoIR>* saida, Contexto
     bool ehNulo = ctx.funcao.tipoRetorno.ehNulo;
     bool ehInicio = texcomp(ctx.funcao.nome, "inicio");
     se(!ehNulo && !r.temValor) falhar("'retorne' precisa de um valor");
-    se(r.temValor) {
+    se(r.temValor && retornaEspacoPorValor(@ctx.funcao.tipoRetorno)) {
+        // copia pro corpo do chamador(endereço no slot 0) antes das liberações: o valor pode ser local
+        int id = obterIdEspaco(ctx.funcao.tipoRetorno.nomeEspaco);
+        ArgumentoIR valor = resolverExpressaoDeEspaco(@r.valor, id, saida, ctx);
+        se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.idEspaco != id) {
+            falhar("Função '%t' devolve '%t': o valor de 'retorne' precisa ser desse espaço", ctx.funcao.nome.dados, nomeDoEspaco(id));
+        }
+        ArgumentoIR destino = argumentoSlot(0, TipoVariavel.ESPACO);
+        destino.idEspaco = id;
+        destino.espacoPorValor = verdade;
+        moverOuCopiarEspaco(@valor, @destino, id, saida, ctx);
+    } senao se(r.temValor) {
         se(ehNulo && !ehInicio) falhar("Função 'nulo' não devolve valor");
         TipoVariavel tipo = ehNulo ? TipoVariavel.INT : ctx.funcao.tipoRetorno.tipo;
         ArgumentoIR valor = resolverExpressao(@r.valor, saida, ctx);
@@ -348,7 +458,118 @@ nulo GeradorIR.gerarRetorne(ComandoRetorne* r, Vetor<ComandoIR>* saida, Contexto
     }
     emitirLiberacaoTemporarios(0, falso, saida, ctx);
     emitirLiberacoesDeEscopo(0, falso, saida, ctx);
+    se(ctx.posTentar.tam > 0) emitirDesempilharTentar(0, saida, ctx);
     saida.addMover(cmd);
+}
+
+// desempilha do "indice" pra dentro: basta voltar ao contexto anterior a ele
+nulo GeradorIR.emitirDesempilharTentar(int indice, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    empurrarTentar(saida, ComandoIR.Tipo.TENTAR_DESEMPILHAR, 0, ctx.posTentar.dados[indice], -1);
+}
+
+nulo GeradorIR.gerarTentar(ComandoTentar* t, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int idEspaco = obterIdEspaco(t.nomeEspaco);
+    int id = contadorSimbolos++;
+    int pos = bytesArraysAtual;
+    bytesArraysAtual += TAM_CONTEXTO_TENTAR;
+    usaTentarAtual = verdade;
+    usaExcecaoAtual = verdade;
+    empurrarTentar(saida, ComandoIR.Tipo.TENTAR_ENTRAR, id, pos, -1);
+    ctx.posTentar.add(pos);
+    gerarBloco(@t.corpo, saida, ctx);
+    ctx.posTentar.pop();
+    empurrarTentar(saida, ComandoIR.Tipo.TENTAR_SAIR, id, pos, -1);
+
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    empurrarTentar(saida, ComandoIR.Tipo.TENTAR_PEGAR, id, pos, slot);
+    ArgumentoIR variavel = argumentoSlot(slot, TipoVariavel.ESPACO_PONTEIRO);
+    variavel.idEspaco = idEspaco;
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    int marcaLib = ctx.liberarSlot.tam;
+    ctx.variaveisLocais.definirComSlot(t.nomeVar, variavel, slot);
+    gerarComandos(@t.corpoPegar, saida, ctx);
+    emitirLiberacoesDeEscopo(marcaLib, verdade, saida, ctx);
+    ctx.variaveisLocais.fecharEscopo(marca);
+    empurrarTentar(saida, ComandoIR.Tipo.TENTAR_FIM, id, pos, -1);
+}
+
+nulo GeradorIR.gerarLancar(ComandoLancar* l, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR valor = resolverExpressao(@l.valor, saida, ctx);
+    se(valor.tipo != ArgumentoIR.Tipo.REGISTRADOR || valor.idEspaco < 0) falhar("'lancar' só vale para um objeto(Nome*)");
+    se(valor.espacoPorValor) falhar("'lancar' em variável por valor: use 'novo' ou um ponteiro");
+    se(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+    usaExcecaoAtual = verdade;
+    ComandoIR cmd;
+    cmd.tipo = ComandoIR.Tipo.LANCAR;
+    cmd.instrucaoLancar.valor = valor;
+    saida.addMover(cmd);
+}
+
+// guarda o valor num slot e vira uma cadeia de se/senao
+nulo GeradorIR.gerarEscolher(ComandoEscolher* e, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR valor = resolverExpressao(@e.valor, saida, ctx);
+    se(valor.idEspaco >= 0) falhar("'escolher' só vale para valores numéricos ou ponteiros");
+    se(valor.ehTemporario) removerTemporario(valor.registrador, ctx);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    ArgumentoIR referencia = argumentoSlotLargura(slot, valor.larguraBytes, valor.ehFlutuante);
+    referencia.sinalizado = valor.sinalizado;
+    referencia.ehPonteiro = valor.ehPonteiro;
+    referencia.elementoSinalizado = valor.elementoSinalizado;
+    referencia.larguraElemento = valor.larguraElemento;
+    referencia.elementoFlutuante = valor.elementoFlutuante;
+    empurrarReatribuicao(saida, slot, valor, valor.larguraBytes);
+    gerarCasos(e, 0, @referencia, saida, ctx);
+}
+
+// do caso "i" em diante: os seguintes e o padrão ficam no "senao"
+nulo GeradorIR.gerarCasos(ComandoEscolher* e, int i, ArgumentoIR* referencia, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(i == e.casos.tam) {
+        se(e.temPadrao) gerarBloco(@e.padrao, saida, ctx);
+        retorne;
+    }
+    CasoEscolher* atual = e.casos.dados + i;
+    int marcaTemp = ctx.tempSlot.tam;
+    ComandoIR cmd;
+    cmd.tipo = ComandoIR.Tipo.SE;
+    se(atual.valores.tam == 1) {
+        compararCaso(referencia, atual.valores.dados, @cmd.instrucaoSe, saida, ctx);
+    } senao {
+        // vários valores valem como "||": cada um só é avaliado se os anteriores não bateram
+        int marcacao = ctx.variaveisLocais.proximoSlot++;
+        atribuirMarcacao(marcacao, 0, saida);
+        por(int k = 0; k < atual.valores.tam; k++) {
+            ComandoIR falta;
+            falta.tipo = ComandoIR.Tipo.SE;
+            falta.instrucaoSe.esquerda = referenciaSlotInt(marcacao);
+            falta.instrucaoSe.operador = OperadorComparacao.IGUAL;
+            falta.instrucaoSe.direita = imediatoInt(0);
+            Vetor<ComandoIR>* destino = k == 0 ? saida : @falta.instrucaoSe.entao;
+            ComandoIR igual;
+            igual.tipo = ComandoIR.Tipo.SE;
+            compararCaso(referencia, atual.valores.dados + k, @igual.instrucaoSe, destino, ctx);
+            atribuirMarcacao(marcacao, 1, @igual.instrucaoSe.entao);
+            destino.addMover(igual);
+            se(k > 0) saida.addMover(falta);
+        }
+        cmd.instrucaoSe.esquerda = referenciaSlotInt(marcacao);
+        cmd.instrucaoSe.operador = OperadorComparacao.DIFERENTE;
+        cmd.instrucaoSe.direita = imediatoInt(0);
+    }
+    gerarBloco(@atual.corpo, @cmd.instrucaoSe.entao, ctx);
+    se(i + 1 < e.casos.tam || e.temPadrao) {
+        cmd.instrucaoSe.temSenao = verdade;
+        gerarCasos(e, i + 1, referencia, @cmd.instrucaoSe.senaoCorpo, ctx);
+    }
+    saida.addMover(cmd);
+    emitirLiberacaoTemporarios(marcaTemp, verdade, saida, ctx);
+}
+
+// "referencia == item", nos operandos do "se"
+nulo GeradorIR.compararCaso(ArgumentoIR* referencia, Expressao* item, InstrucaoSe* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    destino.esquerda = referencia[0];
+    destino.direita = resolverExpressao(item, saida, ctx);
+    destino.operador = OperadorComparacao.IGUAL;
+    prepararComparacao(@destino.esquerda, @destino.direita, item.tipo == Expressao.Tipo.ENDERECO, saida, ctx);
 }
 
 ArgumentoIR GeradorIR.gravarEmIndexacao(ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {

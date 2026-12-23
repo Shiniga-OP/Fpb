@@ -17,6 +17,17 @@ Texto trechoDoNome(car* nome, int inicio, int fim) {
     retorne trecho;
 }
 
+// chamada por endereço: os argumentos precisam caber nos registradores
+nulo conferirLimiteArgumentos(Vetor<ArgumentoIR>* argumentos, car* nome) {
+    int inteiros = 0;
+    int flutuantes = 0;
+    por(int i = 0; i < argumentos.tam; i++) {
+        se(argumentos.dados[i].ehFlutuante) flutuantes++;
+        senao inteiros++;
+    }
+    se(inteiros > 8 || flutuantes > 8) falhar("Chamada por '%t' aceita no máximo 8 argumentos inteiros e 8 flutuantes", nome);
+}
+
 // "a" ou "a.b.c" antes de um método. Falso se o começo não é um objeto(pode ser uma classe)
 bool GeradorIR.resolverReceptor(car* base, ArgumentoIR* receptor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     int fim = 0;
@@ -51,8 +62,8 @@ nulo GeradorIR.chamarMetodo(ArgumentoIR* receptor, car* metodo, Vetor<Expressao>
     se(espaco.ehInterface) {
         por(int m = 0; m < espaco.metodos.tam; m++) {
             se(!texcomp(espaco.metodos.dados[m].nome, metodo)) continue;
-            se(espaco.metodos.dados[m].ehConsulta) falhar("'obterInterface' ainda não foi portado('%t')", metodo);
             nomeFuncao = nomeDeEstatico("", espaco.nome, "_", metodo);
+            se(espaco.metodos.dados[m].ehConsulta && obterInterface(receptor, m, nomeFuncao.dados, argumentos, inicio, resultado, saida, ctx)) retorne;
             chamarPelaTabela(receptor, m, nomeFuncao.dados, argumentos, inicio, resultado, saida, ctx);
             retorne;
         }
@@ -70,16 +81,62 @@ nulo GeradorIR.chamarMetodo(ArgumentoIR* receptor, car* metodo, Vetor<Expressao>
     chamarFuncao(nomeFuncao.dados, receptor, argumentos, inicio, resultado, saida, ctx);
 }
 
+// "obj.obterInterface(Tipo)": o iid vem do Tipo e o resultado é o ponteiro já tipado(0 se falhou)
+// falso se o argumento não é uma interface com iid: aí é uma chamada comum
+bool GeradorIR.obterInterface(ArgumentoIR* receptor, int pos, car* nomeFuncao, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    se(argumentos.tam - inicio != 1) retorne falso;
+    Expressao* alvo = argumentos.dados + inicio;
+    se(alvo.tipo != Expressao.Tipo.IDENTIFICADOR) retorne falso;
+    int idAlvo = espacos.buscar(alvo.valor);
+    ArgumentoIR local;
+    se(idAlvo < 0 || !espacos.declaracoes.dados[idAlvo].temIid || ctx.variaveisLocais.buscar(alvo.valor, @local)) retorne falso;
+    TipoRetorno tipo;
+    funcoesUsuario.buscarTipoRetorno(nomeFuncao, tipo);
+    se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nomeFuncao);
+
+    ArgumentoIR tabela = lerPosTabela(receptor, 0, saida, ctx);
+    ArgumentoIR funcao = lerPosTabela(@tabela, pos, saida, ctx);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(8, slot, saida);
+    ArgumentoIR buffer = argumentoSlotLargura(slot, 8);
+    buffer.larguraElemento = 8;
+    buffer.elementoSinalizado = verdade;
+    ArgumentoIR zero = imediatoInt(0);
+    zero.larguraBytes = 8;
+    ArgumentoIR indice = imediatoInt(0);
+    empurrarEscritaIndexada(saida, buffer, indice, zero);
+
+    ComandoIR comando;
+    comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    comando.chamadaFuncaoUsuario.indireta = verdade;
+    comando.chamadaFuncaoUsuario.enderecoAlvo = funcao;
+    comando.chamadaFuncaoUsuario.argumentos.add(receptor[0]);
+    ArgumentoIR iid = enderecoDoIid(idAlvo, saida, ctx);
+    comando.chamadaFuncaoUsuario.argumentos.add(iid);
+    comando.chamadaFuncaoUsuario.argumentos.add(buffer);
+    saida.addMover(comando);
+
+    ArgumentoIR lido = lerPosTabela(@buffer, 0, saida, ctx);
+    lido.idEspaco = idAlvo;
+    se(resultado != nulo) resultado[0] = lido;
+    retorne verdade;
+}
+
 // com "resultado" nulo a chamada é um comando
 nulo GeradorIR.chamarFuncao(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* argumentos, int inicio, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     TipoRetorno tipo;
     se(!funcoesUsuario.buscarTipoRetorno(nome, tipo)) falhar("Função '%t' não foi declarada", nome);
     se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nome);
-    se(!tipo.ehNulo && tipo.tipo == TipoVariavel.ESPACO) falhar("Retorno de espaço por valor ainda não foi portado('%t')", nome);
     ComandoIR comando = montarChamada(nome);
     resolverArgumentosComReceptor(nome, receptor, argumentos, inicio, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    se(resultado == nulo) {
+    // "final" com argumentos constantes: o resultado já sai calculado, sem chamada
+    se(resultado != nulo && tentarAvaliarFinal(nome, @comando.chamadaFuncaoUsuario.argumentos, resultado)) retorne;
+    ArgumentoIR retorno;
+    bool devolveEspaco = retornaEspacoPorValor(@tipo);
+    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, @comando.chamadaFuncaoUsuario, saida, ctx);
+    se(devolveEspaco || resultado == nulo) {
         saida.addMover(comando);
+        se(resultado != nulo) resultado[0] = retorno;
         retorne;
     }
     resultado[0] = capturarChamada(comando, tipo.tipo, saida, ctx);
@@ -97,6 +154,7 @@ nulo GeradorIR.chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos
         ArgumentoIR arg = resolverExpressao(argumentos.dados + i, saida, ctx);
         comando.chamadaFuncaoUsuario.argumentos.add(arg);
     }
+    conferirLimiteArgumentos(@comando.chamadaFuncaoUsuario.argumentos, "endereço");
     se(resultado != nulo) {
         int slot = ctx.variaveisLocais.proximoSlot++;
         comando.chamadaFuncaoUsuario.capturaResultado = verdade;
@@ -217,6 +275,34 @@ nulo GeradorIR.resolverArgumentosComReceptor(car* nome, ArgumentoIR* receptor, V
     destino.add(pacote);
 }
 
+// reserva no frame o corpo do resultado, que é liberado no fim do comando
+ArgumentoIR GeradorIR.reservarRetornoEspaco(TipoRetorno* tipo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    int id = obterIdEspaco(tipo.nomeEspaco);
+    int slot = ctx.variaveisLocais.proximoSlot++;
+    reservarNoFrame(tamDoEspaco(id), slot, saida);
+    ArgumentoIR retorno = argumentoEspaco(slot, id);
+    retorno.espacoPorValor = verdade;
+    // fica pronto e zerado: a cópia do "retorne" sobrescreve
+    bool zeradosAntes = iniciarInternosZerados;
+    iniciarInternosZerados = verdade;
+    emitirGravarTabela(@retorno, id, saida, ctx);
+    iniciarInternosZerados = zeradosAntes;
+    zerarAntesDeCopiar(@retorno, id, saida);
+    registrarTemporario(slot, id, falso, ctx);
+    retorne retorno;
+}
+
+// o endereço do resultado vai como primeiro argumento
+ArgumentoIR GeradorIR.passarRetornoEspaco(TipoRetorno* tipo, InstrucaoChamadaFuncaoUsuario* chamada, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    ArgumentoIR retorno = reservarRetornoEspaco(tipo, saida, ctx);
+    Vetor<ArgumentoIR> todos;
+    todos.add(retorno);
+    todos.addVetor(@chamada.argumentos);
+    chamada.argumentos.limpar();
+    chamada.argumentos.addVetor(@todos);
+    retorne retorno;
+}
+
 ArgumentoIR GeradorIR.resolverChamadaFuncaoComoValor(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ArgumentoIR resultado;
     resolverChamada(expressao.nomeFuncao.dados, @expressao.argumentosFuncao, @resultado, saida, ctx);
@@ -244,13 +330,18 @@ nulo GeradorIR.chamarPelaTabela(ArgumentoIR* receptor, int pos, car* nomeFuncao,
     TipoRetorno tipo;
     se(!funcoesUsuario.buscarTipoRetorno(nomeFuncao, tipo)) falhar("Função '%t' não foi declarada", nomeFuncao);
     se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nomeFuncao);
-    se(!tipo.ehNulo && tipo.tipo == TipoVariavel.ESPACO) falhar("Retorno de espaço por valor ainda não foi portado('%t')", nomeFuncao);
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
     preencherChamadaTabela(receptor, pos, @comando.chamadaFuncaoUsuario, saida, ctx);
     resolverArgumentosComReceptor(nomeFuncao, receptor, argumentos, inicio, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
-    se(resultado == nulo) {
+    ArgumentoIR retorno;
+    bool devolveEspaco = retornaEspacoPorValor(@tipo);
+    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, @comando.chamadaFuncaoUsuario, saida, ctx);
+    // depois do endereço do resultado, que também ocupa um registrador
+    conferirLimiteArgumentos(@comando.chamadaFuncaoUsuario.argumentos, nomeFuncao);
+    se(devolveEspaco || resultado == nulo) {
         saida.addMover(comando);
+        se(resultado != nulo) resultado[0] = retorno;
         retorne;
     }
     resultado[0] = capturarChamada(comando, tipo.tipo, saida, ctx);

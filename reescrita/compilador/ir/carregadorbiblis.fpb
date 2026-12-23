@@ -14,7 +14,7 @@
 #classe CarregadorBiblis {
     Preprocessador* preprocessador;
     Vetor<car*> caminhosJaIncluidos;
-    // uma biblioteca vem antes das que ela inclui
+    // uma biblioteca vem depois das que ela inclui
     Vetor<Programa*> programas;
     Vetor<car*> origens;
     Vetor<Pendente> pendentes;
@@ -28,11 +28,11 @@
         Lexer lexer = { conteudo, RegistroFontes.registrar(absoluto, conteudo, verdade) };
         car* pasta = pastaDe(absoluto);
         Vetor<Token>* tokens = este.preprocessador.processar(lexer.tokenizar(), pasta);
+        este.coletarInclusoes(tokens, pasta);
         Pendente p;
         p.tokens = tokens;
         p.caminhoRelativo = t.valor;
         este.pendentes.add(p);
-        este.coletarInclusoes(tokens, pasta);
     }
 
     nulo coletarInclusoes(Vetor<Token>* tokens, car* diretorio) {

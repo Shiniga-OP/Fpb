@@ -1,0 +1,116 @@
+// compilador/ir/alocadorreg.fpb
+#incluir "~vetores.fpb"
+#incluir "ir.fpb"
+
+// ===== liberação por último uso =====
+// cada slot ganha um registrador físico(x19..x27) na primeira definição e o devolve depois do último uso. Sem registrador livre, fica na pilha
+
+// primeira e última posição de cada slot(-1 = nunca) e a posição da instrução atual, contínua pela função toda
+#espaco UsosSlots {
+    Vetor<int> primeiraPos;
+    Vetor<int> ultimaPos;
+    int pos;
+}
+
+nulo registrarUsoArgumento(ArgumentoIR* arg, UsosSlots* usos) {
+    se(arg.tipo != ArgumentoIR.Tipo.REGISTRADOR) retorne;
+    int slot = arg.registrador;
+    se(usos.primeiraPos.dados[slot] == -1) usos.primeiraPos.dados[slot] = usos.pos;
+    usos.ultimaPos.dados[slot] = usos.pos;
+}
+
+nulo registrarDefinicaoSlot(int slot, UsosSlots* usos) {
+    se(usos.primeiraPos.dados[slot] == -1) usos.primeiraPos.dados[slot] = usos.pos;
+    se(usos.ultimaPos.dados[slot] < usos.pos) usos.ultimaPos.dados[slot] = usos.pos;
+}
+
+nulo varrerBlocoParaUsos(Vetor<ComandoIR>* bloco, UsosSlots* usos) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.ENQUANTO) {
+            // condição e corpo repetem: todo slot usado no laço vive até o fim dele
+            int posAntesDoLaco = usos.pos;
+            varrerBlocoParaUsos(@c.instrucaoEnquanto.comandosCondicao, usos);
+            paraCadaOperando(c, @registrarUsoArgumento, usos);
+            varrerBlocoParaUsos(@c.instrucaoEnquanto.corpo, usos);
+            varrerBlocoParaUsos(@c.instrucaoEnquanto.passo, usos);
+            por(int s = 0; s < usos.ultimaPos.tam; s++) {
+                se(usos.ultimaPos.dados[s] >= posAntesDoLaco && usos.ultimaPos.dados[s] <= usos.pos) usos.ultimaPos.dados[s] = usos.pos;
+            }
+        } senao {
+            paraCadaOperando(c, @registrarUsoArgumento, usos);
+            int slot = slotDefinidoPor(c);
+            se(slot >= 0) registrarDefinicaoSlot(slot, usos);
+            paraCadaFilho(c, @varrerBlocoParaUsos, usos);
+        }
+        usos.pos++;
+    }
+}
+
+// slot com o endereço tomado("@nome") nunca ganha registrador
+nulo marcarSlotsComEndereco(Vetor<ComandoIR>* bloco, Vetor<bool>* forcaPilha) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.ENDERECO_SLOT) forcaPilha.dados[c.instrucaoEnderecoSlot.slotOrigem] = verdade;
+        paraCadaFilho(c, @marcarSlotsComEndereco, forcaPilha);
+    }
+}
+
+// "inicio" não ganha registrador: não tem prólogo, então um "bl" destruiria o valor. A exceção é o "inicio" @nua, que roda antes de ter pilha
+nulo alocarRegistradores(FuncaoIR* funcao) {
+    int totalSlots = funcao.totalSlots;
+    funcao.registradorDoSlot.limpar();
+    por(int s = 0; s < totalSlots; s++) funcao.registradorDoSlot.add(DONO_SLOT_NENHUM);
+    se(totalSlots == 0 || (funcao.ehInicio && !funcao.ehNua) || funcao.usaTentar) retorne;
+
+    UsosSlots usos;
+    Vetor<bool> forcaPilha;
+    por(int s = 0; s < totalSlots; s++) {
+        usos.primeiraPos.add(-1);
+        usos.ultimaPos.add(-1);
+        forcaPilha.add(falso);
+    }
+    // parâmetros nascem definidos na posição 0(prólogo)
+    por(int i = 0; i < funcao.totalParametros; i++) {
+        usos.primeiraPos.dados[i] = 0;
+        usos.ultimaPos.dados[i] = 0;
+    }
+    usos.pos = 1;
+    varrerBlocoParaUsos(@funcao.instrucoes, @usos);
+    marcarSlotsComEndereco(@funcao.instrucoes, @forcaPilha);
+
+    // slots definidos, ordenados pela primeira aparição
+    Vetor<int> ordem;
+    por(int s = 0; s < totalSlots; s++) {
+        se(usos.primeiraPos.dados[s] >= 0 && !forcaPilha.dados[s]) ordem.add(s);
+    }
+    por(int i = 1; i < ordem.tam; i++) {
+        int chave = ordem.dados[i];
+        int j = i - 1;
+        enq(j >= 0 && usos.primeiraPos.dados[ordem.dados[j]] > usos.primeiraPos.dados[chave]) {
+            ordem.dados[j + 1] = ordem.dados[j];
+            j--;
+        }
+        ordem.dados[j + 1] = chave;
+    }
+
+    // slot que usa cada registrador
+    int[9] ocupadoPor;
+    por(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) ocupadoPor[r] = DONO_SLOT_NENHUM;
+
+    por(int i = 0; i < ordem.tam; i++) {
+        int slot = ordem.dados[i];
+        int inicioSlot = usos.primeiraPos.dados[slot];
+        // "<" estrito: o último uso de um e a definição de outro podem cair na mesma instrução
+        por(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) {
+            int dono = ocupadoPor[r];
+            se(dono != DONO_SLOT_NENHUM && usos.ultimaPos.dados[dono] < inicioSlot && dono != slot) ocupadoPor[r] = DONO_SLOT_NENHUM;
+        }
+        por(int r = 0; r < TOTAL_REGISTRADORES_FISICOS; r++) {
+            se(ocupadoPor[r] != DONO_SLOT_NENHUM) continue;
+            ocupadoPor[r] = slot;
+            funcao.registradorDoSlot.dados[slot] = r;
+            pare;
+        }
+    }
+}

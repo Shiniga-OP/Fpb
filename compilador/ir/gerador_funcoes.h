@@ -73,8 +73,8 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
             registrarErroSemantico(e, -1, 0, 0, 0);
         }
     }
-    // 3b. fecho das tabelas de métodos: o símbolo da tabela não é "ehFuncao", então coletarChamadasUsuario não enxerga os métodos que ela guarda.
-    //     Pra cada tabela registrada, gera cada método(com o que ele chama). Gerar um método pode registrar tabelas novas(ele cria outro objeto)
+    // 3b. fecho das funções guardadas no .data(tabela de métodos ou "@funcao" em array global): coletarChamadasUsuario não as enxerga.
+    //     Pra cada global com símbolos, gera cada função(com o que ela chama). Gerar um método pode registrar tabelas novas(ele cria outro objeto)
     //     e gerar tabela nova traz métodos novos: repete até não surgir mais nada(ponto fixo).
     {
         size_t jaGeradasAntes = std::string::npos;
@@ -84,7 +84,6 @@ inline ProgramaIR GeradorIR::gerar(const Programa& programa) {
             globaisAntes = globais.size();
             // por índice e com cópia dos símbolos: gerarFuncaoAlcancavel pode empurrar em "globais" e realocar o vetor
             for(size_t i = 0; i < globais.size(); i++) {
-                if(!globais[i].ehTabela) continue;
                 std::vector<std::string> simbolos = globais[i].simbolosValores;  // cópia estável
                 for(size_t k = 0; k < simbolos.size(); k++) {
                     if(simbolos[k].empty()) continue;

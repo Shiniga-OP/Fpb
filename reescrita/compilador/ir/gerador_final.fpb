@@ -1,0 +1,412 @@
+// compilador/ir/gerador_final.fpb
+#incluir "~acumulador.fpb"
+#incluir "geradorir.fpb"
+
+final int LIMITE_PASSOS_FINAL = 1000000;
+final int LIMITE_PROFUNDIDADE_FINAL = 200;
+
+// falso quando a avaliação estourou: aí todo mundo desiste, e a primeira chamada vira erro
+bool GeradorIR.contarPassoFinal() {
+    passosFinal++;
+    se(passosFinal > LIMITE_PASSOS_FINAL) estouroFinal = "passou do limite de passos (laço infinito?)";
+    retorne estouroFinal == nulo;
+}
+
+Expressao literalNumeroFinal(longo valor) {
+    Expressao e;
+    e.tipo = Expressao.Tipo.NUMERO_LITERAL;
+    Texto numero = Texto.converter<longo>(valor);
+    e.valor = numero;
+    retorne e;
+}
+
+// ===== arrays globais "final": tabelas constantes lidas em tempo de compilação =====
+// no código normal continuam no .data. Na compilação, "X[i]", "X[i].campo" e "bytes(X)" viram o valor, lido da lista
+
+DeclaracaoVariavel* GeradorIR.buscarArrayFinal(car* nome) {
+    DeclaracaoVariavel* g = buscarGlobal(nome);
+    se(g == nulo || !g.ehFinal || !g.ehArray) retorne nulo;
+    retorne g;
+}
+
+// elemento "indice" do array final "g" ("campo" nulo se o array é escalar). Falso se não dá pra resolver agora
+bool GeradorIR.itemDeArrayFinal(DeclaracaoVariavel* g, Expressao* indice, car* campo, ContextoFuncao* ctx, Expressao* resultado) {
+    ArgumentoIR valorIndice;
+    se(!resolverConstante(indice, ctx, @valorIndice)) retorne falso;
+    longo i = valorIndice.imediato;
+    se(i < 0 || i >= g.tamArray) falhar("Índice %i fora do array final '%t' (tamanho %i)", (int)i, g.nome.dados, g.tamArray);
+    se(g.nomeEspaco.tam > 0) {
+        // "X[i]" sozinho é o endereço do elemento, não um valor
+        se(campo == nulo) retorne falso;
+        int id = obterIdEspaco(g.nomeEspaco);
+        int total = totalCampos(id);
+        int k = -1;
+        por(int c = 0; c < total; c++) {
+            se(texcomp(campoDoIndice(id, c).nome, campo)) {
+                k = c;
+                pare;
+            }
+        }
+        // o caminho normal acusa o campo que não existe
+        se(k < 0) retorne falso;
+        CampoEspaco* declarado = campoDoIndice(id, k);
+        se(declarado.tipo == TipoVariavel.ESPACO) retorne falso;
+        se(i < g.listaInicial.tam) {
+            Expressao* item = g.listaInicial.dados + i;
+            se(k < item.argumentosFuncao.tam) {
+                resultado[0] = item.argumentosFuncao.dados[k];
+                retorne verdade;
+            }
+        }
+        se(declarado.temPadrao) resultado[0] = declarado.valorPadrao;
+        senao resultado[0] = literalNumeroFinal(0);
+        retorne verdade;
+    }
+    se(campo != nulo || infoTipo(g.tipo).elemento == TipoVariavel.CAR_PONTEIRO) retorne falso;
+    se(i < g.listaInicial.tam) {
+        Expressao* item = g.listaInicial.dados + i;
+        se(item.tipo != Expressao.Tipo.NUMERO_LITERAL && item.tipo != Expressao.Tipo.DECIMAL_LITERAL) retorne falso;
+        resultado[0] = item[0];
+        retorne verdade;
+    }
+    resultado[0] = literalNumeroFinal(0);
+    retorne verdade;
+}
+
+Condicao GeradorIR.reescreverCondicaoFinal(Condicao* cond, ContextoFuncao* ctx) {
+    Condicao nova = cond[0];
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        nova.esquerda = reescreverFinais(@cond.esquerda, ctx);
+        nova.direita = reescreverFinais(@cond.direita, ctx);
+    } senao {
+        nova.condEsquerda.criar(reescreverCondicaoFinal(cond.condEsquerda.p, ctx));
+        nova.condDireita.criar(reescreverCondicaoFinal(cond.condDireita.p, ctx));
+    }
+    retorne nova;
+}
+
+// cópia de "e" com as leituras de arrays finais já trocadas pelo valor
+Expressao GeradorIR.reescreverFinais(Expressao* e, ContextoFuncao* ctx) {
+    se(e.tipo == Expressao.Tipo.BYTES && !e.bytesEhTipoLiteral) {
+        DeclaracaoVariavel* g = buscarArrayFinal(e.bytesNomeVariavel);
+        se(g == nulo) retorne e[0];
+        longo tam = g.nomeEspaco.tam == 0 ? larguraElementoApontado(g.tipo) : tamDoEspaco(obterIdEspaco(g.nomeEspaco));
+        // "bytes(X)" é o array inteiro, "bytes(X[i])" um elemento
+        se(e.esquerda.vazio()) tam = tam * g.tamArray;
+        retorne literalNumeroFinal(tam);
+    }
+    se(e.tipo == Expressao.Tipo.ACESSO_CAMPO && !e.esquerda.vazio() && e.esquerda.p.tipo == Expressao.Tipo.INDEXACAO) {
+        Expressao* base = e.esquerda.p;
+        se(!base.esquerda.vazio() && !base.direita.vazio() && base.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR) {
+            DeclaracaoVariavel* g = buscarArrayFinal(base.esquerda.p.valor);
+            Expressao item;
+            se(g != nulo && itemDeArrayFinal(g, base.direita.p, e.valor.dados, ctx, @item)) retorne reescreverFinais(@item, ctx);
+        }
+    }
+    se(e.tipo == Expressao.Tipo.INDEXACAO && !e.esquerda.vazio() && !e.direita.vazio() && e.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR) {
+        DeclaracaoVariavel* g = buscarArrayFinal(e.esquerda.p.valor);
+        Expressao item;
+        se(g != nulo && itemDeArrayFinal(g, e.direita.p, nulo, ctx, @item)) retorne reescreverFinais(@item, ctx);
+    }
+    Expressao nova = e[0];
+    se(!e.esquerda.vazio()) nova.esquerda.criar(reescreverFinais(e.esquerda.p, ctx));
+    se(!e.direita.vazio()) nova.direita.criar(reescreverFinais(e.direita.p, ctx));
+    por(int i = 0; i < e.argumentosFuncao.tam; i++) nova.argumentosFuncao.dados[i] = reescreverFinais(e.argumentosFuncao.dados + i, ctx);
+    se(!e.condicaoTernaria.vazio()) nova.condicaoTernaria.criar(reescreverCondicaoFinal(e.condicaoTernaria.p, ctx));
+    retorne nova;
+}
+
+// exige IMEDIATO sem nenhum comando emitido
+bool GeradorIR.resolverConstante(Expressao* expressao, ContextoFuncao* ctx, ArgumentoIR* saida) {
+    Vetor<ComandoIR> descarte;
+    Expressao nova = reescreverFinais(expressao, ctx);
+    ArgumentoIR valor = resolverExpressao(@nova, @descarte, ctx);
+    se(!descarte.vazio() || valor.tipo != ArgumentoIR.Tipo.IMEDIATO || valor.ehPonteiro) retorne falso;
+    saida[0] = valor;
+    retorne verdade;
+}
+
+// converte um IMEDIATO no próprio lugar. Se precisar emitir, não era constante
+bool GeradorIR.converterConstante(ArgumentoIR* valor, bool flutuante, int largura, ContextoFuncao* ctx) {
+    Vetor<ComandoIR> descarte;
+    ArgumentoIR convertido = converterParaTipo(valor[0], flutuante, largura, @descarte, ctx);
+    se(!descarte.vazio() || convertido.tipo != ArgumentoIR.Tipo.IMEDIATO) retorne falso;
+    valor[0] = convertido;
+    retorne verdade;
+}
+
+// 1 = verdadeira, 0 = falsa, -1 = não é constante
+int GeradorIR.avaliarCondicaoFinal(Condicao* cond, ContextoFuncao* ctx) {
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        ArgumentoIR esquerda;
+        ArgumentoIR direita;
+        se(!resolverConstante(@cond.esquerda, ctx, @esquerda) || !resolverConstante(@cond.direita, ctx, @direita)) retorne -1;
+        bool resultado;
+        se(!compararImediatos(cond.operador, @esquerda, @direita, @resultado)) retorne -1;
+        retorne resultado ? 1 : 0;
+    }
+    int primeira = avaliarCondicaoFinal(cond.condEsquerda.p, ctx);
+    se(primeira < 0) retorne -1;
+    se(cond.tipo == Condicao.Tipo.E && primeira == 0) retorne 0;
+    se(cond.tipo == Condicao.Tipo.OU && primeira == 1) retorne 1;
+    retorne avaliarCondicaoFinal(cond.condDireita.p, ctx);
+}
+
+FluxoFinal GeradorIR.executarBlocoFinal(Vetor<Comando>* corpo, ContextoFuncao* ctx, ArgumentoIR* retorno) {
+    int marca = ctx.variaveisLocais.abrirEscopo();
+    FluxoFinal fluxo = FluxoFinal.NORMAL;
+    por(int i = 0; i < corpo.tam && fluxo == FluxoFinal.NORMAL; i++) fluxo = executarComandoFinal(corpo.dados + i, ctx, retorno);
+    ctx.variaveisLocais.fecharEscopo(marca);
+    retorne fluxo;
+}
+
+FluxoFinal GeradorIR.executarComandoFinal(Comando* c, ContextoFuncao* ctx, ArgumentoIR* retorno) {
+    se(!contarPassoFinal()) retorne FluxoFinal.NAO_CONSTANTE;
+    escolher(c.tipo) {
+        caso Comando.Tipo.DECLARACAO_VARIAVEL:
+            DeclaracaoVariavel* d = @c.declaracaoVariavel;
+            se(d.ehArray || d.ehChamadaSistema || d.temLista || d.nomeEspaco.tam > 0 || tipoEhPonteiro(d.tipo)) retorne FluxoFinal.NAO_CONSTANTE;
+            ArgumentoIR valor;
+            se(!resolverConstante(@d.valorInicial, ctx, @valor) || !converterConstante(@valor, tipoEhFlutuante(d.tipo), larguraDoTipo(d.tipo), ctx)) retorne FluxoFinal.NAO_CONSTANTE;
+            ArgumentoIR constante = constanteDoTipo(valor.imediato, d.tipo);
+            ctx.variaveisLocais.definirComSlot(d.nome, @constante, ctx.variaveisLocais.proximoSlot++);
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.REATRIBUICAO:
+            ArgumentoIR existente;
+            se(!ctx.variaveisLocais.buscar(c.reatribuicao.nome, @existente) || existente.ehPonteiro) retorne FluxoFinal.NAO_CONSTANTE;
+            ArgumentoIR valor;
+            se(!resolverConstante(@c.reatribuicao.valor, ctx, @valor) || !converterConstante(@valor, existente.ehFlutuante, existente.larguraBytes, ctx)) retorne FluxoFinal.NAO_CONSTANTE;
+            int indice = buscarUltimoNome(@ctx.variaveisLocais.nomes, c.reatribuicao.nome);
+            existente.imediato = truncarImediato(valor.imediato, existente.larguraBytes, existente.sinalizado, existente.ehFlutuante);
+            ctx.variaveisLocais.valores.dados[indice] = existente;
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.SE:
+            int condicao = avaliarCondicaoFinal(@c.comandoSe.condicao, ctx);
+            se(condicao < 0) retorne FluxoFinal.NAO_CONSTANTE;
+            se(condicao == 1) retorne executarBlocoFinal(@c.comandoSe.entao, ctx, retorno);
+            se(c.comandoSe.temSenao) retorne executarBlocoFinal(@c.comandoSe.senaoCorpo, ctx, retorno);
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.ENQUANTO:
+            enq(verdade) {
+                int condicao = avaliarCondicaoFinal(@c.comandoEnquanto.condicao, ctx);
+                se(condicao < 0 || !contarPassoFinal()) retorne FluxoFinal.NAO_CONSTANTE;
+                se(condicao == 0) pare;
+                FluxoFinal fluxo = executarBlocoFinal(@c.comandoEnquanto.corpo, ctx, retorno);
+                se(fluxo == FluxoFinal.RETORNAR || fluxo == FluxoFinal.NAO_CONSTANTE) retorne fluxo;
+                se(fluxo == FluxoFinal.PARAR) pare;
+            }
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.POR:
+            int marca = ctx.variaveisLocais.abrirEscopo();
+            por(int i = 0; i < c.comandoPor.inicio.tam; i++) {
+                se(executarComandoFinal(c.comandoPor.inicio.dados + i, ctx, retorno) == FluxoFinal.NAO_CONSTANTE) retorne FluxoFinal.NAO_CONSTANTE;
+            }
+            enq(verdade) {
+                int condicao = avaliarCondicaoFinal(@c.comandoPor.condicao, ctx);
+                se(condicao < 0 || !contarPassoFinal()) retorne FluxoFinal.NAO_CONSTANTE;
+                se(condicao == 0) pare;
+                FluxoFinal fluxo = executarBlocoFinal(@c.comandoPor.corpo, ctx, retorno);
+                se(fluxo == FluxoFinal.RETORNAR || fluxo == FluxoFinal.NAO_CONSTANTE) retorne fluxo;
+                se(fluxo == FluxoFinal.PARAR) pare;
+                // "continue" segue pro passo
+                por(int i = 0; i < c.comandoPor.passo.tam; i++) {
+                    se(executarComandoFinal(c.comandoPor.passo.dados + i, ctx, retorno) == FluxoFinal.NAO_CONSTANTE) retorne FluxoFinal.NAO_CONSTANTE;
+                }
+            }
+            ctx.variaveisLocais.fecharEscopo(marca);
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.RETORNE:
+            se(!c.comandoRetorne.temValor) retorne FluxoFinal.NAO_CONSTANTE;
+            TipoVariavel tipo = ctx.funcao.tipoRetorno.tipo;
+            ArgumentoIR valor;
+            se(!resolverConstante(@c.comandoRetorne.valor, ctx, @valor) || !converterConstante(@valor, tipoEhFlutuante(tipo), larguraDoTipo(tipo), ctx)) retorne FluxoFinal.NAO_CONSTANTE;
+            retorno[0] = constanteDoTipo(valor.imediato, tipo);
+            retorne FluxoFinal.RETORNAR;
+        caso Comando.Tipo.ESCOLHER:
+            ComandoEscolher* esc = @c.comandoEscolher;
+            ArgumentoIR valor;
+            se(!resolverConstante(@esc.valor, ctx, @valor)) retorne FluxoFinal.NAO_CONSTANTE;
+            por(int i = 0; i < esc.casos.tam; i++) {
+                CasoEscolher* atual = esc.casos.dados + i;
+                por(int k = 0; k < atual.valores.tam; k++) {
+                    ArgumentoIR item;
+                    bool igual;
+                    se(!resolverConstante(atual.valores.dados + k, ctx, @item) || !compararImediatos(OperadorComparacao.IGUAL, @valor, @item, @igual)) retorne FluxoFinal.NAO_CONSTANTE;
+                    se(igual) retorne executarBlocoFinal(@atual.corpo, ctx, retorno);
+                }
+            }
+            se(esc.temPadrao) retorne executarBlocoFinal(@esc.padrao, ctx, retorno);
+            retorne FluxoFinal.NORMAL;
+        caso Comando.Tipo.PARE:
+            retorne FluxoFinal.PARAR;
+        caso Comando.Tipo.CONTINUE:
+            retorne FluxoFinal.CONTINUAR;
+    }
+    retorne FluxoFinal.NAO_CONSTANTE;
+}
+
+// põe os argumentos nos parâmetros e roda o corpo
+bool GeradorIR.executarFuncaoFinal(DeclaracaoFuncao* f, Vetor<ArgumentoIR>* argumentos, ContextoFuncao* ctx, ArgumentoIR* resultado) {
+    por(int i = 0; i < argumentos.tam; i++) {
+        Parametro* p = f.parametros.dados + i;
+        ArgumentoIR valor = argumentos.dados[i];
+        se(!converterConstante(@valor, tipoEhFlutuante(p.tipo), larguraDoTipo(p.tipo), ctx)) retorne falso;
+        ArgumentoIR constante = constanteDoTipo(valor.imediato, p.tipo);
+        ctx.variaveisLocais.definirComSlot(p.nome, @constante, ctx.variaveisLocais.proximoSlot++);
+    }
+    ArgumentoIR retorno;
+    se(executarBlocoFinal(@f.corpo, ctx, @retorno) != FluxoFinal.RETORNAR) retorne falso;
+    resultado[0] = retorno;
+    retorne verdade;
+}
+
+// função "final" com todos os argumentos constantes: roda o corpo agora. Falso = chamada normal
+bool GeradorIR.tentarAvaliarFinal(car* nome, Vetor<ArgumentoIR>* argumentos, ArgumentoIR* resultado) {
+    DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nome);
+    se(f == nulo || !f.ehFinal || f.ehExterna || f.ehVariadica) retorne falso;
+    se(argumentos.tam != f.parametros.tam) retorne falso;
+    se(f.tipoRetorno.ehNulo || tipoEhPonteiro(f.tipoRetorno.tipo)) retorne falso;
+    por(int i = 0; i < argumentos.tam; i++) {
+        Parametro* p = f.parametros.dados + i;
+        ArgumentoIR* a = argumentos.dados + i;
+        se(a.tipo != ArgumentoIR.Tipo.IMEDIATO || a.ehPonteiro || tipoEhPonteiro(p.tipo) || p.nomeEspaco.tam > 0) retorne falso;
+    }
+    se(profundidadeFinal == 0) {
+        passosFinal = 0;
+        estouroFinal = nulo;
+    }
+    se(estouroFinal != nulo) retorne falso;
+    profundidadeFinal++;
+
+    bool ok = falso;
+    se(profundidadeFinal > LIMITE_PROFUNDIDADE_FINAL) {
+        estouroFinal = "recursão profunda demais";
+    } senao {
+        Vetor<DadoEstaticoIR> dados;
+        ContextoFuncao ctx = { f, @dados };
+        ctx.variaveisLocais.iniciar(0);
+        // um erro aqui dentro só quer dizer que não dá pra avaliar: a chamada normal o acusa
+        tentar {
+            ok = executarFuncaoFinal(f, argumentos, @ctx, resultado);
+        } pegar(ErroCompilacao* e) {
+            ok = falso;
+        }
+    }
+    profundidadeFinal--;
+    se(estouroFinal != nulo) {
+        se(profundidadeFinal == 0) falhar("Avaliação da função 'final' '%t' em tempo de compilação: %t", nome, estouroFinal);
+        retorne falso;
+    }
+    retorne ok;
+}
+
+// ===== validação na declaração: o erro aponta o comando proibido =====
+
+car* GeradorIR.motivoCondicaoFinal(Condicao* cond) {
+    se(cond.tipo == Condicao.Tipo.COMPARACAO) {
+        car* motivo = motivoExpressaoFinal(@cond.esquerda);
+        retorne motivo != nulo ? motivo : motivoExpressaoFinal(@cond.direita);
+    }
+    car* motivo = motivoCondicaoFinal(cond.condEsquerda.p);
+    retorne motivo != nulo ? motivo : motivoCondicaoFinal(cond.condDireita.p);
+}
+
+// nulo se a expressão pode ser avaliada na compilação, senão o motivo
+car* GeradorIR.motivoExpressaoFinal(Expressao* e) {
+    int t = e.tipo;
+    se(t == Expressao.Tipo.NUMERO_LITERAL || t == Expressao.Tipo.DECIMAL_LITERAL || t == Expressao.Tipo.IDENTIFICADOR || t == Expressao.Tipo.BYTES) retorne nulo;
+    // leitura de array final: "X[i]" ou "X[i].campo"
+    se(t == Expressao.Tipo.ACESSO_CAMPO && !e.esquerda.vazio() && e.esquerda.p.tipo == Expressao.Tipo.INDEXACAO) {
+        Expressao* base = e.esquerda.p;
+        se(!base.esquerda.vazio() && !base.direita.vazio() && base.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR && buscarArrayFinal(base.esquerda.p.valor) != nulo) {
+            retorne motivoExpressaoFinal(base.direita.p);
+        }
+    }
+    se(t == Expressao.Tipo.INDEXACAO && !e.esquerda.vazio() && !e.direita.vazio() && e.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR && buscarArrayFinal(e.esquerda.p.valor) != nulo) {
+        retorne motivoExpressaoFinal(e.direita.p);
+    }
+    se(t == Expressao.Tipo.CONVERSAO) {
+        se(e.valor.tam > 0) retorne "conversão para espaço";
+        retorne motivoExpressaoFinal(e.esquerda.p);
+    }
+    se(t == Expressao.Tipo.BINARIA) {
+        car* motivo = motivoExpressaoFinal(e.esquerda.p);
+        retorne motivo != nulo ? motivo : motivoExpressaoFinal(e.direita.p);
+    }
+    se(t == Expressao.Tipo.TERNARIA) {
+        car* motivo = motivoCondicaoFinal(e.condicaoTernaria.p);
+        se(motivo == nulo) motivo = motivoExpressaoFinal(e.esquerda.p);
+        retorne motivo != nulo ? motivo : motivoExpressaoFinal(e.direita.p);
+    }
+    se(t == Expressao.Tipo.CHAMADA_FUNCAO) {
+        se(caridc(e.nomeFuncao, '.') >= 0) retorne "chamada de método";
+        DeclaracaoFuncao* chamada = corposFuncoesUsuario.buscar(e.nomeFuncao);
+        se(chamada != nulo && !chamada.ehFinal) retorne "chamada de função que não é 'final'";
+        por(int i = 0; i < e.argumentosFuncao.tam; i++) {
+            car* motivo = motivoExpressaoFinal(e.argumentosFuncao.dados + i);
+            se(motivo != nulo) retorne motivo;
+        }
+        retorne nulo;
+    }
+    retorne "expressão que não dá pra avaliar na compilação (texto, ponteiro, campo, #chamada_sistema, atribuição...)";
+}
+
+nulo GeradorIR.conferirBlocoFinal(Vetor<Comando>* corpo, DeclaracaoFuncao* f) {
+    por(int i = 0; i < corpo.tam; i++) {
+        Comando* c = corpo.dados + i;
+        car* motivo = nulo;
+        escolher(c.tipo) {
+            caso Comando.Tipo.DECLARACAO_VARIAVEL:
+                DeclaracaoVariavel* d = @c.declaracaoVariavel;
+                se(d.ehArray || d.ehChamadaSistema || d.temLista || d.nomeEspaco.tam > 0 || tipoEhPonteiro(d.tipo)) motivo = "variável local só pode ser escalar (sem array, ponteiro nem espaço)";
+                senao motivo = motivoExpressaoFinal(@d.valorInicial);
+            caso Comando.Tipo.REATRIBUICAO:
+                motivo = motivoExpressaoFinal(@c.reatribuicao.valor);
+            caso Comando.Tipo.SE:
+                motivo = motivoCondicaoFinal(@c.comandoSe.condicao);
+                conferirBlocoFinal(@c.comandoSe.entao, f);
+                se(c.comandoSe.temSenao) conferirBlocoFinal(@c.comandoSe.senaoCorpo, f);
+            caso Comando.Tipo.ENQUANTO:
+                motivo = motivoCondicaoFinal(@c.comandoEnquanto.condicao);
+                conferirBlocoFinal(@c.comandoEnquanto.corpo, f);
+            caso Comando.Tipo.POR:
+                motivo = motivoCondicaoFinal(@c.comandoPor.condicao);
+                conferirBlocoFinal(@c.comandoPor.inicio, f);
+                conferirBlocoFinal(@c.comandoPor.passo, f);
+                conferirBlocoFinal(@c.comandoPor.corpo, f);
+            caso Comando.Tipo.ESCOLHER:
+                ComandoEscolher* esc = @c.comandoEscolher;
+                motivo = motivoExpressaoFinal(@esc.valor);
+                por(int k = 0; k < esc.casos.tam; k++) {
+                    CasoEscolher* atual = esc.casos.dados + k;
+                    por(int v = 0; v < atual.valores.tam && motivo == nulo; v++) motivo = motivoExpressaoFinal(atual.valores.dados + v);
+                    conferirBlocoFinal(@atual.corpo, f);
+                }
+                conferirBlocoFinal(@esc.padrao, f);
+            caso Comando.Tipo.RETORNE:
+                se(c.comandoRetorne.temValor) motivo = motivoExpressaoFinal(@c.comandoRetorne.valor);
+            caso Comando.Tipo.PARE, Comando.Tipo.CONTINUE:
+                motivo = nulo;
+            senao:
+                motivo = "comando não permitido (só declaração, atribuição, se, escolher, enquanto, por, pare, continue e retorne)";
+        }
+        se(motivo != nulo) {
+            Acumulador mensagem;
+            mensagem.add_tex("Função 'final' '").add_tex(f.nome.dados).add_tex("': ").add_tex(motivo);
+            registrarErroSemantico(mensagem.texto(), c.arquivo, c.linha, c.coluna, c.tam);
+        }
+    }
+}
+
+nulo GeradorIR.conferirFuncaoFinal(DeclaracaoFuncao* f) {
+    se(f.ehExterna) falhar("Função '%t' é 'final' e precisa de corpo", f.nome.dados);
+    se(f.ehNua || f.ehExcecao || f.ehVariadica) falhar("Função '%t' é 'final': não pode ser '@nua', '@excecao' nem variádica", f.nome.dados);
+    se(f.tipoRetorno.ehNulo || tipoEhPonteiro(f.tipoRetorno.tipo)) {
+        falhar("Função '%t' é 'final': o retorno precisa ser um valor escalar (int, longo, car, bool, byte, curto, flu ou dobro)", f.nome.dados);
+    }
+    por(int i = 0; i < f.parametros.tam; i++) {
+        Parametro* p = f.parametros.dados + i;
+        se(p.nomeEspaco.tam > 0 || p.ehVariadico || tipoEhPonteiro(p.tipo)) falhar("Função '%t' é 'final': o parâmetro '%t' precisa ser um valor escalar", f.nome.dados, p.nome.dados);
+    }
+    conferirBlocoFinal(@f.corpo, f);
+}

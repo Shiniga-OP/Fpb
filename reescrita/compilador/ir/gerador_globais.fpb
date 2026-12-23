@@ -9,6 +9,60 @@ Texto nomeSimboloGlobal(car* nome) {
     retorne simbolo;
 }
 
+// "@nome" sem '.' nem '(': endereço de uma função
+bool ehEnderecoDeFuncao(Expressao* e) {
+    retorne e.tipo == Expressao.Tipo.ENDERECO && !e.enderecoDeValor && e.esquerda.p != nulo && e.esquerda.p.tipo == Expressao.Tipo.IDENTIFICADOR;
+}
+
+// recusas que não dependem de gerar código
+nulo GeradorIR.validarGlobal(DeclaracaoVariavel* g) {
+    se(g.alinhamento > 0 && !g.ehArray) falhar("Variável global '%t': '@alinhado' só vale para array", g.nome.dados);
+    se(g.ehArray) {
+        se(g.tamArray <= 0) falhar("Variável global '%t': array precisa ter tamanho maior que zero", g.nome.dados);
+        por(int j = 0; j < g.listaInicial.tam; j++) {
+            Expressao* item = g.listaInicial.dados + j;
+            se(g.nomeEspaco.tam > 0) {
+                se(item.tipo != Expressao.Tipo.LISTA) falhar("Variável global '%t': cada item precisa ser uma lista '{ ... }'", g.nome.dados);
+                continue;
+            }
+            se(ehEnderecoDeFuncao(item)) {
+                se(larguraElementoApontado(g.tipo) != 8) falhar("Variável global '%t': '@funcao' só cabe num array de 8 bytes", g.nome.dados);
+                continue;
+            }
+            se(infoTipo(g.tipo).elemento == TipoVariavel.CAR_PONTEIRO && item.tipo == Expressao.Tipo.TEXTO_LITERAL) continue;
+            se(item.tipo != Expressao.Tipo.NUMERO_LITERAL && item.tipo != Expressao.Tipo.DECIMAL_LITERAL) {
+                falhar("Variável global '%t': os valores da lista precisam ser números constantes ou '@funcao'", g.nome.dados);
+            }
+        }
+        retorne;
+    }
+    se(g.tipo == TipoVariavel.ESPACO) {
+        se(g.temLista) falhar("Variável global '%t': lista de inicialização ainda não é suportada, use 'estatico Nome x = expr;'", g.nome.dados);
+        retorne;
+    }
+    bool ehNumero = g.valorInicial.tipo == Expressao.Tipo.NUMERO_LITERAL;
+    bool ehNovo = g.valorInicial.tipo == Expressao.Tipo.NOVO;
+    se(g.tipo == TipoVariavel.ESPACO_PONTEIRO) {
+        bool ehNulo = !g.temLista && ehNumero && texcomp(g.valorInicial.valor.dados, "0");
+        se(!ehNulo && !ehNovo) falhar("Variável global '%t': 'estatico Nome* x' só começa nulo ou com 'novo Nome(...)'", g.nome.dados);
+    }
+    se(g.ehFinal) retorne;
+    se(ehNovo && g.tipo != TipoVariavel.ESPACO_PONTEIRO) falhar("Variável global '%t': 'novo' só pode inicializar um ponteiro de espaço(Nome*)", g.nome.dados);
+    bool ehDecimal = g.valorInicial.tipo == Expressao.Tipo.DECIMAL_LITERAL;
+    bool ehTexto = g.valorInicial.tipo == Expressao.Tipo.TEXTO_LITERAL;
+    se(!ehNumero && !ehDecimal && !ehTexto && !ehNovo) {
+        falhar("Variável global '%t': o valor inicial precisa ser um número, um texto constante ou 'novo Nome(...)'", g.nome.dados);
+    }
+}
+
+// a função de um "@nome" precisa existir
+nulo GeradorIR.conferirFuncaoGlobal(Expressao* e, car* nome) {
+    se(!ehEnderecoDeFuncao(e)) retorne;
+    se(corposFuncoesUsuario.buscar(e.esquerda.p.valor.dados) == nulo) {
+        falhar("Variável global '%t': a função '%t' não foi declarada", nome, e.esquerda.p.valor.dados);
+    }
+}
+
 // "final": calcula o valor agora. "estatico": reserva no .data com o valor inicial
 nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
     DeclaracaoFuncao semFuncao;
@@ -23,14 +77,13 @@ nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
         }
         // o compilador em C++ também não aceita
         se(g.ehChamadaSistema) falhar("Variável global '%t': '#chamada_sistema' não pode iniciar uma global", g.nome.dados);
+        validarGlobal(g);
         se(g.ehArray) {
-            se(g.tamArray <= 0) falhar("Variável global '%t': array precisa ter tamanho maior que zero", g.nome.dados);
             globais.add(g);
             valoresIniciais.add(0);
             continue;
         }
         se(g.tipo == TipoVariavel.ESPACO) {
-            se(g.temLista || g.listaInicial.tam > 0) falhar("Variável global '%t': valor inicial em espaço global ainda não foi portado", g.nome.dados);
             globais.add(g);
             valoresIniciais.add(0);
             continue;
@@ -39,11 +92,14 @@ nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
         bool texto = g.valorInicial.tipo == Expressao.Tipo.TEXTO_LITERAL;
         se(texto && !tipoEhPonteiro(g.tipo)) falhar("Variável global '%t': texto só pode inicializar um ponteiro(car*)", g.nome.dados);
 
-        // o endereço de um texto não é constante no .data(PIE): é gravado no começo do "inicio"
+        // o endereço de um texto não é constante no .data(PIE) e o "novo" roda em execução: os dois são gravados no começo do "inicio"
+        bool ehNovo = g.valorInicial.tipo == Expressao.Tipo.NOVO;
         longo inicial = 0;
-        se(!texto || g.ehFinal) {
+        se((!texto && !ehNovo) || g.ehFinal) {
             Vetor<ComandoIR> descarte;
-            ArgumentoIR valor = resolverExpressao(@g.valorInicial, @descarte, @ctx);
+            // lê arrays finais e "bytes(array)" na compilação
+            Expressao expressao = reescreverFinais(@g.valorInicial, @ctx);
+            ArgumentoIR valor = resolverExpressao(@expressao, @descarte, @ctx);
             valor = ajustarValor(valor, tipoEhFlutuante(g.tipo), larguraDoTipo(g.tipo), @descarte, @ctx);
             se(!descarte.vazio() || valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
                 falhar("Variável global '%t': o valor inicial precisa ser constante", g.nome.dados);
@@ -105,6 +161,9 @@ ArgumentoIR GeradorIR.lerGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, 
 
 ArgumentoIR GeradorIR.gravarGlobal(DeclaracaoVariavel* g, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     int largura = larguraDoTipo(g.tipo);
+    se(g.tipo == TipoVariavel.ESPACO_PONTEIRO && valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.idEspaco >= 0 && !ehSubespaco(valor.idEspaco, idEspacoDaGlobal(g.nome))) {
+        falhar("Variável global '%t' recebe um ponteiro de outro espaço", g.nome.dados);
+    }
     valor = ajustarValor(valor, tipoEhFlutuante(g.tipo), largura, saida, ctx);
     // int numa global longo: estende o sinal num slot novo
     se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && valor.larguraBytes < 8) {
@@ -118,7 +177,7 @@ ArgumentoIR GeradorIR.gravarGlobal(DeclaracaoVariavel* g, ArgumentoIR valor, Vet
     retorne valor;
 }
 
-// o que o .data não consegue preencher: endereço de texto e de função, e o corpo dos espaços globais
+// o que o .data não consegue preencher: endereço de texto e de função, "novo" e o corpo dos espaços globais
 nulo GeradorIR.iniciarTextosGlobais(Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     por(int i = 0; i < globais.tam; i++) {
         DeclaracaoVariavel* g = globais.dados[i];
@@ -128,18 +187,31 @@ nulo GeradorIR.iniciarTextosGlobais(Vetor<ComandoIR>* saida, ContextoFuncao* ctx
         }
         se(g.tipo == TipoVariavel.ESPACO) {
             // a global guarda o ponteiro do corpo, alocado aqui
+            int marcaTemp = ctx.tempSlot.tam;
             int id = obterIdEspaco(g.nomeEspaco);
-            int slot = ctx.variaveisLocais.proximoSlot++;
-            emitirAlocar(slot, id, saida, ctx);
-            ArgumentoIR objeto = argumentoEspaco(slot, id);
-            zerarEspaco(@objeto, id, saida);
+            Expressao* inicial = nulo;
+            se(g.listaInicial.tam == 1) inicial = g.listaInicial.dados;
+            ArgumentoIR objeto;
+            se(inicial != nulo && inicial.tipo == Expressao.Tipo.NOVO && obterIdEspaco(inicial.nomeFuncao) == id) {
+                // o próprio "novo" aloca e constrói, sem cópia
+                objeto = resolverExpressao(inicial, saida, ctx);
+            } senao {
+                int slot = ctx.variaveisLocais.proximoSlot++;
+                objeto = argumentoEspaco(slot, id);
+                emitirAlocar(slot, id, saida, ctx);
+                se(inicial != nulo) atribuirEspaco(@objeto, resolverExpressao(inicial, saida, ctx), id, saida, ctx);
+                senao zerarEspaco(@objeto, id, saida);
+            }
             ArgumentoIR endereco = enderecoDaGlobal(g, saida, ctx);
             emitirEscritaCampo(@endereco, 0, TipoVariavel.NULO_PONTEIRO, objeto, saida);
+            emitirLiberacaoTemporarios(marcaTemp, verdade, saida, ctx);
             continue;
         }
-        se(g.valorInicial.tipo != Expressao.Tipo.TEXTO_LITERAL) continue;
-        ArgumentoIR texto = resolverExpressao(@g.valorInicial, saida, ctx);
-        gravarGlobal(g, texto, saida, ctx);
+        se(g.valorInicial.tipo != Expressao.Tipo.TEXTO_LITERAL && g.valorInicial.tipo != Expressao.Tipo.NOVO) continue;
+        int marcaTemp = ctx.tempSlot.tam;
+        ArgumentoIR valor = resolverExpressao(@g.valorInicial, saida, ctx);
+        gravarGlobal(g, valor, saida, ctx);
+        emitirLiberacaoTemporarios(marcaTemp, verdade, saida, ctx);
     }
 }
 
@@ -149,10 +221,19 @@ int GeradorIR.idEspacoDaGlobal(car* nome) {
     retorne obterIdEspaco(g.nomeEspaco);
 }
 
+// "nome" é uma global "Nome*": lê o ponteiro da memória, pra "nome.campo"
+bool GeradorIR.baseGlobalDeEspaco(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    DeclaracaoVariavel* g = buscarGlobal(nome);
+    se(g == nulo || g.ehArray || g.tipo == TipoVariavel.ESPACO || idEspacoDaGlobal(nome) < 0) retorne falso;
+    base[0] = lerGlobal(g, saida, ctx);
+    retorne verdade;
+}
+
 // valor de um item de array global, que precisa ser constante
 longo GeradorIR.constanteDeItem(Expressao* item, TipoVariavel tipo, car* nome, ContextoFuncao* ctx) {
     Vetor<ComandoIR> descarte;
-    ArgumentoIR valor = resolverExpressao(item, @descarte, ctx);
+    Expressao expressao = reescreverFinais(item, ctx);
+    ArgumentoIR valor = resolverExpressao(@expressao, @descarte, ctx);
     valor = ajustarValor(valor, tipoEhFlutuante(tipo), larguraDoTipo(tipo), @descarte, ctx);
     se(!descarte.vazio() || valor.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("Variável global '%t': os valores da lista precisam ser constantes", nome);
     retorne valor.imediato;
@@ -185,7 +266,7 @@ nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) 
             por(int k = 0; k < item.argumentosFuncao.tam; k++) {
                 Expressao* valor = item.argumentosFuncao.dados + k;
                 // gravados no começo do "inicio"
-                se(valor.tipo == Expressao.Tipo.TEXTO_LITERAL || valor.tipo == Expressao.Tipo.ENDERECO) continue;
+                se(valor.tipo == Expressao.Tipo.TEXTO_LITERAL || ehEnderecoDeFuncao(valor)) continue;
                 int pos;
                 TipoVariavel tipo;
                 posicaoDoCampo(id, campoDoIndice(id, k).nome, @pos, @tipo);
@@ -226,6 +307,15 @@ ArgumentoIR GeradorIR.enderecoDeItem(Expressao* item, Vetor<ComandoIR>* saida, C
 
 nulo GeradorIR.iniciarArrayGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     bool deEspaco = g.nomeEspaco.tam > 0;
+    // aqui todas as funções já estão registradas, inclusive as de arrays numéricos
+    por(int j = 0; j < g.listaInicial.tam; j++) {
+        Expressao* item = g.listaInicial.dados + j;
+        se(!deEspaco) {
+            conferirFuncaoGlobal(item, g.nome.dados);
+            continue;
+        }
+        por(int k = 0; k < item.argumentosFuncao.tam; k++) conferirFuncaoGlobal(item.argumentosFuncao.dados + k, g.nome.dados);
+    }
     se(!deEspaco && infoTipo(g.tipo).elemento != TipoVariavel.CAR_PONTEIRO) retorne;
     registrarArrayGlobal(g, ctx);
     ArgumentoIR endereco = enderecoDaGlobal(g, saida, ctx);

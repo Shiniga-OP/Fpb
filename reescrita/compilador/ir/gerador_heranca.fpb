@@ -82,6 +82,80 @@ int GeradorIR.raizDaHierarquia(int idEspaco) {
     retorne id;
 }
 
+// erro de um método: registra na posição do nome dele e deixa a validação seguir
+// método montado pelo compilador não tem posição: aborta
+nulo erroNoMetodo(MetodoDeclarado* metodo, car* formato, longo... args) {
+    Acumulador texto;
+    formatar(formato, args, @texto, @saidaacumulador);
+    se(metodo.arquivo < 0) falhar("%t", texto.texto());
+    registrarDiagnostico(ERRO_SINTAXE, texto.texto(), metodo.arquivo, metodo.linha, metodo.coluna, metodo.tam);
+}
+
+// roda depois de registrar todos os espaços
+nulo GeradorIR.validarHeranca() {
+    int total = espacos.declaracoes.tam;
+    // primeiro as bases: baseDoEspaco só pode ser chamado quando todas existem
+    por(int i = 0; i < total; i++) {
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[i];
+        se(nomeVazio(espaco.base)) continue;
+        bool existe = falso;
+        por(int j = 0; j < total && !existe; j++) existe = texcomp(espacos.declaracoes.dados[j].nome, espaco.base);
+        se(!existe) falhar("Classe '%t' herda de '%t', que não foi declarada (faltou #incluir a biblioteca correta?)", espaco.nome.dados, espaco.base.dados);
+    }
+    // raizDaHierarquia acusa herança circular
+    por(int i = 0; i < total; i++) raizDaHierarquia(i);
+    por(int i = 0; i < total; i++) {
+        DeclaracaoEspaco* espaco = espacos.declaracoes.dados[i];
+        int idBase = baseDoEspaco(i);
+        por(int c = 0; c < espaco.campos.tam; c++) {
+            se(idBase >= 0 && existeCampo(idBase, espaco.campos.dados[c].nome)) {
+                falhar("O campo '%t' de '%t' já existe numa classe base", espaco.campos.dados[c].nome.dados, espaco.nome.dados);
+            }
+        }
+        por(int e = 0; e < espaco.estaticos.tam; e++) {
+            car* nomeEstatico = espaco.estaticos.dados[e].nome.dados;
+            se(existeCampo(i, nomeEstatico)) falhar("'%t.%t' é campo estatico e campo de instância ao mesmo tempo", espaco.nome.dados, nomeEstatico);
+            por(int f = e + 1; f < espaco.estaticos.tam; f++) {
+                se(texcomp(espaco.estaticos.dados[f].nome, nomeEstatico)) falhar("Classe '%t' tem o campo estatico '%t' repetido", espaco.nome.dados, nomeEstatico);
+            }
+        }
+        por(int m = 0; m < espaco.metodos.tam; m++) {
+            MetodoDeclarado* metodo = espaco.metodos.dados + m;
+            // construtor e destrutor não precisam de @sobrepor
+            bool ehConstrutor = metodo.nome.dados[0] == '.';
+            se(metodo.ehUnico && ehConstrutor) {
+                erroNoMetodo(metodo, "'@unico' não vale em construtor nem destrutor ('%t.%t')", espaco.nome.dados, metodo.nome.dados);
+                continue;
+            }
+            se(metodo.ehUnico && espaco.ehInterface) {
+                erroNoMetodo(metodo, "'@unico' não vale em método de #interface ('%t.%t')", espaco.nome.dados, metodo.nome.dados);
+                continue;
+            }
+            bool achou = falso;
+            bool ancestralUnico = falso;
+            car* dono = nulo;
+            por(int ancestral = idBase; ancestral >= 0 && !achou; ancestral = baseDoEspaco(ancestral)) {
+                DeclaracaoEspaco* espacoAncestral = espacos.declaracoes.dados[ancestral];
+                por(int k = 0; k < espacoAncestral.metodos.tam; k++) {
+                    se(texcomp(espacoAncestral.metodos.dados[k].nome, metodo.nome)) {
+                        achou = verdade;
+                        ancestralUnico = espacoAncestral.metodos.dados[k].ehUnico;
+                        dono = espacoAncestral.nome.dados;
+                        pare;
+                    }
+                }
+            }
+            se(achou && ancestralUnico && !ehConstrutor) {
+                erroNoMetodo(metodo, "O método '%t.%t' é @unico e não pode ser sobreposto em '%t'", dono, metodo.nome.dados, espaco.nome.dados);
+            } senao se(achou && !metodo.ehSobrepor && !ehConstrutor) {
+                erroNoMetodo(metodo, "O método '%t.%t' já existe em '%t': marque com @sobrepor", espaco.nome.dados, metodo.nome.dados, dono);
+            } senao se(!achou && metodo.ehSobrepor) {
+                erroNoMetodo(metodo, "'@sobrepor' em '%t.%t', mas nenhuma classe base tem esse método", espaco.nome.dados, metodo.nome.dados);
+            }
+        }
+    }
+}
+
 // a decisão é da hierarquia inteira: Derivada* serve como Base*
 bool GeradorIR.temTabela(int idEspaco) {
     enq(cacheTemTabela.tam < espacos.declaracoes.tam) cacheTemTabela.add(-1);

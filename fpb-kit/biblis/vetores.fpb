@@ -103,7 +103,8 @@
     nulo copiar(Vetor<T>* o) {
         este.iniciar();
         por(int i = 0; i < o.tam; i++) {
-            este.add(o.dados[i]);
+            este.reservarUm();
+            este.dados[este.tam++] = o.dados[i];
         }
     }
 

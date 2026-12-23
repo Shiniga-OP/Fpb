@@ -276,6 +276,9 @@ ArgumentoIR GeradorIR.resolverOperadorEspaco(OperadorAritmetico op, ArgumentoIR 
     se(tipoRetorno.ehNulo) {
         falhar("O método '%t' é 'nulo' e não pode ser usado como operador", nomeFuncao.dados);
     }
+    se(retornaEspacoPorValor(@tipoRetorno)) {
+        falhar("O método '%t' não pode ser usado como operador: devolva um ponteiro, não um espaço por valor", nomeFuncao.dados);
+    }
     DeclaracaoFuncao* declaracao = corposFuncoesUsuario.buscar(nomeFuncao);
     se(declaracao != nulo && declaracao.parametros.dados[1].nomeEspaco.tam > 0) {
         int idParametro = obterIdEspaco(declaracao.parametros.dados[1].nomeEspaco);

@@ -251,6 +251,14 @@ DeclaracaoVariavel Analisador.analisarDeclaracaoVariavelBase(bool global) {
     retorne decl;
 }
 
+// posição de "valor" em "nomes", ou -1 se não está lá.
+int indiceDe(Vetor<Texto>* nomes, Texto valor) {
+    por(int i = 0; i < nomes.tam; i++) {
+        se(texcomp(nomes[i], valor)) retorne i;
+    }
+    retorne -1;
+}
+
 // "enum Nome { A, B = 5, C }": cada nome vira uma constante int(sem '=' vale o anterior + 1, começando em 0). Não cria variável nem slot:
 // os usos que vêm depois da declaração, neste arquivo, são trocados direto pelo número. O nome solto("A") só vale neste arquivo(#incluir): pra isso use #macro.
 // "Nome.A" vale em qualquer arquivo: quem troca é o Preprocessador. Enum dentro de #espaco/#classe(substituirNomes = false) não troca nomes soltos: só "Espaco.Nome.A", e "Nome.A" dentro do próprio espaço.
@@ -268,7 +276,7 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
     longo proximo = 0;
     enq(!verificar(TipoToken.FECHA_CHAVE) && !verificar(TipoToken.FIM_ARQUIVO)) {
         Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado o nome da constante do enum");
-        se(Algo.procurar<Texto, Texto>(nomes[0], nomes[nomes.tam - 1], nome.valor) != nomes[nomes.tam - 1]) {
+        se(indiceDe(nomes, nome.valor) >= 0) {
             pos--;
             erro("constante repetida no enum");
         }
@@ -306,9 +314,9 @@ nulo Analisador.analisarEnum(bool substituirNomes) {
         Token* t = tokens[i];
         se(t.tipo != TipoToken.IDENTIFICADOR) continue;
         se(i > 0 && tokens[i - 1].tipo == TipoToken.PONTO) continue; // "x.NOME" é campo, não a constante
-        int achado = Algo.procurar<Texto, Texto>(nomes[0], nomes[nomes.tam - 1], t.valor);
-        se(achado == nomes[nomes.tam - 1]) continue;
-        t.valor = Texto.converter<longo>(valores[achado - nomes[0]]);
+        int achado = indiceDe(nomes, t.valor);
+        se(achado < 0) continue;
+        t.valor = Texto.converter<longo>(valores[achado]);
         t.tipo = TipoToken.NUMERO;
     }
 }

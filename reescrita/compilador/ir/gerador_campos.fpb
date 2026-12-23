@@ -26,8 +26,7 @@ bool GeradorIR.buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>*
         base[0] = lerCampoDeBase(esteBase, nome, saida, ctx);
         retorne verdade;
     }
-    // objeto global: a portar com os globais
-    retorne falso;
+    retorne baseGlobalDeEspaco(nome, base, saida, ctx);
 }
 
 nulo GeradorIR.registrarEspacos(Programa* programa, car* origem = "programa principal") {
@@ -233,6 +232,13 @@ ArgumentoIR GeradorIR.resolverAcessoCampo(Expressao* expressao, Vetor<ComandoIR>
     }
     car* nome = esquerda.valor;
     car* campo = expressao.valor;
+    se(texcomp(campo, "iid")) {
+        int idIid = espacos.buscar(nome);
+        ArgumentoIR variavel;
+        se(idIid >= 0 && espacos.declaracoes.dados[idIid].temIid && !ctx.variaveisLocais.buscar(nome, @variavel)) {
+            retorne enderecoDoIid(idIid, saida, ctx);
+        }
+    }
     // "Classe.campo" estático: escalar, array ou espaço
     Texto simbolo;
     // sem "localizarEstatico": "@campoEst" passaria o valor do ponteiro(nulo), não o endereço da variável
@@ -277,7 +283,7 @@ ArgumentoIR GeradorIR.gravarEmCampo(car* nome, car* campo, ArgumentoIR valor, Ve
             falhar("'%t.%t' recebe um ponteiro de outro espaço", nome, campo);
         }
         valor = valorRepresentante(valor, campoEst.tipo, saida, ctx);
-        valor = converterParaTipo(valor, tipoEhFlutuante(campoEst.tipo), larguraDoTipo(campoEst.tipo), saida, ctx);
+        valor = ajustarValor(valor, tipoEhFlutuante(campoEst.tipo), larguraDoTipo(campoEst.tipo), saida, ctx);
         emitirEscritaCampo(@endereco, 0, campoEst.tipo, valor, saida);
         retorne valor;
     }
@@ -319,7 +325,7 @@ ArgumentoIR GeradorIR.gravarEmCampoBase(ArgumentoIR* base, car* campo, Argumento
         retorne valor;
     }
     valor = valorRepresentante(valor, tipoCampo, saida, ctx);
-    valor = converterParaTipo(valor, tipoEhFlutuante(tipoCampo), larguraDoTipo(tipoCampo), saida, ctx);
+    valor = ajustarValor(valor, tipoEhFlutuante(tipoCampo), larguraDoTipo(tipoCampo), saida, ctx);
     emitirEscritaCampo(base, posCampo, tipoCampo, valor, saida);
     retorne valor;
 }

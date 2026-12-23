@@ -85,6 +85,27 @@ ArgumentoIR GeradorIR.enderecoDeGlobal(car* simbolo, CampoEstatico* campoEst, Ve
     retorne endereco;
 }
 
+// "Interface.iid": array de 2 longos no .data, emitido uma vez por interface
+ArgumentoIR GeradorIR.enderecoDoIid(int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
+    DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idEspaco];
+    Texto simbolo = nomeDeEstatico("_iid_", espaco.nome, "", "");
+    se(!temGlobal(@este.programaIR.globais, simbolo.dados)) {
+        VariavelGlobalIR v;
+        v.simbolo = simbolo.dados;
+        v.largura = 8;
+        v.ehArray = verdade;
+        v.quantidade = 2;
+        v.valores.add(espaco.iid0);
+        v.valores.add(espaco.iid1);
+        programaIR.globais.addMover(v);
+    }
+    CampoEstatico ponteiro;
+    ponteiro.tipo = TipoVariavel.LONGO_PONTEIRO;
+    ponteiro.valorInicial = 0;
+    ponteiro.ehFinal = falso;
+    retorne enderecoDeGlobal(simbolo.dados, @ponteiro, saida, ctx);
+}
+
 ArgumentoIR GeradorIR.resolverAcessoEstatico(car* simbolo, CampoEstatico* campoEst, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     se(campoEst.ehFinal) retorne constanteDoTipo(campoEst.valorInicial, campoEst.tipo);
     ArgumentoIR endereco = enderecoDeGlobal(simbolo, campoEst, saida, ctx);

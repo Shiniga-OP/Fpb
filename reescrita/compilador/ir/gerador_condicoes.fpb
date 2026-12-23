@@ -20,6 +20,10 @@ nulo GeradorIR.resolverOperandosComparacao(Condicao* cond, ArgumentoIR* esquerda
     esquerda[0] = resolverExpressao(cond.esquerda, saida, ctx);
     direita[0] = resolverExpressao(cond.direita, saida, ctx);
     bool porEndereco = cond.esquerda.tipo == Expressao.Tipo.ENDERECO || cond.direita.tipo == Expressao.Tipo.ENDERECO;
+    prepararComparacao(esquerda, direita, porEndereco, saida, ctx);
+}
+
+nulo GeradorIR.prepararComparacao(ArgumentoIR* esquerda, ArgumentoIR* direita, bool porEndereco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     se(!porEndereco && ehPonteiroDeValor(esquerda) && ehPonteiroDeValor(direita)) {
         esquerda[0] = lerConteudo(esquerda, saida, ctx);
         direita[0] = lerConteudo(direita, saida, ctx);

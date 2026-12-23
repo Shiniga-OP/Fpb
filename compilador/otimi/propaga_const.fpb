@@ -82,7 +82,7 @@ nulo propagarBloco(Vetor<ComandoIR>* bloco, Vetor<SlotConhecido>* estado, bool* 
     por(int i = 0; i < bloco.tam; i++) {
         ComandoIR* c = @bloco.dados[i];
         se(c.tipo == ComandoIR.Tipo.ENQUANTO) {
-            InstrucaoEnquanto* laco = @c.instrucaoEnquanto;
+            InstrucaoEnquanto* laco = c.instrucaoEnquanto;
             paraCadaComando(@laco.comandosCondicao, @esquecerDefinido, estado);
             paraCadaComando(@laco.corpo, @esquecerDefinido, estado);
             paraCadaComando(@laco.passo, @esquecerDefinido, estado);
@@ -96,7 +96,7 @@ nulo propagarBloco(Vetor<ComandoIR>* bloco, Vetor<SlotConhecido>* estado, bool* 
             copiarEstado(estado, @noPasso);
             propagarBloco(@laco.passo, @noPasso, alterou);
         } senao se(c.tipo == ComandoIR.Tipo.SE) {
-            InstrucaoSe* ramo = @c.instrucaoSe;
+            InstrucaoSe* ramo = c.instrucaoSe;
             substituir(@ramo.direita, estado, alterou);
             substituirEsquerdaDoSe(ramo, estado, alterou);
             Vetor<SlotConhecido> ramoEntao;

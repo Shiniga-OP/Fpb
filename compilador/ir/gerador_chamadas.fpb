@@ -108,6 +108,7 @@ bool GeradorIR.obterInterface(ArgumentoIR* receptor, int pos, car* nomeFuncao, V
 
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    comando.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
     comando.chamadaFuncaoUsuario.indireta = verdade;
     comando.chamadaFuncaoUsuario.enderecoAlvo = funcao;
     comando.chamadaFuncaoUsuario.argumentos.add(receptor[0]);
@@ -133,7 +134,8 @@ nulo GeradorIR.chamarFuncao(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* 
     se(resultado != nulo && tentarAvaliarFinal(nome, @comando.chamadaFuncaoUsuario.argumentos, resultado)) retorne;
     ArgumentoIR retorno;
     bool devolveEspaco = retornaEspacoPorValor(@tipo);
-    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, @comando.chamadaFuncaoUsuario, saida, ctx);
+    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, comando.chamadaFuncaoUsuario, saida, ctx);
+
     se(devolveEspaco || resultado == nulo) {
         saida.addMover(comando);
         se(resultado != nulo) resultado[0] = retorno;
@@ -148,6 +150,7 @@ nulo GeradorIR.chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos
     se(alvo.larguraBytes != 8) falhar("Só um endereço de 8 bytes pode ser chamado como função");
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    comando.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
     comando.chamadaFuncaoUsuario.indireta = verdade;
     comando.chamadaFuncaoUsuario.enderecoAlvo = alvo[0];
     por(int i = 0; i < argumentos.tam; i++) {
@@ -332,11 +335,13 @@ nulo GeradorIR.chamarPelaTabela(ArgumentoIR* receptor, int pos, car* nomeFuncao,
     se(resultado != nulo && tipo.ehNulo) falhar("Função '%t' é 'nulo' e não devolve valor", nomeFuncao);
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
-    preencherChamadaTabela(receptor, pos, @comando.chamadaFuncaoUsuario, saida, ctx);
+    comando.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
+    preencherChamadaTabela(receptor, pos, comando.chamadaFuncaoUsuario, saida, ctx);
     resolverArgumentosComReceptor(nomeFuncao, receptor, argumentos, inicio, @comando.chamadaFuncaoUsuario.argumentos, saida, ctx);
     ArgumentoIR retorno;
     bool devolveEspaco = retornaEspacoPorValor(@tipo);
-    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, @comando.chamadaFuncaoUsuario, saida, ctx);
+    se(devolveEspaco) retorno = passarRetornoEspaco(@tipo, comando.chamadaFuncaoUsuario, saida, ctx);
+
     // depois do endereço do resultado, que também ocupa um registrador
     conferirLimiteArgumentos(@comando.chamadaFuncaoUsuario.argumentos, nomeFuncao);
     se(devolveEspaco || resultado == nulo) {

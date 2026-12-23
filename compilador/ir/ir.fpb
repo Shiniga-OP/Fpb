@@ -224,22 +224,22 @@ final int TAM_CONTEXTO_TENTAR = 112;
         TENTAR_ENTRAR, TENTAR_SAIR, TENTAR_PEGAR, TENTAR_FIM, TENTAR_DESEMPILHAR, LANCAR
     }
     Tipo tipo;
-    InstrucaoChamadaSistemaCrua chamadaSistemaCrua;
-    InstrucaoChamadaFuncaoUsuario chamadaFuncaoUsuario;
-    InstrucaoSe instrucaoSe;
-    InstrucaoEnquanto instrucaoEnquanto;
-    InstrucaoReatribuicao instrucaoReatribuicao;
-    InstrucaoOperacaoAritmetica instrucaoOperacaoAritmetica;
-    InstrucaoRetorne instrucaoRetorne;
-    InstrucaoLeituraIndexada instrucaoLeituraIndexada;
-    InstrucaoEscritaIndexada instrucaoEscritaIndexada;
-    InstrucaoEnderecoFrame instrucaoEnderecoFrame;
-    InstrucaoEnderecoSlot instrucaoEnderecoSlot;
-    InstrucaoConversaoNumerica instrucaoConversaoNumerica;
-    InstrucaoRegistradorSistema instrucaoRegistradorSistema;
-    InstrucaoCrua instrucaoCrua;
-    InstrucaoTentar instrucaoTentar;
-    InstrucaoLancar instrucaoLancar;
+    InstrucaoChamadaSistemaCrua* chamadaSistemaCrua;
+    InstrucaoChamadaFuncaoUsuario* chamadaFuncaoUsuario;
+    InstrucaoSe* instrucaoSe;
+    InstrucaoEnquanto* instrucaoEnquanto;
+    InstrucaoReatribuicao* instrucaoReatribuicao;
+    InstrucaoOperacaoAritmetica* instrucaoOperacaoAritmetica;
+    InstrucaoRetorne* instrucaoRetorne;
+    InstrucaoLeituraIndexada* instrucaoLeituraIndexada;
+    InstrucaoEscritaIndexada* instrucaoEscritaIndexada;
+    InstrucaoEnderecoFrame* instrucaoEnderecoFrame;
+    InstrucaoEnderecoSlot* instrucaoEnderecoSlot;
+    InstrucaoConversaoNumerica* instrucaoConversaoNumerica;
+    InstrucaoRegistradorSistema* instrucaoRegistradorSistema;
+    InstrucaoCrua* instrucaoCrua;
+    InstrucaoTentar* instrucaoTentar;
+    InstrucaoLancar* instrucaoLancar;
 }
 
 // ===== percorrer a IR =====

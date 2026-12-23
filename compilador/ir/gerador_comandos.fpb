@@ -5,7 +5,9 @@
 nulo empurrarTentar(Vetor<ComandoIR>* saida, ComandoIR.Tipo tipo, int id, int posContexto, int slotDestino) {
     ComandoIR cmd;
     cmd.tipo = tipo;
+    cmd.instrucaoTentar = novo InstrucaoTentar;
     cmd.instrucaoTentar.id = id;
+
     cmd.instrucaoTentar.posContexto = posContexto;
     cmd.instrucaoTentar.slotDestino = slotDestino;
     saida.addMover(cmd);
@@ -63,12 +65,42 @@ nulo GeradorIR.recuperarComando(Comando* c, int marcaNomes, int marcaLib, Contex
     ctx.variaveisLocais.definirComSlot(d.nome, @substituto, slot);
 }
 
-nulo GeradorIR.conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>* saida) {
-    Vetor<car*> chamadas;
-    coletarChamadasDesde(saida, marcaSaida, @chamadas);
-    por(int i = 0; i < chamadas.tam; i++) {
-        se(corposFuncoesUsuario.buscar(chamadas.dados[i]) == nulo) falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", chamadas.dados[i]);
+nulo GeradorIR.conferirRefDeclarada(ArgumentoIR* arg) {
+    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO && arg.ehFuncao) {
+        se(corposFuncoesUsuario.buscar(arg.simbolo.dados) == nulo) {
+            falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", arg.simbolo.dados);
+        }
     }
+}
+
+nulo GeradorIR.conferirChamadasBloco(Vetor<ComandoIR>* bloco, int inicio) {
+    por(int i = inicio; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO) {
+            se(!c.chamadaFuncaoUsuario.indireta && corposFuncoesUsuario.buscar(c.chamadaFuncaoUsuario.nome.dados) == nulo) {
+                falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", c.chamadaFuncaoUsuario.nome.dados);
+            }
+            por(int a = 0; a < c.chamadaFuncaoUsuario.argumentos.tam; a++) {
+                conferirRefDeclarada(c.chamadaFuncaoUsuario.argumentos.dados + a);
+            }
+        } senao se(c.tipo == ComandoIR.Tipo.REATRIBUICAO) {
+            conferirRefDeclarada(@c.instrucaoReatribuicao.valor);
+        } senao se(c.tipo == ComandoIR.Tipo.ESCRITA_INDEXADA) {
+            conferirRefDeclarada(@c.instrucaoEscritaIndexada.valor);
+        }
+        se(c.tipo == ComandoIR.Tipo.SE) {
+            conferirChamadasBloco(@c.instrucaoSe.entao, 0);
+            se(c.instrucaoSe.temSenao) conferirChamadasBloco(@c.instrucaoSe.senaoCorpo, 0);
+        } senao se(c.tipo == ComandoIR.Tipo.ENQUANTO) {
+            conferirChamadasBloco(@c.instrucaoEnquanto.comandosCondicao, 0);
+            conferirChamadasBloco(@c.instrucaoEnquanto.corpo, 0);
+            conferirChamadasBloco(@c.instrucaoEnquanto.passo, 0);
+        }
+    }
+}
+
+nulo GeradorIR.conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>* saida) {
+    conferirChamadasBloco(saida, marcaSaida);
 }
 
 nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
@@ -100,6 +132,7 @@ nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao*
         caso Comando.Tipo.SE:
             ComandoIR cmd;
             cmd.tipo = ComandoIR.Tipo.SE;
+            cmd.instrucaoSe = novo InstrucaoSe;
             resolverCondicao(@c.comandoSe.condicao, saida, ctx, @cmd.instrucaoSe.esquerda, @cmd.instrucaoSe.operador, @cmd.instrucaoSe.direita);
             gerarBloco(@c.comandoSe.entao, @cmd.instrucaoSe.entao, ctx);
             cmd.instrucaoSe.temSenao = c.comandoSe.temSenao;
@@ -137,6 +170,7 @@ nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao*
             se(!obterInstrucaoId(c.instrucaoCrua.texto, @id)) falhar("Instrução '%t' desconhecida", c.instrucaoCrua.texto.dados);
             ComandoIR crua;
             crua.tipo = ComandoIR.Tipo.INSTRUCAO_CRUA;
+            crua.instrucaoCrua = novo InstrucaoCrua;
             crua.instrucaoCrua.id = id;
             saida.addMover(crua);
         senao:
@@ -231,8 +265,11 @@ nulo GeradorIR.gerarDeclaracaoArrayEspaco(DeclaracaoVariavel* d, int slot, Argum
         falhar("Array '%t': espaço '%t' com construtor ou destrutor ainda não é suportado em array local", d.nome.dados, espaco.nome.dados);
     }
     se(d.listaInicial.tam > d.tamArray) falhar("Array '%t': a lista tem mais itens que o tamanho do array", d.nome.dados);
-    int total = totalCampos(id);
-    reservarNoFrame(d.tamArray * tamDoEspaco(id), slot, saida);
+    
+    LeiauteEspaco* leiaute = obterLeiaute(id);
+    int total = leiaute.campos.tam;
+    reservarNoFrame(d.tamArray * leiaute.tam, slot, saida);
+
     por(int j = 0; j < d.tamArray; j++) {
         Expressao* item = nulo;
         int totalItens = 0;
@@ -246,9 +283,9 @@ nulo GeradorIR.gerarDeclaracaoArrayEspaco(DeclaracaoVariavel* d, int slot, Argum
         ArgumentoIR elemento = enderecoDoElementoEspaco(array, @indice, saida, ctx);
         emitirGravarTabela(@elemento, id, saida, ctx);
         por(int k = 0; k < total; k++) {
-            int pos;
-            TipoVariavel tipo;
-            posicaoDoCampo(id, campoDoIndice(id, k).nome, @pos, @tipo);
+            int pos = leiaute.posicoes.dados[k];
+            TipoVariavel tipo = leiaute.campos.dados[k].tipo;
+
             se(tipo == TipoVariavel.ESPACO) falhar("Array '%t': campo de espaço por valor ainda não é suportado em array local", d.nome.dados);
             ArgumentoIR valor = imediatoInt(0);
             se(k < totalItens) valor = resolverExpressao(item.argumentosFuncao.dados + k, saida, ctx);
@@ -422,6 +459,7 @@ ArgumentoIR GeradorIR.gravarEmVariavel(car* nome, ArgumentoIR valor, Vetor<Coman
 nulo GeradorIR.gerarLaco(Condicao* cond, Vetor<Comando>* corpo, Vetor<Comando>* passo, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ComandoIR cmd;
     cmd.tipo = ComandoIR.Tipo.ENQUANTO;
+    cmd.instrucaoEnquanto = novo InstrucaoEnquanto;
     resolverCondicao(cond, @cmd.instrucaoEnquanto.comandosCondicao, ctx, @cmd.instrucaoEnquanto.esquerda, @cmd.instrucaoEnquanto.operador, @cmd.instrucaoEnquanto.direita);
     ctx.marcarLaco(ctx.liberarSlot.tam);
     gerarBloco(corpo, @cmd.instrucaoEnquanto.corpo, ctx);
@@ -433,6 +471,7 @@ nulo GeradorIR.gerarLaco(Condicao* cond, Vetor<Comando>* corpo, Vetor<Comando>* 
 nulo GeradorIR.gerarRetorne(ComandoRetorne* r, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ComandoIR cmd;
     cmd.tipo = ComandoIR.Tipo.RETORNE;
+    cmd.instrucaoRetorne = novo InstrucaoRetorne;
     bool ehNulo = ctx.funcao.tipoRetorno.ehNulo;
     bool ehInicio = texcomp(ctx.funcao.nome, "inicio");
     se(!ehNulo && !r.temValor) falhar("'retorne' precisa de um valor");
@@ -501,6 +540,7 @@ nulo GeradorIR.gerarLancar(ComandoLancar* l, Vetor<ComandoIR>* saida, ContextoFu
     usaExcecaoAtual = verdade;
     ComandoIR cmd;
     cmd.tipo = ComandoIR.Tipo.LANCAR;
+    cmd.instrucaoLancar = novo InstrucaoLancar;
     cmd.instrucaoLancar.valor = valor;
     saida.addMover(cmd);
 }
@@ -531,8 +571,9 @@ nulo GeradorIR.gerarCasos(ComandoEscolher* e, int i, ArgumentoIR* referencia, Ve
     int marcaTemp = ctx.tempSlot.tam;
     ComandoIR cmd;
     cmd.tipo = ComandoIR.Tipo.SE;
+    cmd.instrucaoSe = novo InstrucaoSe;
     se(atual.valores.tam == 1) {
-        compararCaso(referencia, atual.valores.dados, @cmd.instrucaoSe, saida, ctx);
+        compararCaso(referencia, atual.valores.dados, cmd.instrucaoSe, saida, ctx);
     } senao {
         // vários valores valem como "||": cada um só é avaliado se os anteriores não bateram
         int marcacao = ctx.variaveisLocais.proximoSlot++;
@@ -540,13 +581,16 @@ nulo GeradorIR.gerarCasos(ComandoEscolher* e, int i, ArgumentoIR* referencia, Ve
         por(int k = 0; k < atual.valores.tam; k++) {
             ComandoIR falta;
             falta.tipo = ComandoIR.Tipo.SE;
+            falta.instrucaoSe = novo InstrucaoSe;
             falta.instrucaoSe.esquerda = referenciaSlotInt(marcacao);
             falta.instrucaoSe.operador = OperadorComparacao.IGUAL;
             falta.instrucaoSe.direita = imediatoInt(0);
             Vetor<ComandoIR>* destino = k == 0 ? saida : @falta.instrucaoSe.entao;
             ComandoIR igual;
             igual.tipo = ComandoIR.Tipo.SE;
-            compararCaso(referencia, atual.valores.dados + k, @igual.instrucaoSe, destino, ctx);
+            igual.instrucaoSe = novo InstrucaoSe;
+            compararCaso(referencia, atual.valores.dados + k, igual.instrucaoSe, destino, ctx);
+            
             atribuirMarcacao(marcacao, 1, @igual.instrucaoSe.entao);
             destino.addMover(igual);
             se(k > 0) saida.addMover(falta);

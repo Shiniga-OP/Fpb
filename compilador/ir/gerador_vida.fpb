@@ -11,6 +11,7 @@ ArgumentoIR GeradorIR.argumentoEspaco(int slot, int idEspaco) {
 ComandoIR GeradorIR.montarChamada(car* nome, Vetor<ArgumentoIR>* args = nulo) {
     ComandoIR c;
     c.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
+    c.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
     c.chamadaFuncaoUsuario.nome = nome;
     se(args != nulo) c.chamadaFuncaoUsuario.argumentos.copiar(args);
     retorne c;
@@ -40,6 +41,7 @@ ArgumentoIR GeradorIR.capturarChamada(ComandoIR* comando, TipoVariavel tipoRetor
 nulo GeradorIR.reservarNoFrame(int bytes, int slot, Vetor<ComandoIR>* saida) {
     ComandoIR c;
     c.tipo = ComandoIR.Tipo.ENDERECO_FRAME;
+    c.instrucaoEnderecoFrame = novo InstrucaoEnderecoFrame;
     c.instrucaoEnderecoFrame.slotDestino = slot;
     c.instrucaoEnderecoFrame.posArray = bytesArraysAtual;
     bytesArraysAtual += (bytes + 15) / 16 * 16;
@@ -47,9 +49,23 @@ nulo GeradorIR.reservarNoFrame(int bytes, int slot, Vetor<ComandoIR>* saida) {
 }
 
 bool GeradorIR.temConstrutor(int idEspaco) {
+    enq(cacheTemConstrutor.tam < espacos.declaracoes.tam) cacheTemConstrutor.add(-1);
+    se(cacheTemConstrutor.dados[idEspaco] >= 0) retorne cacheTemConstrutor.dados[idEspaco] != 0;
     int totalParametros;
     Texto criar = nomeCriar(idEspaco);
-    retorne funcoesUsuario.buscar(criar.dados, @totalParametros);
+    bool tem = funcoesUsuario.buscar(criar.dados, @totalParametros);
+    cacheTemConstrutor.dados[idEspaco] = tem ? 1 : 0;
+    retorne tem;
+}
+
+bool GeradorIR.temLiberarDireto(int idEspaco) {
+    enq(cacheTemLiberarDireto.tam < espacos.declaracoes.tam) cacheTemLiberarDireto.add(-1);
+    se(cacheTemLiberarDireto.dados[idEspaco] >= 0) retorne cacheTemLiberarDireto.dados[idEspaco] != 0;
+    int totalParametros;
+    Texto liberar = nomeLiberar(idEspaco);
+    bool tem = funcoesUsuario.buscar(liberar.dados, @totalParametros);
+    cacheTemLiberarDireto.dados[idEspaco] = tem ? 1 : 0;
+    retorne tem;
 }
 
 nulo GeradorIR.emitirCriar(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida) {
@@ -62,10 +78,12 @@ nulo GeradorIR.emitirCriar(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco
 
 // destrutor da classe, depois os campos por valor dela, e sobe pelas bases
 nulo GeradorIR.emitirLiberar(ArgumentoIR* alvo, int idEspaco, Vetor<ComandoIR>* saida) {
+    se(!espacoTemDestrutor(idEspaco)) retorne;
     por(int id = idEspaco; id >= 0; id = baseDoEspaco(id)) {
-        Texto liberar = nomeLiberar(id);
-        int totalParametros;
-        se(funcoesUsuario.buscar(liberar.dados, @totalParametros)) emitirChamada(liberar.dados, alvo, nulo, saida);
+        se(temLiberarDireto(id)) {
+            Texto liberar = nomeLiberar(id);
+            emitirChamada(liberar.dados, alvo, nulo, saida);
+        }
         liberarCamposInternos(alvo, idEspaco, id, saida);
     }
 }
@@ -86,23 +104,24 @@ nulo GeradorIR.liberarCamposInternos(ArgumentoIR* alvo, int idEspaco, int idClas
     }
 }
 
-// o espaço, uma base ou um espaço interno tem destrutor
+// o espaço, uma base ou um espaço interno tem destrutor (com cache)
 bool GeradorIR.espacoTemDestrutor(int idEspaco) {
+    enq(cacheTemDestrutor.tam < espacos.declaracoes.tam) cacheTemDestrutor.add(-1);
+    se(cacheTemDestrutor.dados[idEspaco] >= 0) retorne cacheTemDestrutor.dados[idEspaco] != 0;
     se(++profundidadeLayout > 32) {
         profundidadeLayout = 0;
         falhar("O espaço '%t' contém a si mesmo por valor: use 'Nome*'", nomeDoEspaco(idEspaco));
     }
     bool tem = falso;
     por(int id = idEspaco; id >= 0 && !tem; id = baseDoEspaco(id)) {
-        Texto liberar = nomeLiberar(id);
-        int totalParametros;
-        se(funcoesUsuario.buscar(liberar.dados, @totalParametros)) tem = verdade;
+        se(temLiberarDireto(id)) tem = verdade;
         DeclaracaoEspaco* espaco = espacos.declaracoes.dados[id];
         por(int c = 0; c < espaco.campos.tam && !tem; c++) {
             se(espaco.campos.dados[c].tipo == TipoVariavel.ESPACO) tem = espacoTemDestrutor(obterIdEspaco(espaco.campos.dados[c].nomeEspaco));
         }
     }
     profundidadeLayout--;
+    cacheTemDestrutor.dados[idEspaco] = tem ? 1 : 0;
     retorne tem;
 }
 
@@ -158,19 +177,17 @@ nulo GeradorIR.emitirGravarTabela(ArgumentoIR* objeto, int idEspaco, Vetor<Coman
 
 // campos por valor nascem junto com o objeto
 nulo GeradorIR.iniciarCamposInternos(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    int total = totalCampos(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    por(int i = 0; i < leiaute.campos.tam; i++) {
+        CampoEspaco* campo = leiaute.campos.dados[i];
         se(campo.tipo != TipoVariavel.ESPACO) continue;
-        int pos;
-        TipoVariavel tipo;
-        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+        int pos = leiaute.posicoes.dados[i];
         int idInterno = obterIdEspaco(campo.nomeEspaco);
         ArgumentoIR interno = enderecoDoCampoEspaco(objeto, pos, idInterno, saida, ctx);
         emitirGravarTabela(@interno, idInterno, saida, ctx);
         Texto criar = nomeCriar(idInterno);
         int totalParametros = 0;
-        se(!iniciarInternosZerados && funcoesUsuario.buscar(criar.dados, @totalParametros) && totalParametros == 1) {
+        se(!iniciarInternosZerados && temConstrutor(idInterno) && funcoesUsuario.buscar(criar.dados, @totalParametros) && totalParametros == 1) {
             emitirChamada(criar.dados, @interno, nulo, saida);
         } senao {
             zerarEspaco(@interno, idInterno, saida);
@@ -180,14 +197,12 @@ nulo GeradorIR.iniciarCamposInternos(ArgumentoIR* objeto, int idEspaco, Vetor<Co
 
 // espaço interno já foi iniciado, e campo com padrão já recebeu o valor
 nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
-    int total = totalCampos(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    por(int i = 0; i < leiaute.campos.tam; i++) {
+        CampoEspaco* campo = leiaute.campos.dados[i];
         se(campo.tipo == TipoVariavel.ESPACO || campo.temPadrao) continue;
-        int pos;
-        TipoVariavel tipo;
-        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
-        emitirEscritaCampo(destino, pos, tipo, imediatoInt(0), saida);
+        int pos = leiaute.posicoes.dados[i];
+        emitirEscritaCampo(destino, pos, campo.tipo, imediatoInt(0), saida);
     }
 }
 
@@ -263,12 +278,11 @@ nulo GeradorIR.emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, Con
 
 // campo a campo, sem copiar o preenchimento
 nulo GeradorIR.copiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    int total = totalCampos(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* campo = campoDoIndice(idEspaco, i);
-        int pos;
-        TipoVariavel tipo;
-        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    por(int i = 0; i < leiaute.campos.tam; i++) {
+        CampoEspaco* campo = leiaute.campos.dados[i];
+        int pos = leiaute.posicoes.dados[i];
+        TipoVariavel tipo = campo.tipo;
         se(tipo == TipoVariavel.ESPACO) {
             int idInterno = obterIdEspaco(campo.nomeEspaco);
             ArgumentoIR origemInterna = enderecoDoCampoEspaco(origem, pos, idInterno, saida, ctx);
@@ -283,14 +297,12 @@ nulo GeradorIR.copiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEsp
 
 // corpo novo tem lixo, e o "copiar" do usuário libera o que o destino tinha
 nulo GeradorIR.zerarAntesDeCopiar(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
-    int total = totalCampos(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    por(int i = 0; i < leiaute.campos.tam; i++) {
+        CampoEspaco* campo = leiaute.campos.dados[i];
         se(campo.tipo == TipoVariavel.ESPACO) continue;
-        int pos;
-        TipoVariavel tipo;
-        posicaoDoCampo(idEspaco, campo.nome, @pos, @tipo);
-        emitirEscritaCampo(destino, pos, tipo, imediatoInt(0), saida);
+        int pos = leiaute.posicoes.dados[i];
+        emitirEscritaCampo(destino, pos, campo.tipo, imediatoInt(0), saida);
     }
 }
 

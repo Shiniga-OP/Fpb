@@ -7,6 +7,7 @@
 nulo empurrarReatribuicao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* valor, int largura) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.REATRIBUICAO;
+    comandoIR.instrucaoReatribuicao = novo InstrucaoReatribuicao;
     comandoIR.instrucaoReatribuicao.slotDestino = slot;
     comandoIR.instrucaoReatribuicao.valor = valor[0];
     comandoIR.instrucaoReatribuicao.larguraDestino = largura;
@@ -17,6 +18,7 @@ nulo empurrarReatribuicao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* valor,
 nulo empurrarLeituraIndexada(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* ponteiro, ArgumentoIR* indice) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.LEITURA_INDEXADA;
+    comandoIR.instrucaoLeituraIndexada = novo InstrucaoLeituraIndexada;
     comandoIR.instrucaoLeituraIndexada.slotDestino = slot;
     comandoIR.instrucaoLeituraIndexada.ponteiro = ponteiro[0];
     comandoIR.instrucaoLeituraIndexada.indice = indice[0];
@@ -27,6 +29,7 @@ nulo empurrarLeituraIndexada(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* pon
 nulo empurrarEscritaIndexada(Vetor<ComandoIR>* saida, ArgumentoIR* ponteiro, ArgumentoIR* indice, ArgumentoIR* valor) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.ESCRITA_INDEXADA;
+    comandoIR.instrucaoEscritaIndexada = novo InstrucaoEscritaIndexada;
     comandoIR.instrucaoEscritaIndexada.ponteiro = ponteiro[0];
     comandoIR.instrucaoEscritaIndexada.indice = indice[0];
     comandoIR.instrucaoEscritaIndexada.valor = valor[0];
@@ -37,6 +40,7 @@ nulo empurrarEscritaIndexada(Vetor<ComandoIR>* saida, ArgumentoIR* ponteiro, Arg
 nulo empurrarOperacao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* esquerda, int operador, ArgumentoIR* direita) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.OPERACAO_ARITMETICA;
+    comandoIR.instrucaoOperacaoAritmetica = novo InstrucaoOperacaoAritmetica;
     comandoIR.instrucaoOperacaoAritmetica.slotDestino = slot;
     comandoIR.instrucaoOperacaoAritmetica.esquerda = esquerda[0];
     comandoIR.instrucaoOperacaoAritmetica.operador = operador;
@@ -48,6 +52,7 @@ nulo empurrarOperacao(Vetor<ComandoIR>* saida, int slot, ArgumentoIR* esquerda, 
 nulo empurrarChamadaSistema(Vetor<ComandoIR>* saida, Vetor<ArgumentoIR>* argumentos, int slotDestino) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.CHAMADA_SISTEMA_CRUA;
+    comandoIR.chamadaSistemaCrua = novo InstrucaoChamadaSistemaCrua;
     comandoIR.chamadaSistemaCrua.argumentos.copiar(argumentos);
     se(slotDestino >= 0) {
         comandoIR.chamadaSistemaCrua.capturaResultado = verdade;
@@ -59,15 +64,16 @@ nulo empurrarChamadaSistema(Vetor<ComandoIR>* saida, Vetor<ArgumentoIR>* argumen
 // o mesmo valor visto como endereço de 8 bytes(o slot guarda o endereço do corpo, não o corpo).
 ArgumentoIR comoEndereco(ArgumentoIR argumento) {
     argumento.larguraBytes = 8;
-    argumento.espacoPorValor = falso;
     argumento.ehPonteiro = verdade;
     retorne argumento;
 }
 
-// verdade se a lista de globais já tem "simbolo".
-bool temGlobal(Vetor<VariavelGlobalIR>* globais, car* simbolo) {
-    por(int i = 0; i < globais.tam; i++) {
-        se(texcomp(globais.dados[i].simbolo.dados, simbolo)) retorne verdade;
-    }
-    retorne falso;
+// um inteiro constante(com sinal). Largura padrão: 4 bytes(int).
+ArgumentoIR imediatoInt(longo valor) {
+    ArgumentoIR argumento;
+    argumento.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    argumento.imediato = valor;
+    argumento.larguraBytes = 4;
+    argumento.sinalizado = verdade;
+    retorne argumento;
 }

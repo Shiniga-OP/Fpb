@@ -40,6 +40,7 @@ nulo GeradorIR.atribuirMarcacao(int slot, longo valor, Vetor<ComandoIR>* saida) 
 nulo GeradorIR.marcarSeVerdadeira(Condicao* cond, int slot, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.SE;
+    comandoIR.instrucaoSe = novo InstrucaoSe;
 
     se(cond.tipo == Condicao.Tipo.COMPARACAO) {
         resolverOperandosComparacao(cond, @comandoIR.instrucaoSe.esquerda, @comandoIR.instrucaoSe.direita, saida, ctx);

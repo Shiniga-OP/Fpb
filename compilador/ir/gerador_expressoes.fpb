@@ -243,7 +243,9 @@ ArgumentoIR GeradorIR.converterParaTipo(ArgumentoIR valor, bool destinoFlutuante
     int slot = ctx.variaveisLocais.proximoSlot++;
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CONVERSAO_NUMERICA;
+    comando.instrucaoConversaoNumerica = novo InstrucaoConversaoNumerica;
     comando.instrucaoConversaoNumerica.slotDestino = slot;
+
     comando.instrucaoConversaoNumerica.origem = valor;
     comando.instrucaoConversaoNumerica.larguraDestino = larguraDestino;
     comando.instrucaoConversaoNumerica.destinoFlutuante = destinoFlutuante;
@@ -300,7 +302,8 @@ ArgumentoIR GeradorIR.resolverOperadorEspaco(OperadorAritmetico op, ArgumentoIR 
     se(posTabela >= 0) {
         ComandoIR comandoTabela;
         comandoTabela.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
-        preencherChamadaTabela(esquerda, posTabela, @comandoTabela.chamadaFuncaoUsuario, saida, ctx);
+        comandoTabela.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
+        preencherChamadaTabela(esquerda, posTabela, comandoTabela.chamadaFuncaoUsuario, saida, ctx);
         comandoTabela.chamadaFuncaoUsuario.argumentos.add(esquerda);
         comandoTabela.chamadaFuncaoUsuario.argumentos.add(direita);
         referenciaSlot = capturarChamada(comandoTabela, tipoRetorno.tipo, saida, ctx);
@@ -371,6 +374,7 @@ ArgumentoIR GeradorIR.resolverConversao(Expressao* expressao, Vetor<ComandoIR>* 
         atribuirMarcacao(slot, 0, saida);
         ComandoIR comandoSe;
         comandoSe.tipo = ComandoIR.Tipo.SE;
+        comandoSe.instrucaoSe = novo InstrucaoSe;
         comandoSe.instrucaoSe.esquerda = valor;
         comandoSe.instrucaoSe.operador = OperadorComparacao.DIFERENTE;
         comandoSe.instrucaoSe.direita = zero;
@@ -437,6 +441,7 @@ ArgumentoIR GeradorIR.resolverChamadaSistemaComoValor(Expressao* expressao, Veto
 ArgumentoIR GeradorIR.resolverTernaria(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ComandoIR comandoSe;
     comandoSe.tipo = ComandoIR.Tipo.SE;
+    comandoSe.instrucaoSe = novo InstrucaoSe;
     resolverCondicao(expressao.condicaoTernaria.p, saida, ctx, @comandoSe.instrucaoSe.esquerda, @comandoSe.instrucaoSe.operador, @comandoSe.instrucaoSe.direita);
     comandoSe.instrucaoSe.temSenao = verdade;
     Vetor<ComandoIR>* blocoEntao = @comandoSe.instrucaoSe.entao;
@@ -524,6 +529,7 @@ ArgumentoIR GeradorIR.resolverRegistradorSistema(Expressao* expressao, Vetor<Com
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.REGISTRADOR_SISTEMA;
+    comandoIR.instrucaoRegistradorSistema = novo InstrucaoRegistradorSistema;
     comandoIR.instrucaoRegistradorSistema.registrador = registrador;
     comandoIR.instrucaoRegistradorSistema.slotDestino = -1;
     se(!expressao.esquerda.vazio()) {

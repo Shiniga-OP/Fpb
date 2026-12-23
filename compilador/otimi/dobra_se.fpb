@@ -6,7 +6,7 @@
 // 1 = verdadeira, 0 = falsa, -1 = não dobra
 int avaliarSe(ComandoIR* c) {
     se(c.tipo != ComandoIR.Tipo.SE) retorne -1;
-    InstrucaoSe* ramo = @c.instrucaoSe;
+    InstrucaoSe* ramo = c.instrucaoSe;
     se(!ehParImediatoInteiro(@ramo.esquerda, @ramo.direita)) retorne -1;
     bool certo = falso;
     se(!compararImediatos(ramo.operador, @ramo.esquerda, @ramo.direita, @certo)) retorne -1;

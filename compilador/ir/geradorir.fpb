@@ -78,6 +78,11 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     int alinhamento;
 }
 
+// nomes dos métodos na tabela virtual de uma hierarquia: calculado uma vez só por raiz
+#classe TabelaMetodosEspaco {
+    Vetor<car*> nomes;
+}
+
 #classe GeradorIR {
     CarregadorBiblis carregador;
     // nomes das "#ligar"
@@ -94,8 +99,13 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     Vetor<DeclaracaoVariavel*> globais;
     // paralelo a globais: o que vai pro .data
     Vetor<longo> valoresIniciais;
+    IndiceNomes indiceGlobais;
     // só as globais usadas entram em programaIR.globais
     ProgramaIR* programaIR;
+    ProgramaIR* programaIRIndexado = nulo;
+    IndiceNomes indiceGlobaisIR;
+    // nomes de funções já geradas (O(1) em gerarAlcancavel / validarNaoAlcancadas)
+    IndiceNomes indiceGeradas;
     // globais "final": viram o próprio valor em cada uso
     TabelaVariaveisLocais constantes;
 
@@ -147,11 +157,15 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     // === gerador_heranca.fpb ===
     nulo validarHeranca();
     Vetor<int> cacheTemTabela;
+    Vetor<int> cacheClasseExportada;
+    Vetor<int> cacheRaiz;
+    Vetor<TabelaMetodosEspaco*> cacheTabelas;
     bool classeExportada(int idEspaco);
     bool metodoEhUnico(int idEspaco, car* metodo);
     bool metodoForcadoPorExportacao(int idEspaco, car* metodo);
     int raizDaHierarquia(int idEspaco);
     bool temTabela(int idEspaco);
+    TabelaMetodosEspaco* obterTabelaMetodos(int idEspaco);
     nulo metodosDaTabela(int idEspaco, Vetor<car*>* nomes);
     ArgumentoIR enderecoDaTabela(int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     // === gerador_chamadas.fpb ===
@@ -169,6 +183,10 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     nulo emitirChamada(car* nome, ArgumentoIR* primeiro, ArgumentoIR* segundo, Vetor<ComandoIR>* saida);
     nulo emitirCriar(ArgumentoIR* destino, ArgumentoIR valor, int idEspaco, Vetor<ComandoIR>* saida);
     nulo liberarCamposInternos(ArgumentoIR* alvo, int idEspaco, int idClasse, Vetor<ComandoIR>* saida);
+    Vetor<int> cacheTemDestrutor;
+    Vetor<int> cacheTemConstrutor;
+    Vetor<int> cacheTemLiberarDireto;
+    bool temLiberarDireto(int idEspaco);
     bool espacoTemDestrutor(int idEspaco);
     nulo emitirMliberar(ArgumentoIR* alvo, Vetor<ComandoIR>* saida);
     nulo copiarObjeto(ArgumentoIR* origem, ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
@@ -262,6 +280,7 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     ArgumentoIR somarIndice(ArgumentoIR* ponteiro, ArgumentoIR* indice, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR enderecoDoElementoEspaco(ArgumentoIR* ponteiro, ArgumentoIR* indice, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     // gerador_campos, gerador_estaticos e gerador_vida
+    CampoEspaco* buscarCampoNoLeiaute(int idEspaco, car* campo, int* posSaida);
     nulo posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida);
     CampoEspaco* campoRepresentante(int idEspaco);
     bool buscarBaseDeCampo(car* nome, ArgumentoIR* base, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
@@ -287,7 +306,10 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     int idClasseDoEstatico(car* nomeBase, car* campo, ContextoFuncao* ctx);
     // === gerador_globais.fpb ===
     nulo registrarGlobais(Programa* programa, ProgramaIR* ir);
+    int buscarIndiceGlobal(car* nome);
     DeclaracaoVariavel* buscarGlobal(car* nome);
+    bool temGlobalIR(car* simbolo);
+    nulo adicionarGlobalIR(VariavelGlobalIR* v);
     ArgumentoIR enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR lerGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR gravarGlobal(DeclaracaoVariavel* g, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
@@ -325,7 +347,7 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     // === gerador_funcoes.fpb ===
     ProgramaIR* gerar(Programa* programa);
     nulo gerarIniciador(ProgramaIR* ir, Vetor<car*>* geradas);
-    nulo gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir);
+    nulo gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir, bool descartar = falso);
     nulo registrarFuncoes(Programa* programa);
     nulo gerarRaizes(Programa* programa, bool todas, ProgramaIR* ir, Vetor<car*>* geradas);
     nulo gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas);

@@ -243,6 +243,7 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
     int slot = ctx.variaveisLocais.proximoSlot++;
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.ENDERECO_SLOT;
+    comando.instrucaoEnderecoSlot = novo InstrucaoEnderecoSlot;
     comando.instrucaoEnderecoSlot.slotDestino = slot;
     comando.instrucaoEnderecoSlot.slotOrigem = slotVariavel;
     saida.addMover(comando);

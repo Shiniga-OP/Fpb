@@ -79,11 +79,13 @@ nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
         se(g.ehChamadaSistema) falhar("Variável global '%t': '#chamada_sistema' não pode iniciar uma global", g.nome.dados);
         validarGlobal(g);
         se(g.ehArray) {
+            indiceGlobais.definir(g.nome, globais.tam);
             globais.add(g);
             valoresIniciais.add(0);
             continue;
         }
         se(g.tipo == TipoVariavel.ESPACO) {
+            indiceGlobais.definir(g.nome, globais.tam);
             globais.add(g);
             valoresIniciais.add(0);
             continue;
@@ -111,17 +113,34 @@ nulo GeradorIR.registrarGlobais(Programa* programa, ProgramaIR* ir) {
             }
             inicial = valor.imediato;
         }
+        indiceGlobais.definir(g.nome, globais.tam);
         globais.add(g);
         valoresIniciais.add(inicial);
     }
 }
 
+int GeradorIR.buscarIndiceGlobal(car* nome) {
+    retorne indiceGlobais.buscar(nome);
+}
+
 DeclaracaoVariavel* GeradorIR.buscarGlobal(car* nome) {
-    por(int i = 0; i < globais.tam; i++) {
-        DeclaracaoVariavel* g = globais.dados[i];
-        se(texcomp(g.nome, nome)) retorne g;
+    int idx = indiceGlobais.buscar(nome);
+    se(idx < 0) retorne nulo;
+    retorne globais.dados[idx];
+}
+
+// usa o índice O(1) para o ProgramaIR principal; no descarte usa busca linear
+bool GeradorIR.temGlobalIR(car* simbolo) {
+    se(programaIRIndexado == programaIR) retorne indiceGlobaisIR.buscar(simbolo) >= 0;
+    por(int i = 0; i < programaIR.globais.tam; i++) {
+        se(nomesIguais(programaIR.globais.dados[i].simbolo.dados, simbolo)) retorne verdade;
     }
-    retorne nulo;
+    retorne falso;
+}
+
+nulo GeradorIR.adicionarGlobalIR(VariavelGlobalIR* v) {
+    se(programaIRIndexado == programaIR) indiceGlobaisIR.definir(v.simbolo.dados, programaIR.globais.tam);
+    programaIR.globais.addMover(v[0]);
 }
 
 // endereço da global num slot, já com os dados do elemento pra leitura e escrita indexada
@@ -130,14 +149,13 @@ ArgumentoIR GeradorIR.enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* 
     simbolo.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
     simbolo.simbolo = nomeSimboloGlobal(g.nome);
     simbolo.ehPonteiro = verdade;
-    se(!temGlobal(@este.programaIR.globais, simbolo.simbolo.dados)) {
+    se(!temGlobalIR(simbolo.simbolo.dados)) {
         VariavelGlobalIR v;
         v.simbolo = simbolo.simbolo;
         v.largura = larguraDoTipo(g.tipo);
-        por(int i = 0; i < globais.tam; i++) {
-            se(globais.dados[i] == g) v.valorInicial = valoresIniciais.dados[i];
-        }
-        programaIR.globais.addMover(v);
+        int idx = buscarIndiceGlobal(g.nome);
+        se(idx >= 0) v.valorInicial = valoresIniciais.dados[idx];
+        adicionarGlobalIR(@v);
     }
     int slot = ctx.variaveisLocais.proximoSlot++;
     empurrarReatribuicao(saida, slot, simbolo, 8);
@@ -242,7 +260,7 @@ longo GeradorIR.constanteDeItem(Expressao* item, TipoVariavel tipo, car* nome, C
 // põe o array no .data(com lista) ou no .bss(sem lista). Array de espaço vai como bytes
 nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) {
     Texto simbolo = nomeSimboloGlobal(g.nome);
-    se(temGlobal(@este.programaIR.globais, simbolo.dados)) retorne;
+    se(temGlobalIR(simbolo.dados)) retorne;
     se(g.listaInicial.tam > g.tamArray) falhar("Variável global '%t': a lista tem mais itens que o array", g.nome.dados);
 
     VariavelGlobalIR v;
@@ -251,8 +269,9 @@ nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) 
     v.alinhamento = g.alinhamento;
     se(g.nomeEspaco.tam > 0) {
         int id = obterIdEspaco(g.nomeEspaco);
-        int tamElemento = tamDoEspaco(id);
-        int alinhamento = alinhamentoDoEspaco(id);
+        LeiauteEspaco* leiaute = obterLeiaute(id);
+        int tamElemento = leiaute.tam;
+        int alinhamento = leiaute.alinhamento;
         v.largura = 1;
         v.quantidade = g.tamArray * tamElemento;
         se(alinhamento > v.alinhamento) v.alinhamento = alinhamento;
@@ -262,14 +281,13 @@ nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) 
         por(int j = 0; j < g.listaInicial.tam; j++) {
             Expressao* item = g.listaInicial.dados + j;
             se(item.tipo != Expressao.Tipo.LISTA) falhar("Variável global '%t': cada item precisa ser uma lista '{ ... }'", g.nome.dados);
-            se(item.argumentosFuncao.tam > totalCampos(id)) falhar("Variável global '%t': item com mais valores que campos", g.nome.dados);
+            se(item.argumentosFuncao.tam > leiaute.campos.tam) falhar("Variável global '%t': item com mais valores que campos", g.nome.dados);
             por(int k = 0; k < item.argumentosFuncao.tam; k++) {
                 Expressao* valor = item.argumentosFuncao.dados + k;
                 // gravados no começo do "inicio"
                 se(valor.tipo == Expressao.Tipo.TEXTO_LITERAL || ehEnderecoDeFuncao(valor)) continue;
-                int pos;
-                TipoVariavel tipo;
-                posicaoDoCampo(id, campoDoIndice(id, k).nome, @pos, @tipo);
+                int pos = leiaute.posicoes.dados[k];
+                TipoVariavel tipo = leiaute.campos.dados[k].tipo;
                 se(tipo == TipoVariavel.ESPACO) falhar("Variável global '%t': espaço por valor na lista ainda não é suportado", g.nome.dados);
                 longo numero = constanteDeItem(valor, tipo, g.nome, ctx);
                 por(int b = 0; b < larguraDoTipo(tipo); b++) v.valores.dados[j * tamElemento + pos + b] = (numero >> (8 * b)) & 255;
@@ -296,7 +314,7 @@ nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) 
             }
         }
     }
-    programaIR.globais.addMover(v);
+    adicionarGlobalIR(@v);
 }
 
 // endereço de texto ou de função num item de array
@@ -328,14 +346,14 @@ nulo GeradorIR.iniciarArrayGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida
             continue;
         }
         int id = obterIdEspaco(g.nomeEspaco);
+        LeiauteEspaco* leiaute = obterLeiaute(id);
         por(int k = 0; k < item.argumentosFuncao.tam; k++) {
             Expressao* valor = item.argumentosFuncao.dados + k;
             se(valor.tipo != Expressao.Tipo.TEXTO_LITERAL && valor.tipo != Expressao.Tipo.ENDERECO) continue;
-            int pos;
-            TipoVariavel tipo;
-            posicaoDoCampo(id, campoDoIndice(id, k).nome, @pos, @tipo);
+            int pos = leiaute.posicoes.dados[k];
+            TipoVariavel tipo = leiaute.campos.dados[k].tipo;
             ArgumentoIR resolvido = enderecoDeItem(valor, saida, ctx);
-            emitirEscritaCampo(@endereco, j * tamDoEspaco(id) + pos, tipo, resolvido, saida);
+            emitirEscritaCampo(@endereco, j * leiaute.tam + pos, tipo, resolvido, saida);
         }
     }
 }

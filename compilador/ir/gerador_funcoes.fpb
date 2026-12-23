@@ -62,6 +62,7 @@ ProgramaIR* GeradorIR.gerar(Programa* programa) {
     }
     validarHeranca();
     ProgramaIR* ir = novo ProgramaIR;
+    programaIRIndexado = ir;
     int total;
     // sem "inicio"(no principal ou nos incluídos) o resultado é uma biblioteca
     ir.ehBibli = !funcoesUsuario.buscar("inicio", @total);
@@ -185,11 +186,11 @@ nulo GeradorIR.gerarRaizes(Programa* programa, bool todas, ProgramaIR* ir, Vetor
 nulo GeradorIR.validarNaoAlcancadas(Programa* programa, ProgramaIR* ir, Vetor<car*>* geradas) {
     por(int i = 0; i < programa.funcoes.tam; i++) {
         DeclaracaoFuncao* f = programa.funcoes.dados + i;
-        se(f.ehExterna || buscarCar(geradas, f.nome) >= 0) continue;
+        se(f.ehExterna || indiceGeradas.buscar(f.nome) >= 0) continue;
         ProgramaIR descarte;
         programaIR = @descarte;
         tentar {
-            gerarFuncao(f, @descarte);
+            gerarFuncao(f, @descarte, verdade);
         } pegar(ErroCompilacao* e) {
             registrarErroNaFuncao(e, f);
             contextoAtual = nulo;
@@ -199,7 +200,8 @@ nulo GeradorIR.validarNaoAlcancadas(Programa* programa, ProgramaIR* ir, Vetor<ca
 }
 
 nulo GeradorIR.gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas) {
-    se(buscarCar(geradas, nome) >= 0) retorne;
+    se(indiceGeradas.buscar(nome) >= 0) retorne;
+    indiceGeradas.definir(nome, geradas.tam);
     geradas.add(nome);
     DeclaracaoFuncao* f = corposFuncoesUsuario.buscar(nome);
     se(f == nulo) falhar("Função '%t' não foi declarada", nome);
@@ -218,7 +220,7 @@ nulo GeradorIR.gerarAlcancavel(car* nome, ProgramaIR* ir, Vetor<car*>* geradas) 
     por(int i = 0; i < chamadas.tam; i++) gerarAlcancavel(chamadas.dados[i], ir, geradas);
 }
 
-nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
+nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir, bool descartar = falso) {
     se(funcao.ehNua && funcao.ehExcecao) falhar("Função '%t' não pode ser '@nua' e '@excecao' ao mesmo tempo", funcao.nome.dados);
     se((funcao.ehNua || funcao.ehExcecao) && (funcao.parametros.tam != 0 || !funcao.tipoRetorno.ehNulo)) {
         falhar("Função '%t' com '@nua' ou '@excecao' não pode ter parâmetros nem retorno", funcao.nome.dados);
@@ -307,8 +309,8 @@ nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir) {
     f.usaExcecao = usaExcecaoAtual;
     contextoAtual = nulo;
     // IR com comando descartado por erro não passa pelo alocador
-    se(totalDiagnosticos() == errosAntes) alocarRegistradores(@f);
-    ir.funcoes.addMover(f);
+    se(!descartar && totalDiagnosticos() == errosAntes) alocarRegistradores(@f);
+    se(!descartar) ir.funcoes.addMover(f);
 }
 
 // o construtor de uma classe que herda chama o da base antes do corpo

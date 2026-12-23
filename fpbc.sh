@@ -11,7 +11,7 @@ tar -C "$CASA/pacotes" --exclude='fpb/.git' -cf - fpb | tar -xf -
 cd fpb
 
 if [ "$TRAZER" != "1" ]; then
-  clang++ compilador/fpbc.cpp -o fpbc "${OTIMI_ARR[@]}"
+  fpbc compilador/fpbc.fpb -s fpbc "${OTIMI_ARR[@]}"
 fi
 
 cp $HOME/fpbc.sh $CASA/pacotes/fpb
@@ -25,3 +25,4 @@ cp -rf fpb-kit/biblis $DESTINO/
 export FPB_RAIZ=$DESTINO/biblis
 echo tempo de compilação
 time $DESTINO/fpbc $CODIGO.fpb -s $SAIDA -asm
+

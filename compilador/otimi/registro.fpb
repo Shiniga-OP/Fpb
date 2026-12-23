@@ -1,0 +1,12 @@
+// compilador/otimi/registro.fpb
+#incluir "otimizador.fpb"
+#incluir "dobra_const.fpb"
+#incluir "propaga_const.fpb"
+#incluir "dobra_se.fpb"
+
+// Para adicionar uma otimização: incluir o arquivo dela e registrar aqui.
+nulo registrarOtimizacoes(Otimizador* otimizador) {
+    otimizador.registrar("dobra-constantes", @dobraConstantes);
+    otimizador.registrar("propaga-constantes", @propagaConstantes);
+    otimizador.registrar("dobra-se", @dobraSe);
+}

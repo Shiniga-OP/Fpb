@@ -69,6 +69,15 @@ bool retornaEspacoPorValor(TipoRetorno* tipo) {
 // como um comando terminou na avaliação de uma função "final"
 enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
 
+// leiaute pronto de um espaço: calculado uma vez só
+#classe LeiauteEspaco {
+    // na ordem do layout, com os da base primeiro
+    Vetor<CampoEspaco*> campos;
+    Vetor<int> posicoes;
+    int tam;
+    int alinhamento;
+}
+
 #classe GeradorIR {
     CarregadorBiblis carregador;
     // nomes das "#ligar"
@@ -195,8 +204,10 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     ArgumentoIR valorRepresentanteDe(ArgumentoIR valor, ArgumentoIR* destino, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     nulo aplicarPadroes(ArgumentoIR* objeto, int idEspaco, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     nulo entrarNoLayout(CampoEspaco* campo);
-    int tamDoCampo(CampoEspaco* campo);
-    int alinhamentoDoCampo(CampoEspaco* campo);
+    Vetor<LeiauteEspaco*> leiautes;
+    LeiauteEspaco* obterLeiaute(int idEspaco);
+    // -2 = ainda não calculada
+    Vetor<int> cacheBase;
     int alinhamentoDoEspaco(int idEspaco);
     ArgumentoIR enderecoDoCampoEspaco(ArgumentoIR* base, int posCampo, int idInterno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     int idEspacoDoCampo(int idEspaco, car* campo);

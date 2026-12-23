@@ -131,57 +131,64 @@ nulo GeradorIR.entrarNoLayout(CampoEspaco* campo) {
     }
 }
 
-int GeradorIR.tamDoCampo(CampoEspaco* campo) {
-    se(campo.tipo != TipoVariavel.ESPACO) retorne larguraDoTipo(campo.tipo);
-    entrarNoLayout(campo);
-    int tam = tamDoEspaco(obterIdEspaco(campo.nomeEspaco));
-    profundidadeLayout--;
-    retorne tam;
-}
+// só vale depois do validarHeranca(): o cabeçalho depende da hierarquia inteira
+LeiauteEspaco* GeradorIR.obterLeiaute(int idEspaco) {
+    enq(leiautes.tam < espacos.declaracoes.tam) leiautes.add((LeiauteEspaco*)0);
+    LeiauteEspaco* pronto = leiautes.dados[idEspaco];
+    se(pronto != nulo) retorne pronto;
 
-int GeradorIR.alinhamentoDoCampo(CampoEspaco* campo) {
-    se(campo.tipo != TipoVariavel.ESPACO) retorne larguraDoTipo(campo.tipo);
-    entrarNoLayout(campo);
-    int alinhamento = alinhamentoDoEspaco(obterIdEspaco(campo.nomeEspaco));
-    profundidadeLayout--;
-    retorne alinhamento;
+    LeiauteEspaco* leiaute = novo LeiauteEspaco;
+    int total = totalCampos(idEspaco);
+    int pos = tamCabecalho(idEspaco);
+    int maior = 1;
+    se(pos > 0) maior = 8;
+    por(int i = 0; i < total; i++) {
+        CampoEspaco* campo = campoDoIndice(idEspaco, i);
+        int tam;
+        int alinhamento;
+        se(campo.tipo == TipoVariavel.ESPACO) {
+            entrarNoLayout(campo);
+            LeiauteEspaco* interno = obterLeiaute(obterIdEspaco(campo.nomeEspaco));
+            profundidadeLayout--;
+            tam = interno.tam;
+            alinhamento = interno.alinhamento;
+        } senao {
+            tam = larguraDoTipo(campo.tipo);
+            alinhamento = tam;
+        }
+        se(alinhamento > maior) maior = alinhamento;
+        pos = alinhar(pos, alinhamento);
+        leiaute.campos.add(campo);
+        leiaute.posicoes.add(pos);
+        pos += tam;
+    }
+    leiaute.alinhamento = maior;
+    leiaute.tam = alinhar(pos, maior);
+    leiautes.dados[idEspaco] = leiaute;
+    retorne leiaute;
 }
 
 int GeradorIR.alinhamentoDoEspaco(int idEspaco) {
-    int maior = 1;
-    se(tamCabecalho(idEspaco) > 0) maior = 8;
-    int total = totalCampos(idEspaco);
-    por(int i = 0; i < total; i++) {
-        int alinhamento = alinhamentoDoCampo(campoDoIndice(idEspaco, i));
-        se(alinhamento > maior) maior = alinhamento;
-    }
-    retorne maior;
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    retorne leiaute.alinhamento;
 }
 
 nulo GeradorIR.posicaoDoCampo(int idEspaco, car* campo, int* posSaida, TipoVariavel* tipoSaida) {
-    int total = totalCampos(idEspaco);
-    int pos = tamCabecalho(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* atual = campoDoIndice(idEspaco, i);
-        pos = alinhar(pos, alinhamentoDoCampo(atual));
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    por(int i = 0; i < leiaute.campos.tam; i++) {
+        CampoEspaco* atual = leiaute.campos.dados[i];
         se(nomesIguais(atual.nome, campo)) {
-            posSaida[0] = pos;
+            posSaida[0] = leiaute.posicoes.dados[i];
             tipoSaida[0] = atual.tipo;
             retorne;
         }
-        pos += tamDoCampo(atual);
     }
     falhar("Espaço '%t' não tem o campo '%t'", nomeDoEspaco(idEspaco), campo);
 }
 
 int GeradorIR.tamDoEspaco(int idEspaco) {
-    int total = totalCampos(idEspaco);
-    int pos = tamCabecalho(idEspaco);
-    por(int i = 0; i < total; i++) {
-        CampoEspaco* atual = campoDoIndice(idEspaco, i);
-        pos = alinhar(pos, alinhamentoDoCampo(atual)) + tamDoCampo(atual);
-    }
-    retorne alinhar(pos, alinhamentoDoEspaco(idEspaco));
+    LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
+    retorne leiaute.tam;
 }
 
 // endereço de um campo que é espaço por valor

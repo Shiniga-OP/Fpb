@@ -2,9 +2,14 @@
 #incluir "geradorir.fpb"
 
 int GeradorIR.baseDoEspaco(int idEspaco) {
+    enq(cacheBase.tam < espacos.declaracoes.tam) cacheBase.add(-2);
+    int base = cacheBase.dados[idEspaco];
+    se(base != -2) retorne base;
     DeclaracaoEspaco* espaco = espacos.declaracoes.dados[idEspaco];
-    se(nomeVazio(espaco.base)) retorne -1;
-    retorne obterIdEspaco(espaco.base);
+    base = -1;
+    se(!nomeVazio(espaco.base)) base = obterIdEspaco(espaco.base);
+    cacheBase.dados[idEspaco] = base;
+    retorne base;
 }
 
 // "Classe_metodo", subindo pelas bases

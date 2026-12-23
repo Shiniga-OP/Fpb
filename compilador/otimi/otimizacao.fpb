@@ -1,0 +1,33 @@
+// compilador/otimi/otimizacao.fpb
+#incluir "../ir/ir.fpb"
+#incluir "../ir/imediatos.fpb"
+
+// Cada otimização é uma função "nulo nome(FuncaoIR* funcao, bool* alterou)", num arquivo próprio dentro de otimi/.
+// Ela otimiza UMA função e grava verdade em "alterou" se mudou algo.
+// Não pode mudar totalSlots nem a numeração dos slots. Para registrar: otimi/registro.fpb.
+#espaco Otimizacao {
+    car* nome;
+    nulo* executar;
+    int nivelMinimo = 1;
+}
+
+#espaco Percurso {
+    nulo* fn;
+    nulo* ctx;
+}
+
+nulo percorrerFilho(Vetor<ComandoIR>* bloco, Percurso* p) {
+    paraCadaComando(bloco, p.fn, p.ctx);
+}
+
+// chama fn(comando, ctx) pra cada comando do bloco e dos blocos aninhados, na ordem de emissão
+nulo paraCadaComando(Vetor<ComandoIR>* bloco, nulo* fn, nulo* ctx) {
+    Percurso p;
+    p.fn = fn;
+    p.ctx = ctx;
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = @bloco.dados[i];
+        fn(c, ctx);
+        paraCadaFilho(c, @percorrerFilho, @p);
+    }
+}

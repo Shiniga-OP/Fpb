@@ -1,0 +1,21 @@
+// compilador/otimi/dobra_const.fpb
+#incluir "otimizacao.fpb"
+
+// "slot = 2 + 3" vira "slot = 5". Só inteiros de 4 ou 8 bytes, com a mesma largura nos dois lados.
+nulo dobrarComando(ComandoIR* c, bool* alterou) {
+    se(c.tipo != ComandoIR.Tipo.OPERACAO_ARITMETICA) retorne;
+    InstrucaoOperacaoAritmetica* op = @c.instrucaoOperacaoAritmetica;
+    se(!ehParImediatoInteiro(@op.esquerda, @op.direita)) retorne;
+    ArgumentoIR valor;
+    se(!dobrarConstantes(op.operador, @op.esquerda, @op.direita, @valor)) retorne;
+    int slot = op.slotDestino;
+    c.tipo = ComandoIR.Tipo.REATRIBUICAO;
+    c.instrucaoReatribuicao.slotDestino = slot;
+    c.instrucaoReatribuicao.valor = valor;
+    c.instrucaoReatribuicao.larguraDestino = valor.larguraBytes;
+    alterou[0] = verdade;
+}
+
+nulo dobraConstantes(FuncaoIR* funcao, bool* alterou) {
+    paraCadaComando(@funcao.instrucoes, @dobrarComando, alterou);
+}

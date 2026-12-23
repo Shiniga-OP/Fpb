@@ -1,4 +1,7 @@
 // compilador/fpbc.fpb
+
+#macro __ARENA 1 #macrofim
+
 #incluir "~impressao.fpb"
 #incluir "~arquivos.fpb"
 #incluir "~texs.fpb"

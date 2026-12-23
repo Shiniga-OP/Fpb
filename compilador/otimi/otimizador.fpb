@@ -1,0 +1,54 @@
+// compilador/otimi/otimizador.fpb
+#incluir "~impressao.fpb"
+#incluir "~acumulador.fpb"
+#incluir "otimizacao.fpb"
+#incluir "../ir/alocadorreg.fpb"
+
+final int MAX_PASSADAS = 8;
+
+// roda as otimizações registradas, função por função, até nenhuma alterar mais.
+// Roda DEPOIS do GeradorIR e ANTES da arquitetura gerar o assembly.
+#classe Otimizador {
+    Vetor<Otimizacao> otimizacoes;
+    int nivel; // 0 = desligado
+    bool verboso;
+
+    nulo registrar(car* nome, nulo* funcaoOtimizacao) {
+        Otimizacao o;
+        o.nome = nome;
+        o.executar = funcaoOtimizacao;
+        otimizacoes.add(o);
+    }
+
+    nulo executar(ProgramaIR* programa) {
+        se(nivel <= 0) retorne;
+        por(int f = 0; f < programa.funcoes.tam; f++) {
+            FuncaoIR* funcao = @programa.funcoes.dados[f];
+            bool alterou = falso;
+            por(int passada = 0; passada < MAX_PASSADAS; passada++) {
+                bool mudou = falso;
+                por(int i = 0; i < otimizacoes.tam; i++) {
+                    Otimizacao o = otimizacoes.dados[i];
+                    se(o.nivelMinimo > nivel) continue;
+                    bool esta = falso;
+                    nulo* rodar = o.executar;
+                    rodar(funcao, @esta);
+                    se(!esta) continue;
+                    mudou = verdade;
+                    se(verboso) {
+                        Acumulador* msg = novo Acumulador;
+                        msg.add_tex("[otimi] ").add_tex(o.nome).add_tex(" alterou (passada ").add_int(passada + 1).add_tex(")\n");
+                        escreverErro(msg.texto());
+                    }
+                }
+                se(!mudou) pare;
+                alterou = verdade;
+            }
+            // a alocação de registradores foi feita em cima da IR antiga: refaz
+            se(alterou) {
+                funcao.registradorDoSlot.tam = 0;
+                alocarRegistradores(funcao);
+            }
+        }
+    }
+}

@@ -1,0 +1,133 @@
+// compilador/otimi/propaga_const.fpb
+#incluir "otimizacao.fpb"
+
+// depois de "slot = 5", os usos seguintes de "slot" viram o imediato 5, até o slot ser redefinido.
+// Conservadora: só inteiros de 4 ou 8 bytes com a mesma largura; slot com endereço tomado nunca é propagado;
+// laços esquecem antes de entrar o que definem; SE esquece depois o que qualquer ramo define.
+#espaco SlotConhecido {
+    bool conhecido = falso;
+    bool proibido = falso; // endereço tomado
+    longo valor = 0;
+    int largura = 0;
+}
+
+nulo marcarProibido(ComandoIR* c, Vetor<SlotConhecido>* estado) {
+    se(c.tipo != ComandoIR.Tipo.ENDERECO_SLOT) retorne;
+    int s = c.instrucaoEnderecoSlot.slotOrigem;
+    se(s >= 0 && s < estado.tam) estado.dados[s].proibido = verdade;
+}
+
+nulo esquecerDefinido(ComandoIR* c, Vetor<SlotConhecido>* estado) {
+    int s = slotDefinidoPor(c);
+    se(s >= 0 && s < estado.tam) estado.dados[s].conhecido = falso;
+}
+
+// cópia de verdade: atribuir o Vetor dividiria o mesmo buffer
+nulo copiarEstado(Vetor<SlotConhecido>* origem, Vetor<SlotConhecido>* destino) {
+    por(int s = 0; s < origem.tam; s++) {
+        destino.add(origem.dados[s]);
+    }
+}
+
+nulo substituir(ArgumentoIR* a, Vetor<SlotConhecido>* estado, bool* alterou) {
+    se(a.tipo != ArgumentoIR.Tipo.REGISTRADOR) retorne;
+    se(a.ehFlutuante || a.ehPonteiro || a.ehTemporario || a.idEspaco != -1) retorne;
+    int s = a.registrador;
+    se(s < 0 || s >= estado.tam) retorne;
+    se(!estado.dados[s].conhecido || estado.dados[s].largura != a.larguraBytes) retorne;
+    a.tipo = ArgumentoIR.Tipo.IMEDIATO;
+    a.imediato = estado.dados[s].valor;
+    a.registrador = -1;
+    alterou[0] = verdade;
+}
+
+// o esquerdo de um SE só vira imediato quando o direito já é
+nulo substituirEsquerdaDoSe(InstrucaoSe* ramo, Vetor<SlotConhecido>* estado, bool* alterou) {
+    se(!ehImediatoInteiro(@ramo.direita)) retorne;
+    se(ramo.esquerda.larguraBytes != ramo.direita.larguraBytes) retorne;
+    substituir(@ramo.esquerda, estado, alterou);
+}
+
+nulo substituirOperandos(ComandoIR* c, Vetor<SlotConhecido>* estado, bool* alterou) {
+    se(c.tipo == ComandoIR.Tipo.REATRIBUICAO) {
+        substituir(@c.instrucaoReatribuicao.valor, estado, alterou);
+    } senao se(c.tipo == ComandoIR.Tipo.OPERACAO_ARITMETICA) {
+        substituir(@c.instrucaoOperacaoAritmetica.esquerda, estado, alterou);
+        substituir(@c.instrucaoOperacaoAritmetica.direita, estado, alterou);
+    } senao se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO) {
+        // por índice: "por(x : vetor)" poderia alterar só uma cópia
+        por(int j = 0; j < c.chamadaFuncaoUsuario.argumentos.tam; j++) {
+            substituir(@c.chamadaFuncaoUsuario.argumentos.dados[j], estado, alterou);
+        }
+    } senao se(c.tipo == ComandoIR.Tipo.RETORNE) {
+        se(c.instrucaoRetorne.temValor) substituir(@c.instrucaoRetorne.valor, estado, alterou);
+    }
+}
+
+nulo registrarDefinicao(ComandoIR* c, Vetor<SlotConhecido>* estado) {
+    int s = slotDefinidoPor(c);
+    se(s < 0 || s >= estado.tam) retorne;
+    estado.dados[s].conhecido = falso;
+    se(c.tipo != ComandoIR.Tipo.REATRIBUICAO || estado.dados[s].proibido) retorne;
+    int largura = c.instrucaoReatribuicao.larguraDestino;
+    ArgumentoIR* v = @c.instrucaoReatribuicao.valor;
+    se(!ehImediatoInteiro(v) || v.idEspaco != -1) retorne;
+    se((largura != 4 && largura != 8) || v.larguraBytes != largura) retorne;
+    estado.dados[s].conhecido = verdade;
+    estado.dados[s].valor = inteiroDoImediato(v);
+    estado.dados[s].largura = largura;
+}
+
+nulo propagarBloco(Vetor<ComandoIR>* bloco, Vetor<SlotConhecido>* estado, bool* alterou) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = @bloco.dados[i];
+        se(c.tipo == ComandoIR.Tipo.ENQUANTO) {
+            InstrucaoEnquanto* laco = @c.instrucaoEnquanto;
+            paraCadaComando(@laco.comandosCondicao, @esquecerDefinido, estado);
+            paraCadaComando(@laco.corpo, @esquecerDefinido, estado);
+            paraCadaComando(@laco.passo, @esquecerDefinido, estado);
+            Vetor<SlotConhecido> dentro;
+            copiarEstado(estado, @dentro);
+            propagarBloco(@laco.comandosCondicao, @dentro, alterou);
+            substituir(@laco.direita, @dentro, alterou);
+            propagarBloco(@laco.corpo, @dentro, alterou);
+            // o passo também roda direto do "continue"
+            Vetor<SlotConhecido> noPasso;
+            copiarEstado(estado, @noPasso);
+            propagarBloco(@laco.passo, @noPasso, alterou);
+        } senao se(c.tipo == ComandoIR.Tipo.SE) {
+            InstrucaoSe* ramo = @c.instrucaoSe;
+            substituir(@ramo.direita, estado, alterou);
+            substituirEsquerdaDoSe(ramo, estado, alterou);
+            Vetor<SlotConhecido> ramoEntao;
+            copiarEstado(estado, @ramoEntao);
+            propagarBloco(@ramo.entao, @ramoEntao, alterou);
+            se(ramo.temSenao) {
+                Vetor<SlotConhecido> ramoSenao;
+                copiarEstado(estado, @ramoSenao);
+                propagarBloco(@ramo.senaoCorpo, @ramoSenao, alterou);
+            }
+            paraCadaComando(@ramo.entao, @esquecerDefinido, estado);
+            se(ramo.temSenao) paraCadaComando(@ramo.senaoCorpo, @esquecerDefinido, estado);
+        } senao {
+            se(c.tipo == ComandoIR.Tipo.TENTAR_PEGAR || c.tipo == ComandoIR.Tipo.TENTAR_FIM) {
+                por(int s = 0; s < estado.tam; s++) {
+                    estado.dados[s].conhecido = falso;
+                }
+            }
+            substituirOperandos(c, estado, alterou);
+            registrarDefinicao(c, estado);
+        }
+    }
+}
+
+nulo propagaConstantes(FuncaoIR* funcao, bool* alterou) {
+    se(funcao.totalSlots <= 0) retorne;
+    Vetor<SlotConhecido> estado;
+    SlotConhecido vazio;
+    por(int s = 0; s < funcao.totalSlots; s++) {
+        estado.add(vazio);
+    }
+    paraCadaComando(@funcao.instrucoes, @marcarProibido, @estado);
+    propagarBloco(@funcao.instrucoes, @estado, alterou);
+}

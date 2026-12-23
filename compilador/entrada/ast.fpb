@@ -294,20 +294,21 @@ Expressao criarAcessoCampo(Texto* base, Texto* campo) {
         CONTINUE, TENTAR, LANCAR, ESCOLHER
     }
     int tipo;
-    DeclaracaoVariavel declaracaoVariavel;
-    Reatribuicao reatribuicao;
-    ChamadaFuncao chamadaFuncao;
-    ChamadaSistemaCrua chamadaSistemaCrua;
-    ComandoSe comandoSe;
-    ComandoEnquanto comandoEnquanto;
-    ComandoPor comandoPor;
-    ComandoRetorne comandoRetorne;
-    ComandoApagar comandoApagar;
-    Expressao expressao;
-    ComandoInstrucao instrucaoCrua;
-    ComandoTentar comandoTentar;
-    ComandoLancar comandoLancar;
-    ComandoEscolher comandoEscolher;
+    DeclaracaoVariavel* declaracaoVariavel;
+    Reatribuicao* reatribuicao;
+    ChamadaFuncao* chamadaFuncao;
+    ChamadaSistemaCrua* chamadaSistemaCrua;
+    ComandoSe* comandoSe;
+    ComandoEnquanto* comandoEnquanto;
+    ComandoPor* comandoPor;
+    ComandoRetorne* comandoRetorne;
+    ComandoApagar* comandoApagar;
+    Expressao* expressao;
+    ComandoInstrucao* instrucaoCrua;
+    ComandoTentar* comandoTentar;
+    ComandoLancar* comandoLancar;
+    ComandoEscolher* comandoEscolher;
+
     // posição no fonte, pro gerador apontar o erro. "coluna" em bytes, base 1. arquivo -1 = sem posição(comando montado pelo compilador)
     int arquivo = -1;
     int linha;

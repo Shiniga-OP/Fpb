@@ -40,7 +40,8 @@ ComandoSe Analisador.analisarSe() {
             int inicioAninhado = pos;
             Comando comandoAninhado;
             comandoAninhado.tipo = Comando.Tipo.SE;
-            comandoAninhado.comandoSe = analisarSe();
+            comandoAninhado.comandoSe = novo ComandoSe;
+            comandoAninhado.comandoSe[0] = analisarSe();
             posicionarComando(@comandoAninhado, tokens, inicioAninhado, pos);
             comandoSe.senaoCorpo.add(comandoAninhado);
         } senao {
@@ -71,14 +72,17 @@ nulo Analisador.analisarPartePor(Vetor<Comando>* destino, bool ehInicio) {
     bool comecaComTipo = ehTokenTipoValor(atual().tipo) || (verificar(TipoToken.NULO) && tipoEm(1) == TipoToken.VEZES) || ehInicioDeclaracaoEspaco();
     se(ehInicio && comecaComTipo) {
         comando.tipo = Comando.Tipo.DECLARACAO_VARIAVEL;
-        comando.declaracaoVariavel = analisarDeclaracaoVariavel(falso);
+        comando.declaracaoVariavel = novo DeclaracaoVariavel;
+        comando.declaracaoVariavel[0] = analisarDeclaracaoVariavel(falso);
     } senao se(verificar(TipoToken.MAIS_MAIS) || verificar(TipoToken.MENOS_MENOS)) {
         comando.tipo = Comando.Tipo.EXPRESSAO;
-        comando.expressao = analisarIncrementoPrefixo();
+        comando.expressao = novo Expressao;
+        comando.expressao[0] = analisarIncrementoPrefixo();
         pularPontoVirgula();
     } senao se(verificar(TipoToken.IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
         comando.tipo = Comando.Tipo.REATRIBUICAO;
-        comando.reatribuicao = analisarReatribuicao();
+        comando.reatribuicao = novo Reatribuicao;
+        comando.reatribuicao[0] = analisarReatribuicao();
     } senao se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.PONTO) {
         comando = analisarComandoCadeia();
     } senao se(ehInicio) {

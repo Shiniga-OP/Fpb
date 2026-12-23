@@ -23,48 +23,57 @@ Comando Analisador.analisarComandoSemPosicao() {
     bool inicioDeclaracaoNuloPonteiro = verificar(TipoToken.NULO) && tipoEm(1) == TipoToken.VEZES;
     se(verificar(TipoToken.FINAL) || ehTokenTipoValor(atual().tipo) || inicioDeclaracaoNuloPonteiro || ehInicioDeclaracaoEspaco()) {
         comando.tipo = Comando.Tipo.DECLARACAO_VARIAVEL;
-        comando.declaracaoVariavel = analisarDeclaracaoVariavel(falso);
+        comando.declaracaoVariavel = novo DeclaracaoVariavel;
+        comando.declaracaoVariavel[0] = analisarDeclaracaoVariavel(falso);
         retorne comando;
     }
     se(verificar(TipoToken.CHAMADA_SISTEMA)) {
         comando.tipo = Comando.Tipo.CHAMADA_SISTEMA_CRUA;
-        comando.chamadaSistemaCrua = analisarChamadaSistemaCrua();
+        comando.chamadaSistemaCrua = novo ChamadaSistemaCrua;
+        comando.chamadaSistemaCrua[0] = analisarChamadaSistemaCrua();
         retorne comando;
     }
     se(verificar(TipoToken.INSTRUCAO)) {
         comando.tipo = Comando.Tipo.INSTRUCAO_CRUA;
-        comando.instrucaoCrua = analisarInstrucao();
+        comando.instrucaoCrua = novo ComandoInstrucao;
+        comando.instrucaoCrua[0] = analisarInstrucao();
         retorne comando;
     }
     se(verificar(TipoToken.SE)) {
         comando.tipo = Comando.Tipo.SE;
-        comando.comandoSe = analisarSe();
+        comando.comandoSe = novo ComandoSe;
+        comando.comandoSe[0] = analisarSe();
         retorne comando;
     }
     se(verificar(TipoToken.ENQUANTO)) {
         comando.tipo = Comando.Tipo.ENQUANTO;
-        comando.comandoEnquanto = analisarEnquanto();
+        comando.comandoEnquanto = novo ComandoEnquanto;
+        comando.comandoEnquanto[0] = analisarEnquanto();
         retorne comando;
     }
     se(verificar(TipoToken.POR)) {
         comando.tipo = Comando.Tipo.POR;
-        comando.comandoPor = analisarPor();
+        comando.comandoPor = novo ComandoPor;
+        comando.comandoPor[0] = analisarPor();
         retorne comando;
     }
     se(verificar(TipoToken.APAGAR)) {
         comando.tipo = Comando.Tipo.APAGAR;
-        comando.comandoApagar = analisarApagar();
+        comando.comandoApagar = novo ComandoApagar;
+        comando.comandoApagar[0] = analisarApagar();
         retorne comando;
     }
     se(verificar(TipoToken.MAIS_MAIS) || verificar(TipoToken.MENOS_MENOS)) {
         comando.tipo = Comando.Tipo.EXPRESSAO;
-        comando.expressao = analisarIncrementoPrefixo();
+        comando.expressao = novo Expressao;
+        comando.expressao[0] = analisarIncrementoPrefixo();
         pularPontoVirgula();
         retorne comando;
     }
     se(verificar(TipoToken.ESCREVER_REG)) {
         comando.tipo = Comando.Tipo.EXPRESSAO;
-        comando.expressao = analisarPrimariaSemPosfixo();
+        comando.expressao = novo Expressao;
+        comando.expressao[0] = analisarPrimariaSemPosfixo();
         pularPontoVirgula();
         retorne comando;
     }
@@ -82,32 +91,38 @@ Comando Analisador.analisarComandoSemPosicao() {
     }
     se(verificar(TipoToken.ESCOLHER)) {
         comando.tipo = Comando.Tipo.ESCOLHER;
-        comando.comandoEscolher = analisarEscolher();
+        comando.comandoEscolher = novo ComandoEscolher;
+        comando.comandoEscolher[0] = analisarEscolher();
         retorne comando;
     }
     se(verificar(TipoToken.TENTAR)) {
         comando.tipo = Comando.Tipo.TENTAR;
-        comando.comandoTentar = analisarTentar();
+        comando.comandoTentar = novo ComandoTentar;
+        comando.comandoTentar[0] = analisarTentar();
         retorne comando;
     }
     se(verificar(TipoToken.LANCAR)) {
         comando.tipo = Comando.Tipo.LANCAR;
-        comando.comandoLancar = analisarLancar();
+        comando.comandoLancar = novo ComandoLancar;
+        comando.comandoLancar[0] = analisarLancar();
         retorne comando;
     }
     se(verificar(TipoToken.RETORNE)) {
         comando.tipo = Comando.Tipo.RETORNE;
-        comando.comandoRetorne = analisarRetorne();
+        comando.comandoRetorne = novo ComandoRetorne;
+        comando.comandoRetorne[0] = analisarRetorne();
         retorne comando;
     }
     se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.IGUAL && tipoEm(2) == TipoToken.CHAMADA_SISTEMA) {
         comando.tipo = Comando.Tipo.CHAMADA_SISTEMA_CRUA;
-        comando.chamadaSistemaCrua = analisarChamadaSistemaComDestino();
+        comando.chamadaSistemaCrua = novo ChamadaSistemaCrua;
+        comando.chamadaSistemaCrua[0] = analisarChamadaSistemaComDestino();
         retorne comando;
     }
     se(verificar(TipoToken.IDENTIFICADOR) && ehTokenReatribuicao(tipoEm(1))) {
         comando.tipo = Comando.Tipo.REATRIBUICAO;
-        comando.reatribuicao = analisarReatribuicao();
+        comando.reatribuicao = novo Reatribuicao;
+        comando.reatribuicao[0] = analisarReatribuicao();
         retorne comando;
     }
     se(verificar(TipoToken.IDENTIFICADOR) && tipoEm(1) == TipoToken.PONTO && tipoEm(2) == TipoToken.IDENTIFICADOR && tipoEm(3) == TipoToken.PONTO) {
@@ -115,14 +130,16 @@ Comando Analisador.analisarComandoSemPosicao() {
     }
     se(ehChamadaMetodo()) {
         comando.tipo = Comando.Tipo.CHAMADA_FUNCAO;
-        comando.chamadaFuncao = analisarChamadaMetodo();
+        comando.chamadaFuncao = novo ChamadaFuncao;
+        comando.chamadaFuncao[0] = analisarChamadaMetodo();
         retorne comando;
     }
     se(verificar(TipoToken.IDENTIFICADOR) && (tipoEm(1) == TipoToken.PONTO || tipoEm(1) == TipoToken.ABRE_COLCHETE)) {
         retorne analisarComandoCadeia();
     }
     comando.tipo = Comando.Tipo.CHAMADA_FUNCAO;
-    comando.chamadaFuncao = analisarChamadaFuncao();
+    comando.chamadaFuncao = novo ChamadaFuncao;
+    comando.chamadaFuncao[0] = analisarChamadaFuncao();
     retorne comando;
 }
 
@@ -136,24 +153,26 @@ Comando Analisador.analisarComandoCadeia() {
         chamada.nome = alvo.nomeFuncao;
         chamada.argumentos = alvo.argumentosFuncao;
         comando.tipo = Comando.Tipo.CHAMADA_FUNCAO;
-        comando.chamadaFuncao = chamada;
+        comando.chamadaFuncao = novo ChamadaFuncao;
+        comando.chamadaFuncao[0] = chamada;
         pularPontoVirgula();
         retorne comando;
     }
     se(!ehTokenReatribuicao(op) || !ehDestinoAtribuicao(@alvo)) erro("esperado '=', operador composto, '++', '--' ou chamada de método");
     comando.tipo = Comando.Tipo.EXPRESSAO;
+    comando.expressao = novo Expressao;
     se(op == TipoToken.IGUAL) {
         pos++;
-        comando.expressao = montarAtribuicao(expressaoNova(alvo), expressaoNova(analisarExpressaoAditiva()));
+        comando.expressao[0] = montarAtribuicao(expressaoNova(alvo), expressaoNova(analisarExpressaoAditiva()));
     } senao se(op == TipoToken.MAIS_MAIS || op == TipoToken.MENOS_MENOS) {
         pos++;
         OperadorAritmetico operador = OperadorAritmetico.SUBTRACAO;
         se(op == TipoToken.MAIS_MAIS) operador = OperadorAritmetico.SOMA;
-        comando.expressao = montarIncremento(@alvo, operador);
+        comando.expressao[0] = montarIncremento(@alvo, operador);
     } senao {
         se(!ehExpressaoPura(@alvo)) erro("operador composto exige destino sem efeito colateral");
         pos++;
-        comando.expressao = montarAtribuicao(expressaoNova(alvo), expressaoNova(montarOperacaoComposta(op, @alvo)));
+        comando.expressao[0] = montarAtribuicao(expressaoNova(alvo), expressaoNova(montarOperacaoComposta(op, @alvo)));
     }
     pularPontoVirgula();
     retorne comando;

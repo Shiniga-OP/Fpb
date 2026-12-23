@@ -164,7 +164,8 @@ FluxoFinal GeradorIR.executarComandoFinal(Comando* c, ContextoFuncao* ctx, Argum
     se(!contarPassoFinal()) retorne FluxoFinal.NAO_CONSTANTE;
     escolher(c.tipo) {
         caso Comando.Tipo.DECLARACAO_VARIAVEL:
-            DeclaracaoVariavel* d = @c.declaracaoVariavel;
+            DeclaracaoVariavel* d = c.declaracaoVariavel;
+            
             se(d.ehArray || d.ehChamadaSistema || d.temLista || d.nomeEspaco.tam > 0 || tipoEhPonteiro(d.tipo)) retorne FluxoFinal.NAO_CONSTANTE;
             ArgumentoIR valor;
             se(!resolverConstante(@d.valorInicial, ctx, @valor) || !converterConstante(@valor, tipoEhFlutuante(d.tipo), larguraDoTipo(d.tipo), ctx)) retorne FluxoFinal.NAO_CONSTANTE;
@@ -223,7 +224,8 @@ FluxoFinal GeradorIR.executarComandoFinal(Comando* c, ContextoFuncao* ctx, Argum
             retorno[0] = constanteDoTipo(valor.imediato, tipo);
             retorne FluxoFinal.RETORNAR;
         caso Comando.Tipo.ESCOLHER:
-            ComandoEscolher* esc = @c.comandoEscolher;
+            ComandoEscolher* esc = c.comandoEscolher;
+
             ArgumentoIR valor;
             se(!resolverConstante(@esc.valor, ctx, @valor)) retorne FluxoFinal.NAO_CONSTANTE;
             por(int i = 0; i < esc.casos.tam; i++) {

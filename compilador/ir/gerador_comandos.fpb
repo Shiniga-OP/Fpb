@@ -54,7 +54,7 @@ nulo GeradorIR.recuperarComando(Comando* c, int marcaNomes, int marcaLib, Contex
         ctx.truncarLiberar(marcaLib);
         retorne;
     }
-    DeclaracaoVariavel* d = @c.declaracaoVariavel;
+    DeclaracaoVariavel* d = c.declaracaoVariavel;
     por(int i = marcaNomes; i < ctx.variaveisLocais.nomes.tam; i++) {
         se(texcomp(ctx.variaveisLocais.nomes.dados[i].dados, d.nome)) retorne;
     }
@@ -106,7 +106,7 @@ nulo GeradorIR.conferirChamadasDeclaradas(int marcaSaida, Vetor<ComandoIR>* said
 nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     escolher(c.tipo) {
         caso Comando.Tipo.DECLARACAO_VARIAVEL:
-            gerarDeclaracao(@c.declaracaoVariavel, saida, ctx);
+            gerarDeclaracao(c.declaracaoVariavel, saida, ctx);
         caso Comando.Tipo.REATRIBUICAO:
             ArgumentoIR destino;
             int idEsperado = -1;
@@ -114,10 +114,10 @@ nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao*
             ArgumentoIR valor = resolverExpressaoDeEspaco(@c.reatribuicao.valor, idEsperado, saida, ctx);
             gravarEmVariavel(c.reatribuicao.nome, valor, saida, ctx);
         caso Comando.Tipo.EXPRESSAO:
-            resolverExpressao(@c.expressao, saida, ctx);
+            resolverExpressao(c.expressao, saida, ctx);
         caso Comando.Tipo.CHAMADA_SISTEMA_CRUA:
             Vetor<ArgumentoIR> args;
-            resolverArgumentosSistema(@c.chamadaSistemaCrua, @args, saida, ctx);
+            resolverArgumentosSistema(c.chamadaSistemaCrua, @args, saida, ctx);
             se(c.chamadaSistemaCrua.temDestino) {
                 int slot = ctx.variaveisLocais.proximoSlot++;
                 empurrarChamadaSistema(saida, @args, slot);
@@ -158,13 +158,13 @@ nulo GeradorIR.gerarComando(Comando* c, Vetor<ComandoIR>* saida, ContextoFuncao*
             salto.tipo = c.tipo == Comando.Tipo.PARE ? ComandoIR.Tipo.PARE : ComandoIR.Tipo.CONTINUE;
             saida.addMover(salto);
         caso Comando.Tipo.RETORNE:
-            gerarRetorne(@c.comandoRetorne, saida, ctx);
+            gerarRetorne(c.comandoRetorne, saida, ctx);
         caso Comando.Tipo.TENTAR:
-            gerarTentar(@c.comandoTentar, saida, ctx);
+            gerarTentar(c.comandoTentar, saida, ctx);
         caso Comando.Tipo.LANCAR:
-            gerarLancar(@c.comandoLancar, saida, ctx);
+            gerarLancar(c.comandoLancar, saida, ctx);
         caso Comando.Tipo.ESCOLHER:
-            gerarEscolher(@c.comandoEscolher, saida, ctx);
+            gerarEscolher(c.comandoEscolher, saida, ctx);
         caso Comando.Tipo.INSTRUCAO_CRUA:
             int id;
             se(!obterInstrucaoId(c.instrucaoCrua.texto, @id)) falhar("Instrução '%t' desconhecida", c.instrucaoCrua.texto.dados);

@@ -75,6 +75,41 @@
         este.rm(este.tam - 1);
     }
 
+    // pré-aloca capacidade para pelo menos "n" elementos sem mudar tam
+    nulo reservar(int n) {
+        se(n <= este.cap) retorne;
+        este.cap = n;
+        este.dados = mrealocar(este.dados, este.cap * bytes(T));
+    }
+
+    // remove o elemento "i" trocando pelo último em O(1) (não preserva a ordem)
+    nulo rmRapido(int i) {
+        se(i < 0 || i >= este.tam) retorne;
+        este.tam--;
+        se(i < este.tam) este.dados[i] = este.dados[este.tam];
+    }
+
+    // troca os elementos das posições i e j
+    nulo trocar(int i, int j) {
+        se(i < 0 || j < 0 || i >= este.tam || j >= este.tam || i == j) retorne;
+        T tmp = este.dados[i];
+        este.dados[i] = este.dados[j];
+        este.dados[j] = tmp;
+    }
+
+    // inverte a ordem dos elementos no lugar
+    nulo inverter() {
+        int i = 0;
+        int j = este.tam - 1;
+        enq(i < j) {
+            T tmp = este.dados[i];
+            este.dados[i] = este.dados[j];
+            este.dados[j] = tmp;
+            i++;
+            j--;
+        }
+    }
+
     // muda o tamanho. Ao crescer, os elementos novos ficam zerados; ao encolher, a memória é mantida
     nulo redimensionar(int n) {
         se(n < 0) retorne;
@@ -83,12 +118,11 @@
             este.dados = mrealocar(este.dados, este.cap * bytes(T));
         }
         se(n > este.tam) {
-            car* z = (car*)este.dados;
-            por(int i = este.tam * bytes(T); i < n * bytes(T); i++) z[i] = 0;
+            mzerar((nulo*)((longo)este.dados + este.tam * bytes(T)), (n - este.tam) * bytes(T));
         }
         este.tam = n;
     }
-
+    
     // insere "v" na posição i(0 a tam), deslocando os seguintes. Índice inválido é ignorado
     nulo inserir(int i, T v) {
         se(i < 0 || i > este.tam) retorne;

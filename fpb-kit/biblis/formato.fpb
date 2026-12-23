@@ -24,7 +24,7 @@ nulo formatar(car* fmt, longo* args, nulo* destino, nulo* saida) {
     int prox = 0;
     enq(fmt[i] != 0) {
         se(fmt[i] == '%' && fmt[i + 1] != 0) {
-            saida(destino, fmt + inicio, i - inicio);
+            se(i > inicio) saida(destino, fmt + inicio, i - inicio);
             i++;
             int casas = 6;
             se(fmt[i] == '.') {
@@ -79,5 +79,5 @@ nulo formatar(car* fmt, longo* args, nulo* destino, nulo* saida) {
             i++;
         }
     }
-    saida(destino, fmt + inicio, i - inicio);
+    se(i > inicio) saida(destino, fmt + inicio, i - inicio);
 }

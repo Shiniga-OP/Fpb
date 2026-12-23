@@ -30,7 +30,7 @@ nulo ARM64.emitirEscritaIndexada(Acumulador* s, InstrucaoEscritaIndexada* instru
     int largura = emitirEnderecoIndexado(s, instrucao.ponteiro, instrucao.indice);
     s.add_tex("mov x10, x9\n");
     ArgumentoIR* valor = instrucao.valor;
-    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", valor.simbolo.dados, valor.ehFuncao);
+    se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", valor.simbolo, valor.ehFuncao);
     senao emitirCarregarValorEmComLargura(s, "x9", valor, largura == 8 ? 8 : 4);
     se(largura == 1) s.add_tex("strb w9, [x10]\n");
     senao se(largura == 2) s.add_tex("strh w9, [x10]\n");

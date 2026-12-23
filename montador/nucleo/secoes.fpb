@@ -1,0 +1,39 @@
+// montador/nucleo/secoes.fpb
+#incluir "~acumulador.fpb"
+#incluir "~texs.fpb"
+
+#classe Secao {
+    car* nome;
+    int tipo;
+    longo marcas;
+    longo alinhamento;
+    // no .bss só o "tam" cresce
+    longo tam;
+    Acumulador dados;
+}
+
+#classe Simbolo {
+    car* nome;
+    // 0 = não definido
+    int secao;
+    longo valor;
+    // 0 = local, 1 = global, 2 = fraco
+    int vinculo;
+    // 0 = nenhum, 1 = objeto, 2 = função
+    int tipo;
+    int visibilidade;
+    // posição na .symtab
+    int indiceElf;
+}
+
+#classe Remendo {
+    int secao;
+    longo pos;
+    Simbolo* simbolo;
+    int tipo;
+    int linha;
+}
+
+nulo addNumero(Acumulador* s, longo valor, int largura) {
+    por(int i = 0; i < largura; i++) s.add_car((car)(valor >> (i * 8)));
+}

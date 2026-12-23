@@ -56,7 +56,7 @@ nulo ARM64.emitirRetorne(Acumulador* s, InstrucaoRetorne* instrucao) {
             se(funcaoAtual.retornoLargura == 4) s.add_tex("fmov s0, w9\n");
             senao s.add_tex("fmov d0, x9\n");
         } senao se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
-            emitirEnderecoSimbolo(s, "x0", valor.simbolo.dados, valor.ehFuncao);
+            emitirEnderecoSimbolo(s, "x0", valor.simbolo, valor.ehFuncao);
         } senao {
             emitirCarregarValorEm(s, "x0", valor);
         }

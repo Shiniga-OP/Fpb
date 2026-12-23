@@ -169,7 +169,7 @@ nulo ARM64.emitirCarregarValorEmComLargura(Acumulador* s, car* destino, Argument
 nulo ARM64.emitirReatribuicao(Acumulador* s, InstrucaoReatribuicao* instrucao) {
     ArgumentoIR* valor = instrucao.valor;
     se(valor.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
-        emitirEnderecoSimbolo(s, "x9", valor.simbolo.dados, valor.ehFuncao);
+        emitirEnderecoSimbolo(s, "x9", valor.simbolo, valor.ehFuncao);
     } senao se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR) {
         // carrega com largura e sinal de ORIGEM e grava só a largura do destino
         emitirCarregarValorEmComLargura(s, "x9", valor, instrucao.larguraDestino);
@@ -206,7 +206,7 @@ nulo ARM64.emitirArgumentoChamada(Acumulador* s, ArgumentoIR* arg, int* totalInt
     }
     se(totalInteiros[0] >= 8) {
         totalInteiros[0]++;
-        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", arg.simbolo.dados, arg.ehFuncao);
+        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, "x9", arg.simbolo, arg.ehFuncao);
         senao emitirCarregarValorEmComLargura(s, "x9", arg, 8);
         s.addf("str x9, [sp, #%i]\n", totalPilha[0] * 8);
         totalPilha[0]++;
@@ -214,7 +214,7 @@ nulo ARM64.emitirArgumentoChamada(Acumulador* s, ArgumentoIR* arg, int* totalInt
     }
     car* registrador = ARM64_X[totalInteiros[0]];
     totalInteiros[0]++;
-    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo.dados, arg.ehFuncao);
+    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo, arg.ehFuncao);
     senao se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR) emitirCarregarSlot(s, registrador, arg.registrador, arg.larguraBytes, arg.sinalizado);
     senao emitirMovImediato(s, registrador, arg.imediato, arg.larguraBytes <= 4);
 }

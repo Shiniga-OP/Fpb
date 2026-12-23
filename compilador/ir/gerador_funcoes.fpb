@@ -3,7 +3,7 @@
 
 // função usada como valor ("@nome"): também precisa ser gerada
 nulo coletarReferencia(ArgumentoIR* arg, Vetor<car*>* saida) {
-    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO && arg.ehFuncao) saida.add(arg.simbolo.dados);
+    se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO && arg.ehFuncao) saida.add(arg.simbolo);
 }
 
 nulo coletarChamadasDesde(Vetor<ComandoIR>* bloco, int inicio, Vetor<car*>* saida);

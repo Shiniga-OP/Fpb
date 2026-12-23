@@ -18,12 +18,15 @@ A classe `Texto`, a classe `Numeros`, a classe `Car` e as funções sobre `car*`
 | `int caridc(car* txt, car c)` | posição da primeira ocorrência de `c`, ou `-1` se não existe |
 | `int texacha(car* txt, car* trecho)` | posição da primeira ocorrência de `trecho` em `txt`, ou `-1`; um `trecho` vazio acha na posição 0 |
 | `bool texcontem(car* txt, car* trecho)` | `verdade` se `trecho` aparece em `txt` |
+| `bool texcomeca(car* txt, car* prefixo)` | `verdade` se `txt` começa com `prefixo` |
+| `bool textermina(car* txt, car* sufixo)` | `verdade` se `txt` termina com `sufixo` |
+| `car* texduplicar(car* txt)` | devolve uma cópia nova de `txt`, alocada com `malocar`: libere com `mliberar` |
 | `nulo inttex(int numero, car* buffer)` | escreve o número, em decimal, em `buffer` |
 | `nulo longotex(longo numero, car* buffer)` | escreve o número de 64 bits, em decimal, em `buffer` |
 | `nulo dobrotex(dobro numero, int casas, car* buffer)` | escreve o decimal com `casas` casas |
 | `int ler_car()` | lê um byte da entrada padrão; `-1` se não houver |
 | `car* ambobter(car** amb, car* nome)` | procura `nome` nas variáveis de ambiente `amb` |
-| `car* texjuntar(car* a, car* b)` | junta os dois num texto novo, alocado com `malocar`: libere com `mliberar` |
+| `car* texjuntar(car* a, car* b)` | junta os dois num texto novo (com `mcopiar`), alocado com `malocar`: libere com `mliberar` |
 
 ```
 int n = textam("ola");         // 3
@@ -103,10 +106,10 @@ Um texto dono da própria memória: copia o conteúdo ao ser criado e libera ao 
 | Membro | O que faz |
 |---|---|
 | `Texto(car* lit)` | copia `lit` para uma área nova |
-| `nulo copiar(Texto* origem)` | usado pela cópia `b = a`; libera o texto anterior antes de copiar |
+| `nulo copiar(Texto* origem)` | usado pela cópia `b = a`; libera o texto anterior antes de copiar (ignora `a = a`) |
 | `~Texto()` | libera a área |
 | `nulo preencher(car* lit)` | copia `lit` para uma área nova; com `lit` nulo, deixa o texto vazio (uso interno; não libera a anterior) |
-| `Texto* somar(Texto* outro)` | junta os dois, num texto novo |
+| `Texto* somar(Texto* outro)` | junta os dois (com `mcopiar`), num texto novo |
 | `bool igual(Texto* outro)` | compara o conteúdo |
 | `estatico Texto converter<T>(T n)` | converte um número em `Texto` |
 
@@ -168,7 +171,7 @@ car m = Car.minuscula('Q');   // 'q'
 - `Texto` copia sempre: textos grandes passados por valor são copiados inteiros. Prefira `Texto*` em parâmetros.
 - `somar` e `igual` recebem `Texto*`. Para comparar um `Texto` com um `car*`, use `texcomp`.
 - `Texto` não confere falta de memória: se `malocar` devolver `0`, a cópia escreve em endereço inválido.
-- `a = a` com `Texto` (copiar para si mesmo) libera o texto antes de ler a origem: não faça.
+- `a = a` com `Texto` (copiar para si mesmo) é ignorado com segurança por `copiar`.
 - Chamar `preencher` de novo num `Texto` que já tem conteúdo vaza o anterior: use `copiar`, que libera antes.
 - `valorInt` e `valorDobro` não avisam quando não havia número: o texto `"abc"` vale 0.
 - `valorLongo` exige a base como argumento (não há argumento padrão): passe `10` para decimal comum.

@@ -8,7 +8,7 @@ nulo ARM64.emitirChamadaSistemaCrua(Acumulador* s, InstrucaoChamadaSistemaCrua* 
     por(int i = 1; i < total; i++) {
         ArgumentoIR* arg = instrucao.argumentos.dados + i;
         car* registrador = ARM64_X[i - 1];
-        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo.dados, arg.ehFuncao);
+        se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) emitirEnderecoSimbolo(s, registrador, arg.simbolo, arg.ehFuncao);
         senao se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR) emitirCarregarSlot(s, registrador, arg.registrador, arg.larguraBytes, arg.sinalizado);
         senao emitirMovImediato(s, registrador, arg.imediato, arg.larguraBytes <= 4);
     }

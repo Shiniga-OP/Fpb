@@ -25,18 +25,18 @@ enum ChamadaSistemaId {
 // argumento de uma instrução IR: texto literal(símbolo), valor imediato ou slot(registrador).
 #espaco ArgumentoIR {
     enum Tipo { SIMBOLO_TEXTO, IMEDIATO, REGISTRADOR }
-    Tipo tipo;
-    Texto simbolo; // SIMBOLO_TEXTO
+    car* simbolo; // SIMBOLO_TEXTO
     longo imediato = 0; // IMEDIATO
+    Tipo tipo;
     int registrador = -1; // REGISTRADOR: índice do slot(0..5 são os parâmetros)
     int larguraBytes = 8; // largura do VALOR em si: 1 car, 4 int, 8 longo/ponteiro. Decide registrador(w/x) e instrução de memória
-    bool sinalizado = verdade; // só importa pra larguraBytes 1 e 2: ldrsb/ldrsh(true) ou ldrb/ldrh(false). car e bool são sem sinal
-    bool elementoSinalizado = falso; // só quando é PONTEIRO: sinal do elemento apontado
     int larguraElemento = 1; // só quando é PONTEIRO sendo indexado: bytes de CADA elemento. endereço = ponteiro + indice*larguraElemento
     int idEspaco = -1; // índice na TabelaEspacos se é um espaço(struct) ou ponteiro pra um; -1 se não
+    TipoVariavel tipoPonteiro; // só quando é PONTEIRO e o tipo declarado é conhecido: é por ele que "pp[i]" sabe que leu outro ponteiro. INT = sem informação
+    bool sinalizado = verdade; // só importa pra larguraBytes 1 e 2: ldrsb/ldrsh(true) ou ldrb/ldrh(false). car e bool são sem sinal
+    bool elementoSinalizado = falso; // só quando é PONTEIRO: sinal do elemento apontado
     bool espacoPorValor = falso; // variável declarada "Nome var = {...}"(o corpo mora no frame): proíbe "a = b"
     bool ehPonteiro = falso; // o slot guarda um endereço: "@nome" devolve o conteúdo do slot em vez do endereço do slot
-    TipoVariavel tipoPonteiro; // só quando é PONTEIRO e o tipo declarado é conhecido: é por ele que "pp[i]" sabe que leu outro ponteiro. INT = sem informação
     bool ehFlutuante = falso; // flu(4 bytes) ou dobro(8 bytes): o valor guarda o padrão de bits
     bool elementoFlutuante = falso; // só quando é PONTEIRO: o elemento apontado é flu/dobro
     bool ehTemporario = falso; // resultado de um operador de espaço(Nome* de heap sem dono): quem recebe move o conteúdo e devolve a casca

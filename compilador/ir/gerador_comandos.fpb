@@ -67,8 +67,8 @@ nulo GeradorIR.recuperarComando(Comando* c, int marcaNomes, int marcaLib, Contex
 
 nulo GeradorIR.conferirRefDeclarada(ArgumentoIR* arg) {
     se(arg.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO && arg.ehFuncao) {
-        se(corposFuncoesUsuario.buscar(arg.simbolo.dados) == nulo) {
-            falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", arg.simbolo.dados);
+        se(corposFuncoesUsuario.buscar(arg.simbolo) == nulo) {
+            falhar("Função '%t' não foi declarada (faltou #incluir a biblioteca correta?)", arg.simbolo);
         }
     }
 }

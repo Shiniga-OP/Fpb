@@ -19,9 +19,10 @@ Inclui `mem.fpb`, `texs.fpb` e `formato.fpb`.
 | `nulo liberar()` | devolve a memória e volta ao estado inicial |
 | `nulo limpar()` | zera `tam`, mantendo a memória |
 | `nulo reservar(longo extra)` | garante espaço para `extra` bytes mais o 0 final |
-| `Acumulador* add(car* txt, longo n)` | acrescenta os `n` primeiros caracteres de `txt` |
+| `Acumulador* add(car* txt, longo n)` | acrescenta os `n` primeiros caracteres de `txt` (usa `mcopiar`) |
 | `Acumulador* add_car(car c)` | acrescenta um caractere |
 | `Acumulador* add_tex(car* txt)` | acrescenta um texto terminado em 0 |
+| `Acumulador* add_linha(car* txt)` | acrescenta um texto terminado em 0 seguido de `'\n'` |
 | `Acumulador* add_int(int n)` | acrescenta um inteiro em decimal |
 | `Acumulador* add_longo(longo n)` | acrescenta um inteiro de 64 bits em decimal |
 | `Acumulador* add_dobro(dobro n, int casas)` | acrescenta um decimal com `casas` casas |
@@ -82,6 +83,7 @@ apagar nome;                      // sub devolve um objeto novo: libere com apag
 
 - A primeira reserva é de 64 bytes, e depois a capacidade dobra até caber o pedido (`mrealocar`).
 - O 0 final é mantido depois de cada `add`, então `dados` sempre é um texto válido.
+- `add` copia os bytes com `mcopiar`; `add_car` e `texto()` só chamam `reservar` quando não há espaço livre.
 - `limpar` não devolve memória: só `liberar` faz isso.
 - `texto()` em um acumulador vazio reserva os 64 bytes iniciais, para poder devolver um texto válido (vazio).
 

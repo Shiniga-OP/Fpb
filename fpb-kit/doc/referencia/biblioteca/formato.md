@@ -40,4 +40,4 @@ Aqui `total` termina com 9 (`valor ` mais `42` mais a quebra de linha).
 - `formatar` não confere a quantidade de argumentos: faltar um lê lixo, e sobrar é ignorado.
 - Um `%f` espera os 8 bytes de um `dobro` em `args`. `flu` só chega certo se passou por um parâmetro variádico, que o converte antes.
 - `formatar_hex` não grava o 0 final: o buffer precisa ter exatamente `digitos` posições, ou mais, e o fim é por conta de quem chama.
-- A `saida` pode ser chamada várias vezes por texto (um pedaço antes de cada marcador, o valor, o resto): não assuma uma chamada só.
+- A `saida` pode ser chamada várias vezes por texto (um pedaço antes de cada marcador, o valor, o resto): não assuma uma chamada só. Trechos literais vazios (tamanho 0) são pulados.

@@ -147,11 +147,12 @@ nulo GeradorIR.adicionarGlobalIR(VariavelGlobalIR* v) {
 ArgumentoIR GeradorIR.enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ArgumentoIR simbolo;
     simbolo.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
-    simbolo.simbolo = nomeSimboloGlobal(g.nome);
+    Texto nomeSimb = nomeSimboloGlobal(g.nome);
+    simbolo.simbolo = nomeSimb.dados;
     simbolo.ehPonteiro = verdade;
-    se(!temGlobalIR(simbolo.simbolo.dados)) {
+    se(!temGlobalIR(simbolo.simbolo)) {
         VariavelGlobalIR v;
-        v.simbolo = simbolo.simbolo;
+        v.simbolo = nomeSimb;
         v.largura = larguraDoTipo(g.tipo);
         int idx = buscarIndiceGlobal(g.nome);
         se(idx >= 0) v.valorInicial = valoresIniciais.dados[idx];

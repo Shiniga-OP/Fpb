@@ -136,6 +136,48 @@ nulo mapaLiberarChaveTexto(nulo* slot) {
         retorne -1;
     }
 
+    // pré-aloca espaço para pelo menos "n" chaves sem precisar ficar redimensionando
+    nulo reservar(int n) {
+        se(n <= 0) retorne;
+        int novaCap = este.cap ? este.cap : 8;
+        enq(n * 4 > novaCap * 3) novaCap = novaCap * 2;
+        se(novaCap > este.cap) {
+            K* nChaves = malocar((novaCap + 1) * bytes(K));
+            V* nValores = malocar(novaCap * bytes(V));
+            car* nEstados = malocar(novaCap);
+
+            K* antChaves = este.chaves;
+            V* antValores = este.valores;
+            car* antEstados = este.estados;
+            int antCap = este.cap;
+
+            este.chaves = nChaves;
+            este.valores = nValores;
+            este.estados = nEstados;
+            este.cap = novaCap;
+
+            int mascara = novaCap - 1;
+            por(int k = 0; k < antCap; k++) {
+                se(antEstados[k] == 1) {
+                    nulo* origem = (nulo*)((longo)antChaves + k * bytes(K));
+                    int j = (int)(este.calcHash(origem) & mascara);
+                    enq(nEstados[j] != 0) {
+                        j = (j + 1) & mascara;
+                    }
+                    mcopiar(este.slotChave(j), origem, bytes(K));
+                    mcopiar(este.slotValor(j), (nulo*)((longo)antValores + k * bytes(V)), bytes(V));
+                    nEstados[j] = 1;
+                }
+            }
+            este.usados = este.tam;
+            se(antCap != 0) {
+                mliberar(antChaves);
+                mliberar(antValores);
+                mliberar(antEstados);
+            }
+        }
+    }
+
     // dobra a tabela(ou só a refaz, se há muitos removidos) e recoloca as chaves
     nulo crescer() {
         int novaCap = 8;
@@ -178,26 +220,46 @@ nulo mapaLiberarChaveTexto(nulo* slot) {
         }
     }
 
-    // grava o valor da chave(cria a chave se não existir)
+    // grava o valor da chave numa única passada de hash/sondagem (cria a chave se não existir)
     nulo def(K chave, V valor) {
-        int i = este.buscar(chave);
-        se(i >= 0) {
-            este.valores[i] = valor;
-            retorne;
-        }
-        se((este.usados + 1) * 4 > este.cap * 3) este.crescer();
+        se(este.cap == 0) este.crescer();
         este.chaves[este.cap] = chave;
         nulo* alvo = este.slotChave(este.cap);
         int mascara = este.cap - 1;
-        int j = (int)(este.calcHash(alvo) & mascara);
-        enq(este.estados[j] == 1) {
-            j = (j + 1) & mascara;
+        longo hash = este.calcHash(alvo);
+        int i = (int)(hash & mascara);
+        int destino = -1;
+
+        por(int passos = 0; passos < este.cap; passos++) {
+            car e = este.estados[i];
+            se(e == 0) {
+                se(destino < 0) destino = i;
+                pare;
+            }
+            se(e == 1 && este.iguais(este.slotChave(i), alvo)) {
+                este.valores[i] = valor;
+                retorne;
+            }
+            se(e == 2 && destino < 0) destino = i;
+            i = (i + 1) & mascara;
         }
-        se(este.estados[j] == 0) este.usados++;
-        este.chaves[j] = chave;
-        se(este.copiaTexto) mapaCopiarChaveTexto(este.slotChave(j));
-        este.valores[j] = valor;
-        este.estados[j] = 1;
+
+        // se vai usar slot novo (não reutilizou removido) e passou do fator de carga, cresce e reinsere
+        se((destino < 0 || este.estados[destino] == 0) && (este.usados + 1) * 4 > este.cap * 3) {
+            este.crescer();
+            este.chaves[este.cap] = chave;
+            mascara = este.cap - 1;
+            destino = (int)(hash & mascara);
+            enq(este.estados[destino] == 1) {
+                destino = (destino + 1) & mascara;
+            }
+        }
+
+        se(este.estados[destino] == 0) este.usados++;
+        este.chaves[destino] = chave;
+        se(este.copiaTexto) mapaCopiarChaveTexto(este.slotChave(destino));
+        este.valores[destino] = valor;
+        este.estados[destino] = 1;
         este.tam++;
     }
 
@@ -206,6 +268,13 @@ nulo mapaLiberarChaveTexto(nulo* slot) {
         int i = este.buscar(chave);
         se(i < 0) retorne (V*)0;
         retorne (V*)este.slotValor(i);
+    }
+
+    // valor da chave, ou "padrao" se ela não existir
+    V obterOu(K chave, V padrao) {
+        int i = este.buscar(chave);
+        se(i < 0) retorne padrao;
+        retorne este.valores[i];
     }
 
     bool tem(K chave) {
@@ -255,9 +324,7 @@ nulo mapaLiberarChaveTexto(nulo* slot) {
                 se(este.estados[k] == 1) mapaLiberarChaveTexto(este.slotChave(k));
             }
         }
-        por(int k = 0; k < este.cap; k++) {
-            este.estados[k] = 0;
-        }
+        se(este.cap != 0) mzerar(este.estados, este.cap);
         este.tam = 0;
         este.usados = 0;
     }

@@ -36,16 +36,15 @@
     }
 
     Acumulador* add(car* txt, longo n) {
+        se(n <= 0) retorne este;
         este.reservar(n);
-        por(longo i = 0; i < n; i++) {
-            este.dados[este.tam + i] = txt[i];
-        }
+        mcopiar(este.dados + este.tam, txt, n);
         este.tam += n;
         este.dados[este.tam] = 0;
         retorne este;
     }
     Acumulador* add_car(car c) {
-        este.reservar(1);
+        se(este.tam + 2 > este.cap) este.reservar(1);
         este.dados[este.tam] = c;
         este.tam++;
         este.dados[este.tam] = 0;
@@ -53,6 +52,11 @@
     }
     Acumulador* add_tex(car* txt) {
         este.add(txt, textam(txt));
+        retorne este;
+    }
+    Acumulador* add_linha(car* txt) {
+        este.add_tex(txt);
+        este.add_car('\n');
         retorne este;
     }
     Acumulador* add_int(int n) {
@@ -150,7 +154,7 @@
 
     // texto terminado em 0 (vale até a próxima alteração)
     car* texto() {
-        este.reservar(0);
+        se(este.tam + 1 > este.cap) este.reservar(0);
         este.dados[este.tam] = 0;
         retorne este.dados;
     }

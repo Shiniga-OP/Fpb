@@ -10,6 +10,7 @@
     }
 
     nulo copiar(Texto* origem) {
+        se(este == origem) retorne;
         se(este.dados != 0) mliberar(este.dados);
         este.preencher(origem.dados);
     }
@@ -37,18 +38,8 @@
         longo total = este.tam + outro.tam;
         Texto* r = malocar(bytes(Texto));
         car* buf = malocar(total + 1);
-        car* a = este.dados;
-        car* b = outro.dados;
-        longo i = 0;
-        enq(i < este.tam) {
-            buf[i] = a[i];
-            i++;
-        }
-        longo j = 0;
-        enq(j < outro.tam) {
-            buf[i + j] = b[j];
-            j++;
-        }
+        se(este.tam > 0) mcopiar(buf, este.dados, este.tam);
+        se(outro.tam > 0) mcopiar(buf + este.tam, outro.dados, outro.tam);
         buf[total] = 0;
         r.dados = buf;
         r.tam = total;
@@ -169,6 +160,47 @@ int texacha(car* txt, car* trecho) {
 
 bool texcontem(car* txt, car* trecho) {
     retorne texacha(txt, trecho) >= 0;
+}
+
+// verdade se txt começa com prefixo
+bool texcomeca(car* txt, car* prefixo) {
+    longo i = 0;
+    enq(prefixo[i] != 0) {
+        se(txt[i] != prefixo[i]) retorne falso;
+        i++;
+    }
+    retorne verdade;
+}
+
+// verdade se txt termina com sufixo
+bool textermina(car* txt, car* sufixo) {
+    longo n = textam(txt);
+    longo m = textam(sufixo);
+    se(m > n) retorne falso;
+    longo desl = n - m;
+    por(longo i = 0; i < m; i++) {
+        se(txt[desl + i] != sufixo[i]) retorne falso;
+    }
+    retorne verdade;
+}
+
+// devolve uma cópia nova de txt (alocada com malocar)
+car* texduplicar(car* txt) {
+    longo n = textam(txt);
+    car* r = malocar(n + 1);
+    mcopiar(r, txt, n + 1);
+    retorne r;
+}
+
+// junta dois textos num texto novo(alocado com malocar; quem chama libera com mliberar, ou deixa vazar)
+car* texjuntar(car* a, car* b) {
+    longo na = textam(a);
+    longo nb = textam(b);
+    car* r = malocar(na + nb + 1);
+    se(na > 0) mcopiar(r, a, na);
+    se(nb > 0) mcopiar(r + na, b, nb);
+    r[na + nb] = 0;
+    retorne r;
 }
 
 nulo inttex(int numero, car* buffer) {
@@ -507,15 +539,4 @@ nulo longotex(longo numero, car* buffer) {
         se(c >= 'A' && c <= 'F') retorne c - 'A' + 10;
         retorne -1;
     }
-}
-
-// junta dois textos num texto novo(alocado com malocar; quem chama libera com mliberar, ou deixa vazar)
-car* texjuntar(car* a, car* b) {
-    longo na = textam(a);
-    longo nb = textam(b);
-    car* r = malocar(na + nb + 1);
-    por(longo i = 0; i < na; i++) r[i] = a[i];
-    por(longo i = 0; i < nb; i++) r[na + i] = b[i];
-    r[na + nb] = 0;
-    retorne r;
 }

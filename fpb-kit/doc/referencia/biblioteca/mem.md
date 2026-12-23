@@ -44,7 +44,7 @@ mcopiar(b, a, 8);
 se(mcomparar(a, b, 8) == 0) { }
 ```
 
-`mcopiar` e `mzerar` andam de 8 em 8 bytes e terminam byte a byte, como o `mrealocar`.
+`mcopiar`, `mzerar` e `mcomparar` andam de 8 em 8 bytes e terminam byte a byte. `mrealocar` reaproveita `mcopiar`.
 
 ## Como funciona
 
@@ -87,10 +87,9 @@ Com a macro `__ARENA` definida (antes do `#incluir`), os blocos pequenos passam 
 
 - Com `ptr` igual a `0`, equivale a `malocar(bytes)`.
 - Com `bytes` igual a `0`, libera `ptr` e devolve `0`.
-- Nos outros casos, reserva um bloco novo, copia `min(tamanho antigo, bytes)` bytes, libera o antigo e devolve o novo. O endereço antigo deixa de valer.
+- Nos outros casos, reserva um bloco novo, copia `min(tamanho antigo, bytes)` bytes (com `mcopiar`), libera o antigo e devolve o novo. O endereço antigo deixa de valer.
 - O tamanho antigo é o tamanho **pedido**, não o arredondado: `mrealocar` nunca reaproveita a folga do bloco.
 - Se a nova reserva falhar, devolve `0` e `ptr` continua válido. Não escreva `v = mrealocar(v, n)` se precisar de `v` após uma falha.
-- A cópia é feita de 8 em 8 bytes, e o que sobra, byte a byte.
 - No modo arena, o bloco pode crescer no lugar, e então o endereço devolvido é o mesmo (veja acima).
 
 ## Depuração: `__MEMDEBUG`

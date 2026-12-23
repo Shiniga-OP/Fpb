@@ -6,4 +6,24 @@
         }
         retorne p;
     }
+
+    estatico T min<T>(T a, T b) {
+        retorne a < b ? a : b;
+    }
+
+    estatico T max<T>(T a, T b) {
+        retorne a > b ? a : b;
+    }
+
+    estatico T limitar<T>(T valor, T minimo, T maximo) {
+        se(valor < minimo) retorne minimo;
+        se(valor > maximo) retorne maximo;
+        retorne valor;
+    }
+
+    estatico nulo trocar<T>(T* a, T* b) {
+        T tmp = a[0];
+        a[0] = b[0];
+        b[0] = tmp;
+    }
 }

@@ -127,22 +127,8 @@ nulo* mrealocar(nulo* ptr, longo bytes) {
     se(bytes < n) n = bytes;
     nulo* nov = malocar(bytes);
     se(nov == (nulo*)0) retorne nov;
-
-    longo* d8 = (longo*)nov;
-    longo* o8 = (longo*)ptr;
-    car* destino = (car*)nov;
-    car* origem = (car*)ptr;
-    longo blocos = n / 8;
-    longo i = 0;
-    enq(i < blocos) {
-        d8[i] = o8[i];
-        i++;
-    }
-    i = blocos * 8;
-    enq(i < n) {
-        destino[i] = origem[i];
-        i++;
-    }
+    
+    mcopiar(nov, ptr, n);
     mliberar(ptr);
     retorne nov;
 }
@@ -188,11 +174,21 @@ nulo mmover(nulo* destino, nulo* origem, longo n) {
 
 // compara n bytes(sem sinal): -1, 0 ou 1
 int mcomparar(nulo* a, nulo* b, longo n) {
+    longo* x8 = (longo*)a;
+    longo* y8 = (longo*)b;
+    longo blocos = n / 8;
+    longo pos = blocos * 8;
+    por(longo i = 0; i < blocos; i++) {
+        se(x8[i] != y8[i]) {
+            pos = i * 8;
+            pare;
+        }
+    }
     car* x = (car*)a;
     car* y = (car*)b;
-    por(longo i = 0; i < n; i++) {
-        se(x[i] != y[i]) {
-            se(x[i] < y[i]) retorne -1;
+    por(; pos < n; pos++) {
+        se(x[pos] != y[pos]) {
+            se(x[pos] < y[pos]) retorne -1;
             retorne 1;
         }
     }

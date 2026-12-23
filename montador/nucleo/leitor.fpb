@@ -1,0 +1,75 @@
+// montador/nucleo/leitor.fpb
+#incluir "~texs.fpb"
+#incluir "~vetores.fpb"
+
+bool ehEspacoAsm(car c) {
+    retorne c == ' ' || c == '\t' || c == '\r';
+}
+
+// acima de 127 são os bytes de UTF-8 de nomes com acento
+bool ehCarSimbolo(car c) {
+    retorne Car.ehLetraOuDigito(c) || c == '_' || c == '.' || c == '$' || c >= 128;
+}
+
+car* pularEspacos(car* p) {
+    enq(ehEspacoAsm(p[0])) p++;
+    retorne p;
+}
+
+nulo apararFim(car* p) {
+    int n = textam(p);
+    enq(n > 0 && ehEspacoAsm(p[n - 1])) n--;
+    p[n] = 0;
+}
+
+// corta no "//" que estiver fora de um texto
+nulo cortarComentario(car* p) {
+    bool emTexto = falso;
+    por(int i = 0; p[i] != 0; i++) {
+        se(emTexto) {
+            se(p[i] == '\\' && p[i + 1] != 0) i++;
+            senao se(p[i] == '"') emTexto = falso;
+        } senao se(p[i] == '"') {
+            emTexto = verdade;
+        } senao se(p[i] == '/' && p[i + 1] == '/') {
+            p[i] = 0;
+            retorne;
+        }
+    }
+}
+
+// tamanho do nome se "p" começa com "nome:", senão 0
+int tamRotulo(car* p) {
+    int n = 0;
+    enq(ehCarSimbolo(p[n])) n++;
+    se(p[n] != ':') retorne 0;
+    retorne n;
+}
+
+// separa nas vírgulas fora de texto, [] e {}
+nulo separarOperandos(car* p, Vetor<car*>* operandos) {
+    se(p[0] == 0) retorne;
+    car* atual = p;
+    int nivel = 0;
+    bool emTexto = falso;
+    por(int i = 0; p[i] != 0; i++) {
+        car c = p[i];
+        se(emTexto) {
+            se(c == '\\' && p[i + 1] != 0) i++;
+            senao se(c == '"') emTexto = falso;
+        } senao se(c == '"') {
+            emTexto = verdade;
+        } senao se(c == '[' || c == '{') {
+            nivel++;
+        } senao se(c == ']' || c == '}') {
+            nivel--;
+        } senao se(c == ',' && nivel == 0) {
+            p[i] = 0;
+            apararFim(atual);
+            operandos.add(atual);
+            atual = pularEspacos(p + i + 1);
+        }
+    }
+    apararFim(atual);
+    operandos.add(atual);
+}

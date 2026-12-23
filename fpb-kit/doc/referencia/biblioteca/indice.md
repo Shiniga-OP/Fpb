@@ -12,9 +12,9 @@ As bibliotecas que vêm com o `fpbc`. Todas ficam na pasta apontada por `FPB_RAI
 | `impressao.md` | `impressao.fpb` | escrever na tela e na saída de erro, `escreverf`, sair do programa |
 | `formato.md` | `formato.fpb` | o formatador (`%i`, `%t`...) usado por `escreverf` e `Acumulador.addf` |
 | `mem.md` | `mem.fpb` | `malocar`, `mliberar`, `mrealocar`, `mzerar`, `mcopiar`, `mmover`, `mcomparar`, modo arena (`__ARENA`), depuração com `__MEMDEBUG` |
-| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto, busca (`texacha`, `texcontem`) e conversão (inclusive número para `Texto` com `Texto.paraTex`), `ler_car` |
+| `texs.md` | `texs.fpb` | a classe `Texto`, a classe `Numeros`, a classe `Car`, as funções de texto, busca (`texacha`, `texcontem`, `texcomeca`, `textermina`), cópia (`texduplicar`) e conversão (inclusive número para `Texto` com `Texto.converter`), `ler_car` |
 | `acumulador.md` | `acumulador.fpb` | a classe `Acumulador`: buffer de texto que cresce sozinho, com chamadas encadeáveis e busca |
-| `algoritmo.md` | `algoritmo.fpb` | a classe `Algo`: algoritmos genéricos sobre vetores (`procurar`) |
+| `algoritmo.md` | `algoritmo.fpb` | a classe `Algo`: algoritmos genéricos (`procurar`, `min`, `max`, `limitar`, `trocar`) |
 | `vetores.md` | `vetores.fpb` | o modelo `Vetor<T>` |
 | `ponteiros.md` | `ponteiros.fpb` | o modelo `Ptr<T>`: ponteiro dono com cópia profunda |
 | `mapa.md` | `mapa.fpb` | o modelo `Mapa<K, V>`: tabela de espalhamento (chave genérica, modo texto) |

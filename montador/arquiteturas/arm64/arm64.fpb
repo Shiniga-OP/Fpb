@@ -1,0 +1,361 @@
+// montador/arquiteturas/arm64/arm64.fpb
+#incluir "../arquitetura.fpb"
+#incluir "../../nucleo/secoes.fpb"
+#incluir "operandos.fpb"
+
+#classe ARM64 herda Arquitetura {
+    Vetor<car*> partes;
+
+    @sobrepor
+    bool montar(Instrucao* ins, Acumulador* codigo) {
+        ins.erro = nulo;
+        longo palavra = codificar(ins);
+        // o que ainda não é suportado ocupa 4 bytes zerados, pra não mudar as posições
+        addNumero(codigo, palavra < 0 ? 0L : palavra, 4);
+        retorne palavra >= 0;
+    }
+
+    @sobrepor
+    int numeroMaquina() {
+        retorne 183;
+    }
+
+    @sobrepor
+    int aplicar(int remendo, longo distancia, car* palavra) {
+        longo limite = 0;
+        se(remendo == TipoRemendo.SALTO26 || remendo == TipoRemendo.CHAMADA26) limite = 0x8000000L;
+        se(remendo == TipoRemendo.CONDICIONAL19) limite = 0x100000L;
+        se(remendo == TipoRemendo.ENDERECO21) limite = 0x100000L;
+        se(limite == 0) retorne 0;
+        se(distancia < -limite || distancia >= limite) retorne -1;
+        int* w = (int*)palavra;
+        se(remendo == TipoRemendo.ENDERECO21) {
+            w[0] = w[0] | ((distancia & 3) << 29) | (((distancia >> 2) & 0x7FFFF) << 5);
+            retorne 1;
+        }
+        longo palavras = distancia >> 2;
+        se(remendo == TipoRemendo.CONDICIONAL19) w[0] = w[0] | ((palavras & 0x7FFFF) << 5);
+        senao w[0] = w[0] | (palavras & 0x3FFFFFF);
+        retorne 1;
+    }
+
+    @sobrepor
+    int tipoRelocacao(int remendo) {
+        escolher(remendo) {
+            caso TipoRemendo.ABSOLUTO64: retorne 257;
+            caso TipoRemendo.ENDERECO21: retorne 274;
+            caso TipoRemendo.PAGINA21: retorne 275;
+            caso TipoRemendo.BAIXO12: retorne 277;
+            caso TipoRemendo.CONDICIONAL19: retorne 280;
+            caso TipoRemendo.SALTO26: retorne 282;
+            caso TipoRemendo.CHAMADA26: retorne 283;
+            caso TipoRemendo.GOT_PAGINA: retorne 311;
+            caso TipoRemendo.GOT_BAIXO: retorne 312;
+        }
+        retorne -1;
+    }
+
+    longo referencia(Instrucao* ins, car* alvo, int remendo, longo palavra) {
+        se(alvo[0] == 0) retorne falha(ins, "falta o símbolo em");
+        ins.alvo = alvo;
+        ins.remendo = remendo;
+        retorne palavra;
+    }
+
+    car* op(Instrucao* ins, int i) {
+        se(i >= ins.operandos.tam) retorne "";
+        retorne ins.operandos.dados[i];
+    }
+
+    longo falha(Instrucao* ins, car* mensagem) {
+        ins.erro = mensagem;
+        retorne 0L;
+    }
+
+    // -1 = ainda não suportada
+    longo codificar(Instrucao* ins) {
+        car* m = ins.nome;
+        Registrador d;
+        Registrador n;
+        Registrador r;
+        longo[1] v;
+        se(texcomp(m, "ret")) {
+            n.num = 30;
+            se(ins.operandos.tam > 0 && !lerRegistrador(op(ins, 0), n)) retorne falha(ins, "registrador inválido em");
+            retorne 0xD65F0000L | (n.num << 5);
+        }
+        se(texcomp(m, "svc")) {
+            se(!lerImediato(op(ins, 0), v)) retorne falha(ins, "imediato inválido em");
+            retorne 0xD4000001L | (v[0] << 5);
+        }
+        se(texcomp(m, "b")) retorne referencia(ins, op(ins, 0), TipoRemendo.SALTO26, 0x14000000L);
+        se(texcomp(m, "bl")) retorne referencia(ins, op(ins, 0), TipoRemendo.CHAMADA26, 0x94000000L);
+        se(texcomeca(m, "b.")) {
+            int condicao = codigoCondicao(m + 2);
+            se(condicao < 0) retorne -1L;
+            retorne referencia(ins, op(ins, 0), TipoRemendo.CONDICIONAL19, 0x54000000L | condicao);
+        }
+        se(texcomp(m, "cbz") || texcomp(m, "cbnz")) {
+            se(!lerRegistrador(op(ins, 0), d)) retorne falha(ins, "registrador inválido em");
+            longo base = texcomp(m, "cbz") ? 0x34000000L : 0x35000000L;
+            se(d.largo) base = base | 0x80000000L;
+            retorne referencia(ins, op(ins, 1), TipoRemendo.CONDICIONAL19, base | d.num);
+        }
+        se(texcomp(m, "br") || texcomp(m, "blr")) {
+            se(!lerRegistrador(op(ins, 0), n)) retorne falha(ins, "registrador inválido em");
+            longo base = texcomp(m, "br") ? 0xD61F0000L : 0xD63F0000L;
+            retorne base | (n.num << 5);
+        }
+        se(texcomp(m, "adr")) {
+            se(!lerRegistrador(op(ins, 0), d)) retorne falha(ins, "registrador inválido em");
+            retorne referencia(ins, op(ins, 1), TipoRemendo.ENDERECO21, 0x10000000L | d.num);
+        }
+        se(texcomp(m, "adrp")) {
+            se(!lerRegistrador(op(ins, 0), d)) retorne falha(ins, "registrador inválido em");
+            car* alvo = op(ins, 1);
+            se(texcomeca(alvo, ":got:")) retorne referencia(ins, alvo + 5, TipoRemendo.GOT_PAGINA, 0x90000000L | d.num);
+            retorne referencia(ins, alvo, TipoRemendo.PAGINA21, 0x90000000L | d.num);
+        }
+        se(texcomp(m, "stp")) retorne par(ins, falso);
+        se(texcomp(m, "ldp")) retorne par(ins, verdade);
+        car* origem = op(ins, 1);
+        se(texcomp(m, "ldr") && origem[0] == '=') {
+            se(!lerRegistrador(op(ins, 0), d) || !d.largo) retorne falha(ins, "registrador inválido em");
+            retorne referencia(ins, pularEspacos(origem + 1), TipoRemendo.ENDERECO21, 0x10000000L | d.num);
+        }
+        se(texcomp(m, "str") || texcomp(m, "strb") || texcomp(m, "strh") || texcomp(m, "ldr") || texcomp(m, "ldrb") ||
+        texcomp(m, "ldrh") || texcomp(m, "ldrsb") || texcomp(m, "ldrsh")) retorne acesso(ins);
+
+        bool mov = texcomp(m, "mov");
+        bool movz = texcomp(m, "movz");
+        bool movk = texcomp(m, "movk");
+        bool soma = texcomp(m, "add");
+        bool sub = texcomp(m, "sub");
+        bool cmp = texcomp(m, "cmp");
+        bool mul = texcomp(m, "mul");
+        longo ext = -1;
+        se(texcomp(m, "sxtw")) ext = 0x93407C00L;
+        se(texcomp(m, "sxtb")) ext = 0x13001C00L;
+        se(texcomp(m, "sxth")) ext = 0x13003C00L;
+        se(texcomp(m, "uxtb")) ext = 0x53001C00L;
+        se(texcomp(m, "uxth")) ext = 0x53003C00L;
+        se(!mov && !movz && !movk && !soma && !sub && !cmp && !mul && ext < 0) retorne outras(ins);
+
+        se(!lerRegistrador(op(ins, 0), d)) retorne falha(ins, "registrador inválido em");
+        longo sf = d.largo ? 0x80000000L : 0L;
+
+        se(ext >= 0) {
+            se(!lerRegistrador(op(ins, 1), n)) retorne falha(ins, "registrador inválido em");
+            // sxtb e sxth pra "x" mudam o sf e o bit N
+            se(d.largo && (texcomp(m, "sxtb") || texcomp(m, "sxth"))) ext = ext | 0x80400000L;
+            retorne ext | (n.num << 5) | d.num;
+        }
+        se(mul) {
+            se(!lerRegistrador(op(ins, 1), n) || !lerRegistrador(op(ins, 2), r)) retorne falha(ins, "registrador inválido em");
+            retorne 0x1B007C00L | sf | (r.num << 16) | (n.num << 5) | d.num;
+        }
+        se(mov) {
+            se(lerRegistrador(op(ins, 1), n)) {
+                se(d.sp || n.sp) retorne 0x11000000L | sf | (n.num << 5) | d.num;
+                retorne 0x2A0003E0L | sf | (n.num << 16) | d.num;
+            }
+            se(!lerImediato(op(ins, 1), v)) retorne falha(ins, "operando inválido em");
+            longo valor = d.largo ? v[0] : v[0] & 0xFFFFFFFFL;
+            longo invertido = d.largo ? ~valor : ~valor & 0xFFFFFFFFL;
+            int blocos = d.largo ? 4 : 2;
+            por(int i = 0; i < blocos; i++) {
+                longo mascara = 0xFFFFL << (i * 16);
+                se((valor & ~mascara) == 0) retorne 0x52800000L | sf | (i << 21) | (((valor >> (i * 16)) & 0xFFFF) << 5) | d.num;
+            }
+            por(int i = 0; i < blocos; i++) {
+                longo mascara = 0xFFFFL << (i * 16);
+                se((invertido & ~mascara) == 0) retorne 0x12800000L | sf | (i << 21) | (((invertido >> (i * 16)) & 0xFFFF) << 5) | d.num;
+            }
+            retorne falha(ins, "imediato não cabe em");
+        }
+        se(movz || movk) {
+            longo desl = lerDeslocamento(op(ins, 2));
+            se(!lerImediato(op(ins, 1), v) || v[0] < 0 || v[0] > 0xFFFF || desl < 0 || desl % 16 != 0 || desl > (d.largo ? 48 : 16))
+                retorne falha(ins, "imediato inválido em");
+            longo base = movz ? 0x52800000L : 0x72800000L;
+            retorne base | sf | ((desl / 16) << 21) | (v[0] << 5) | d.num;
+        }
+
+        // cmp é um subs que descarta o resultado
+        int segundo = 2;
+        n = d;
+        se(cmp) {
+            segundo = 1;
+            d.num = 31;
+        } senao {
+            se(!lerRegistrador(op(ins, 1), n)) retorne falha(ins, "registrador inválido em");
+        }
+        longo base = soma ? 0x11000000L : sub ? 0x51000000L : 0x71000000L;
+        longo desl = lerDeslocamento(op(ins, segundo + 1));
+        se(desl < 0) retorne falha(ins, "deslocamento inválido em");
+        car* terceiro = op(ins, segundo);
+        se(soma && texcomeca(terceiro, ":lo12:"))
+            retorne referencia(ins, terceiro + 6, TipoRemendo.BAIXO12, 0x91000000L | (n.num << 5) | d.num);
+        se(lerRegistrador(terceiro, r)) {
+            // de "imediato" pra "registrador"
+            base = base - 0x06000000L;
+            se(d.sp || n.sp) {
+                se(desl > 4) retorne falha(ins, "deslocamento inválido em");
+                longo opcao = r.largo ? 3 : 2;
+                retorne base | 0x00200000L | sf | (r.num << 16) | (opcao << 13) | (desl << 10) | (n.num << 5) | d.num;
+            }
+            se(desl > (d.largo ? 63 : 31)) retorne falha(ins, "deslocamento inválido em");
+            retorne base | sf | (r.num << 16) | (desl << 10) | (n.num << 5) | d.num;
+        }
+        se(!lerImediato(terceiro, v)) retorne falha(ins, "operando inválido em");
+        longo valor = v[0];
+        se(valor < 0) {
+            // add vira sub, sub vira add e cmp vira cmn
+            valor = -valor;
+            base = base ^ 0x40000000L;
+        }
+        se(desl == 0 && valor > 4095 && (valor & 0xFFF) == 0) {
+            valor = valor >> 12;
+            desl = 12;
+        }
+        se(valor > 4095 || (desl != 0 && desl != 12)) retorne falha(ins, "imediato não cabe em");
+        se(desl == 12) base = base | 0x00400000L;
+        retorne base | sf | (valor << 10) | (n.num << 5) | d.num;
+    }
+
+    // divisão, bits, deslocamentos e ponto flutuante. -1 = não conhece
+    longo outras(Instrucao* ins) {
+        car* m = ins.nome;
+        longo base = -1;
+        se(texcomp(m, "sdiv")) base = 0x1AC00C00L;
+        se(texcomp(m, "and")) base = 0x0A000000L;
+        se(texcomp(m, "orr")) base = 0x2A000000L;
+        se(texcomp(m, "eor")) base = 0x4A000000L;
+        se(texcomp(m, "lsl")) base = 0x1AC02000L;
+        se(texcomp(m, "lsr")) base = 0x1AC02400L;
+        se(texcomp(m, "asr")) base = 0x1AC02800L;
+        se(texcomp(m, "msub")) base = 0x1B008000L;
+        se(base >= 0) {
+            Registrador d;
+            Registrador n;
+            Registrador r;
+            Registrador a;
+            a.num = 0;
+            bool quatro = texcomp(m, "msub");
+            se(ins.operandos.tam != (quatro ? 4 : 3) || !lerRegistrador(op(ins, 0), d) || !lerRegistrador(op(ins, 1), n) ||
+            !lerRegistrador(op(ins, 2), r) || (quatro && !lerRegistrador(op(ins, 3), a)))
+                retorne falha(ins, "operandos sem suporte em");
+            longo sf = d.largo ? 0x80000000L : 0L;
+            retorne base | sf | (r.num << 16) | (a.num << 10) | (n.num << 5) | d.num;
+        }
+
+        se(texcomp(m, "fadd")) base = 0x1E202800L;
+        se(texcomp(m, "fsub")) base = 0x1E203800L;
+        se(texcomp(m, "fmul")) base = 0x1E200800L;
+        se(texcomp(m, "fdiv")) base = 0x1E201800L;
+        se(base >= 0) {
+            Registrador d;
+            Registrador n;
+            Registrador r;
+            se(!lerFlutuante(op(ins, 0), d) || !lerFlutuante(op(ins, 1), n) || !lerFlutuante(op(ins, 2), r))
+                retorne falha(ins, "registrador inválido em");
+            se(d.largo) base = base | 0x00400000L;
+            retorne base | (r.num << 16) | (n.num << 5) | d.num;
+        }
+
+        bool fmov = texcomp(m, "fmov");
+        bool fcmp = texcomp(m, "fcmp");
+        bool scvtf = texcomp(m, "scvtf");
+        bool fcvtzs = texcomp(m, "fcvtzs");
+        bool fcvt = texcomp(m, "fcvt");
+        se(!fmov && !fcmp && !scvtf && !fcvtzs && !fcvt) retorne -1L;
+
+        Registrador d;
+        Registrador n;
+        bool dFlu = lerFlutuante(op(ins, 0), d);
+        se(!dFlu && !lerRegistrador(op(ins, 0), d)) retorne falha(ins, "registrador inválido em");
+        bool nFlu = lerFlutuante(op(ins, 1), n);
+        se(!nFlu && !lerRegistrador(op(ins, 1), n)) retorne falha(ins, "registrador inválido em");
+        longo regs = (n.num << 5) | d.num;
+
+        se(fcmp && dFlu && nFlu) retorne 0x1E202000L | (d.largo ? 0x00400000L : 0L) | (n.num << 16) | (d.num << 5);
+        se(fcvt && dFlu && nFlu && d.largo != n.largo) retorne (d.largo ? 0x1E22C000L : 0x1E624000L) | regs;
+        se(scvtf && dFlu && !nFlu)
+            retorne 0x1E220000L | (n.largo ? 0x80000000L : 0L) | (d.largo ? 0x00400000L : 0L) | regs;
+        se(fcvtzs && !dFlu && nFlu)
+            retorne 0x1E380000L | (d.largo ? 0x80000000L : 0L) | (n.largo ? 0x00400000L : 0L) | regs;
+        se(fmov && dFlu && nFlu && d.largo == n.largo) retorne (d.largo ? 0x1E604000L : 0x1E204000L) | regs;
+        se(fmov && dFlu && !nFlu && d.largo == n.largo) retorne (d.largo ? 0x9E670000L : 0x1E270000L) | regs;
+        se(fmov && !dFlu && nFlu && d.largo == n.largo) retorne (d.largo ? 0x9E660000L : 0x1E260000L) | regs;
+        retorne falha(ins, "operandos sem suporte em");
+    }
+
+    // "[base]", "[base, #pos]" ou "[base, #pos]!". Corta o texto no lugar
+    bool lerEndereco(car* t, Endereco* e) {
+        se(t[0] != '[') retorne falso;
+        int fim = caridc(t, ']');
+        se(fim < 0) retorne falso;
+        e.pre = t[fim + 1] == '!';
+        t[fim] = 0;
+        partes.limpar();
+        separarOperandos(pularEspacos(t + 1), partes);
+        se(partes.tam < 1 || partes.tam > 2) retorne falso;
+        Registrador r;
+        se(!lerRegistrador(partes.dados[0], r) || !r.largo) retorne falso;
+        e.base = r.num;
+        e.pos = 0;
+        e.alvo = nulo;
+        se(partes.tam == 1) retorne verdade;
+        car* segundo = partes.dados[1];
+        se(texcomeca(segundo, ":got_lo12:")) {
+            e.alvo = segundo + 10;
+            retorne verdade;
+        }
+        longo[1] v;
+        se(!lerImediato(partes.dados[1], v)) retorne falso;
+        e.pos = v[0];
+        retorne verdade;
+    }
+
+    longo acesso(Instrucao* ins) {
+        car* m = ins.nome;
+        Registrador t;
+        Endereco e;
+        se(!lerRegistrador(op(ins, 0), t) || !lerEndereco(op(ins, 1), e) || e.pre || ins.operandos.tam > 2)
+            retorne falha(ins, "operandos sem suporte em");
+        se(e.alvo != nulo) {
+            se(!texcomp(m, "ldr") || !t.largo) retorne falha(ins, ":got_lo12: só em ldr de 64 bits, veio");
+            retorne referencia(ins, e.alvo, TipoRemendo.GOT_BAIXO, 0xF9400000L | (e.base << 5) | t.num);
+        }
+        int largura = 1;
+        se(texcomp(m, "ldrh") || texcomp(m, "strh") || texcomp(m, "ldrsh")) largura = 2;
+        se(texcomp(m, "ldr") || texcomp(m, "str")) largura = t.largo ? 8 : 4;
+        longo base = 0x39000000L;
+        se(largura == 2) base = 0x79000000L;
+        se(largura == 4) base = 0xB9000000L;
+        se(largura == 8) base = 0xF9000000L;
+        se(texcomeca(m, "ldrs")) base = base | (t.largo ? 0x00800000L : 0x00C00000L);
+        senao se(texcomeca(m, "ldr")) base = base | 0x00400000L;
+        se(e.pos < 0 || e.pos % largura != 0 || e.pos / largura > 4095) retorne falha(ins, "posição fora do alcance em");
+        retorne base | ((e.pos / largura) << 10) | (e.base << 5) | t.num;
+    }
+
+    longo par(Instrucao* ins, bool carregar) {
+        Registrador a;
+        Registrador b;
+        Endereco e;
+        se(!lerRegistrador(op(ins, 0), a) || !lerRegistrador(op(ins, 1), b) || !lerEndereco(op(ins, 2), e) || e.alvo != nulo)
+            retorne falha(ins, "operandos inválidos em");
+        bool pos = ins.operandos.tam == 4;
+        longo[1] v;
+        v[0] = e.pos;
+        se(pos && !lerImediato(op(ins, 3), v)) retorne falha(ins, "imediato inválido em");
+        longo largura = a.largo ? 8 : 4;
+        se(v[0] % largura != 0 || v[0] / largura < -64 || v[0] / largura > 63) retorne falha(ins, "posição fora do alcance em");
+        longo base = a.largo ? 0xA9000000L : 0x29000000L;
+        se(e.pre) base = base | 0x00800000L;
+        se(pos) base = base ^ 0x01800000L;
+        se(carregar) base = base | 0x00400000L;
+        retorne base | (((v[0] / largura) & 127) << 15) | (b.num << 10) | (e.base << 5) | a.num;
+    }
+}

@@ -1,0 +1,68 @@
+// montador/arquiteturas/arm64/operandos.fpb
+#incluir "../../nucleo/leitor.fpb"
+
+#espaco Registrador {
+    int num;
+    bool largo;
+    bool sp;
+}
+
+#espaco Endereco {
+    int base;
+    longo pos;
+    bool pre;
+    // símbolo de ":got_lo12:", ou nulo
+    car* alvo;
+}
+
+bool lerRegistrador(car* t, Registrador* r) {
+    r.num = 31;
+    r.sp = texcomp(t, "sp") || texcomp(t, "wsp");
+    r.largo = texcomp(t, "sp") || texcomp(t, "xzr");
+    se(r.sp || texcomp(t, "xzr") || texcomp(t, "wzr")) retorne verdade;
+    se(t[0] != 'x' && t[0] != 'w') retorne falso;
+    se(!Car.ehDigito(t[1])) retorne falso;
+    se(t[2] != 0 && (!Car.ehDigito(t[2]) || t[3] != 0)) retorne falso;
+    r.num = Numeros.valorInt(t + 1);
+    r.largo = t[0] == 'x';
+    retorne r.num <= 30;
+}
+
+// s0-s31 e d0-d31. "largo" = d
+bool lerFlutuante(car* t, Registrador* r) {
+    se(t[0] != 's' && t[0] != 'd') retorne falso;
+    se(!Car.ehDigito(t[1])) retorne falso;
+    se(t[2] != 0 && (!Car.ehDigito(t[2]) || t[3] != 0)) retorne falso;
+    r.num = Numeros.valorInt(t + 1);
+    r.largo = t[0] == 'd';
+    r.sp = falso;
+    retorne r.num <= 31;
+}
+
+// código de "b.cond", ou -1
+int codigoCondicao(car* nome) {
+    car*[] condicoes = { "eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le" };
+    por(int i = 0; i < 14; i++) {
+        se(texcomp(nome, condicoes[i])) retorne i;
+    }
+    retorne -1;
+}
+
+// o "#" é opcional
+bool lerImediato(car* t, longo* valor) {
+    se(t[0] == '#') t++;
+    int i = 0;
+    se(t[0] == '-') i = 1;
+    se(!Car.ehDigito(t[i])) retorne falso;
+    valor[0] = Numeros.valorLongo(t, 0);
+    retorne verdade;
+}
+
+// "lsl #n": devolve n, 0 se vazio, -1 se inválido
+longo lerDeslocamento(car* t) {
+    se(t[0] == 0) retorne 0L;
+    se(!texcomeca(t, "lsl ")) retorne -1L;
+    longo[1] n;
+    se(!lerImediato(pularEspacos(t + 4), n)) retorne -1L;
+    retorne n[0];
+}

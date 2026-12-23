@@ -16,11 +16,15 @@ Inclui `mem.fpb`.
 | `int tam` | quantos elementos existem |
 | `int cap` | quantos cabem sem crescer |
 | `nulo iniciar()` | zera os campos |
+| `nulo reservar(int n)` | garante capacidade para pelo menos `n` elementos sem mudar `tam` |
 | `nulo add(T v)` | acrescenta no fim (é o método `@lista`) |
 | `nulo addMover(T* v)` | move `*v` para o fim sem chamar `copiar`; o original fica zerado |
 | `nulo rm(int i)` | remove o elemento `i`, deslocando os seguintes; ignora índice inválido |
+| `nulo rmRapido(int i)` | remove o elemento `i` trocando pelo último em O(1) (não preserva a ordem); ignora índice inválido |
 | `nulo rmFaixa(int de, int ate)` | remove de `de` até `ate` (exclusivo); ajusta limites fora do vetor |
 | `bool def(int i, T val)` | troca o elemento `i` por `val`; devolve `falso` se `i` for inválido |
+| `nulo trocar(int i, int j)` | troca os elementos das posições `i` e `j`; ignora índice inválido |
+| `nulo inverter()` | inverte a ordem dos elementos no lugar |
 | `nulo limpar()` | zera `tam`, mantendo a memória |
 | `bool vazio()` | `verdade` se `tam` é 0 |
 | `T* ultimo()` | o endereço do último elemento, ou `nulo` se vazio |
@@ -77,10 +81,10 @@ w.inserirTodos(1, meio, 2);       // { 1, 2, 3, 4, 5 }
 
 - `ultimo` devolve `T*` e não `T`, para servir a qualquer `T`, inclusive espaço por valor (espaço não pode ser retornado por valor). Use `u[0]` para o valor.
 - `pop` usa `rm`, então também pode reduzir a capacidade.
-- `redimensionar` para menos só muda `tam`: a memória fica reservada. Crescendo, o espaço novo é zerado (mesmo que já tenha tido elementos antes).
+- `redimensionar` para menos só muda `tam`: a memória fica reservada. Crescendo, o espaço novo é zerado com `mzerar` (mesmo que já tenha tido elementos antes).
 - `addTodos(origem, n)` indexa `origem[i]`. Com `T` de espaço por valor, `origem[i]` indexaria o representante de `T` e não o i-ésimo elemento: nesse caso use `addVetor`.
 - `inserirTodos` e `inserirVetor` ignoram índice inválido. A origem não pode ser o próprio vetor. Com `T` de espaço por valor, use `inserirVetor`.
-- `rmFaixa` não reduz a capacidade, ao contrário de `rm`.
+- `rmFaixa` e `rmRapido` não reduzem a capacidade, ao contrário de `rm`.
 - `addMover` serve para montar um elemento grande e entregá-lo ao vetor sem cópia: nem `copiar` nem destrutor rodam.
 - `copiar` é o que o compilador chama em `b = a` e ao passar um `Vetor` por valor: `b` fica com `dados` próprios, e cada elemento é copiado com o `copiar` dele.
 - `copiar` começa com `iniciar`, que **não libera** o que o vetor de destino já tinha: se ele já tem elementos, chame `liberar` antes, senão os `dados` antigos vazam.

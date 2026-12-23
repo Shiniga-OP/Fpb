@@ -1,0 +1,30 @@
+// montador/fpb-as.fpb
+#incluir "~impressao.fpb"
+#incluir "~arquivos.fpb"
+#incluir "nucleo/montador.fpb"
+#incluir "arquiteturas/arm64/arm64.fpb"
+#incluir "formatos/elf.fpb"
+
+nulo inicio(int argc, car** argv) {
+    se(argc < 2) {
+        escreverlErro("uso: fpb-as entrada.asm [-o saida.o]");
+        sair(1);
+    }
+    car* destino = "a.o";
+    por(int i = 2; i + 1 < argc; i++) {
+        se(texcomp(argv[i], "-o") || texcomp(argv[i], "-s")) destino = argv[i + 1];
+    }
+    car* fonte = Arquivo.lerTudo(argv[1], nulo);
+    se(fonte == nulo) {
+        escreverfErro("fpb-as: não abriu '%t'\n", argv[1]);
+        sair(1);
+    }
+    Montador m;
+    m.arq = novo ARM64;
+    m.processar(fonte);
+    se(m.erros > 0) sair(1);
+    se(!gravarElf(m, destino)) {
+        escreverfErro("fpb-as: não gravou '%t'\n", destino);
+        sair(1);
+    }
+}

@@ -1,0 +1,38 @@
+// montador/arquiteturas/arquitetura.fpb
+#incluir "~vetores.fpb"
+#incluir "~acumulador.fpb"
+
+// referências a símbolos que só dá pra completar no fim
+enum TipoRemendo { NENHUM, ABSOLUTO64, SALTO26, CHAMADA26, CONDICIONAL19, PAGINA21, BAIXO12, GOT_PAGINA, GOT_BAIXO, ENDERECO21 }
+
+// uma linha já separada. Os textos apontam pra dentro do próprio fonte
+#espaco Instrucao {
+    car* nome;
+    Vetor<car*> operandos;
+    // preenchido pela arquitetura se a instrução está errada
+    car* erro;
+    // preenchidos pela arquitetura quando a instrução cita um símbolo
+    car* alvo;
+    int remendo;
+}
+
+#classe Arquitetura {
+    // acrescenta os bytes em "codigo". Falso se ainda não suporta a instrução
+    bool montar(Instrucao* ins, Acumulador* codigo) {
+        retorne falso;
+    }
+
+    // completa a instrução com a distância até o alvo. 1 = feito, 0 = precisa de relocação, -1 = longe demais
+    int aplicar(int remendo, longo distancia, car* palavra) {
+        retorne 0;
+    }
+
+    int tipoRelocacao(int remendo) {
+        retorne -1;
+    }
+
+    // e_machine do cabeçalho ELF
+    int numeroMaquina() {
+        retorne 0;
+    }
+}

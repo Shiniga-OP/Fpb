@@ -1,0 +1,251 @@
+// montador/nucleo/montador.fpb
+#incluir "~impressao.fpb"
+#incluir "~mapa.fpb"
+#incluir "secoes.fpb"
+#incluir "../arquiteturas/arquitetura.fpb"
+#incluir "leitor.fpb"
+
+// parte comum: não conhece registrador nem instrução
+#classe Montador {
+    Arquitetura* arq;
+    Instrucao ins;
+    int linha;
+    int erros;
+    Vetor<Secao*> secoes;
+    Vetor<Simbolo*> simbolos;
+    Vetor<Remendo*> remendos;
+    // nome -> posição em "simbolos"
+    Mapa<car*, int> indices;
+    Secao* atual;
+    // número da seção atual no ELF(a 0 é a nula)
+    int numeroAtual;
+
+    // corta "fonte" no lugar
+    nulo processar(car* fonte) {
+        car* p = fonte;
+        linha = 1;
+        indices.modoTexto();
+        trocarSecao(".text");
+        enq(verdade) {
+            int n = 0;
+            enq(p[n] != 0 && p[n] != '\n') n++;
+            bool ultima = p[n] == 0;
+            p[n] = 0;
+            processarLinha(p);
+            se(ultima) pare;
+            p = p + n + 1;
+            linha++;
+        }
+        resolverRemendos();
+    }
+
+    nulo addRemendo(car* nome, int tipo) {
+        Remendo* r = novo Remendo;
+        r.secao = numeroAtual;
+        r.pos = atual.tam;
+        r.simbolo = simbolo(nome);
+        r.tipo = tipo;
+        r.linha = linha;
+        remendos.add(r);
+    }
+
+    // o que aponta pra um local da mesma seção é resolvido aqui. O resto vira relocação
+    nulo resolverRemendos() {
+        por(Remendo* r : remendos) {
+            Simbolo* alvo = r.simbolo;
+            se(alvo.secao != r.secao || alvo.vinculo != 0) continue;
+            Secao* s = secoes.dados[r.secao - 1];
+            int feito = arq.aplicar(r.tipo, alvo.valor - r.pos, s.dados.dados + r.pos);
+            se(feito > 0) r.tipo = TipoRemendo.NENHUM;
+            se(feito < 0) {
+                linha = r.linha;
+                erro("alvo longe demais", alvo.nome);
+            }
+        }
+    }
+
+    nulo processarLinha(car* texto) {
+        cortarComentario(texto);
+        car* p = pularEspacos(texto);
+        apararFim(p);
+        int n = tamRotulo(p);
+        enq(n > 0) {
+            p[n] = 0;
+            definirRotulo(p);
+            p = pularEspacos(p + n + 1);
+            n = tamRotulo(p);
+        }
+        se(p[0] == 0 || p[0] == '#') retorne;
+
+        enq(p[n] != 0 && !ehEspacoAsm(p[n])) n++;
+        car* resto = p + n;
+        se(p[n] != 0) {
+            p[n] = 0;
+            resto = pularEspacos(resto + 1);
+        }
+        ins.nome = p;
+        ins.operandos.limpar();
+        separarOperandos(resto, ins.operandos);
+
+        se(p[0] == '.') diretiva();
+        senao montarInstrucao();
+    }
+
+    nulo montarInstrucao() {
+        longo antes = atual.dados.tam;
+        ins.remendo = TipoRemendo.NENHUM;
+        se(!arq.montar(ins, atual.dados)) erro("instrução sem suporte", ins.nome);
+        senao se(ins.erro != nulo) erro(ins.erro, ins.nome);
+        senao se(ins.remendo != TipoRemendo.NENHUM) addRemendo(ins.alvo, ins.remendo);
+        atual.tam += atual.dados.tam - antes;
+    }
+
+    nulo erro(car* mensagem, car* detalhe) {
+        escreverfErro("linha %i: %t '%t'\n", linha, mensagem, detalhe);
+        erros++;
+    }
+
+    car* operando(int i) {
+        se(i >= ins.operandos.tam) retorne "";
+        retorne ins.operandos.dados[i];
+    }
+
+    nulo trocarSecao(car* nome) {
+        por(int i = 0; i < secoes.tam; i++) {
+            Secao* s = secoes.dados[i];
+            se(texcomp(s.nome, nome)) {
+                atual = s;
+                numeroAtual = i + 1;
+                retorne;
+            }
+        }
+        Secao* s = novo Secao;
+        s.nome = nome;
+        s.tipo = 1;
+        s.marcas = 2;
+        s.alinhamento = 1;
+        se(texcomp(nome, ".text")) {
+            s.marcas = 6;
+            s.alinhamento = 4;
+        } senao se(texcomp(nome, ".data")) {
+            s.marcas = 3;
+        } senao se(texcomp(nome, ".bss")) {
+            s.tipo = 8;
+            s.marcas = 3;
+        } senao se(texcomp(nome, ".init_array")) {
+            s.tipo = 14;
+            s.marcas = 3;
+        }
+        secoes.add(s);
+        atual = s;
+        numeroAtual = secoes.tam;
+    }
+
+    // cria o símbolo se ainda não existe
+    Simbolo* simbolo(car* nome) {
+        int i = indices.obterOu(nome, -1);
+        se(i >= 0) retorne simbolos.dados[i];
+        Simbolo* s = novo Simbolo;
+        s.nome = nome;
+        indices.def(nome, simbolos.tam);
+        simbolos.add(s);
+        retorne s;
+    }
+
+    nulo definirRotulo(car* nome) {
+        Simbolo* s = simbolo(nome);
+        se(s.secao != 0) erro("rótulo repetido", nome);
+        s.secao = numeroAtual;
+        s.valor = atual.tam;
+    }
+
+    nulo emitir(longo valor, int largura) {
+        se(atual.tipo != 8) addNumero(atual.dados, valor, largura);
+        senao se(valor != 0) erro("valor diferente de zero no", atual.nome);
+        atual.tam += largura;
+    }
+
+    nulo emitirTexto(car* t) {
+        se(t[0] != '"') {
+            erro("esperado um texto, veio", t);
+            retorne;
+        }
+        por(int i = 1; t[i] != 0 && t[i] != '"'; i++) {
+            car c = t[i];
+            se(c == '\\') {
+                i++;
+                c = t[i];
+                se(c >= '0' && c <= '7') {
+                    int valor = 0;
+                    int n = 0;
+                    enq(n < 3 && t[i] >= '0' && t[i] <= '7') {
+                        valor = valor * 8 + (t[i] - '0');
+                        i++;
+                        n++;
+                    }
+                    i--;
+                    c = (car)valor;
+                } senao se(c == 'n') {
+                    c = '\n';
+                } senao se(c == 't') {
+                    c = '\t';
+                } senao se(c == 'r') {
+                    c = '\r';
+                }
+            }
+            emitir(c, 1);
+        }
+        emitir(0, 1);
+    }
+
+    nulo emitirValores(int largura) {
+        por(car* v : ins.operandos) {
+            se(Car.ehDigito(v[0]) || v[0] == '-') emitir(Numeros.valorLongo(v, 0), largura);
+            senao se(largura == 8) {
+                addRemendo(v, TipoRemendo.ABSOLUTO64);
+                emitir(0, 8);
+            } senao {
+                erro("endereço de símbolo só em .quad", v);
+            }
+        }
+    }
+
+    nulo diretiva() {
+        car* d = ins.nome;
+        se(texcomp(d, ".section")) {
+            trocarSecao(operando(0));
+        } senao se(texcomp(d, ".global")) {
+            Simbolo* s = simbolo(operando(0));
+            s.vinculo = 1;
+        } senao se(texcomp(d, ".weak")) {
+            Simbolo* s = simbolo(operando(0));
+            s.vinculo = 2;
+        } senao se(texcomp(d, ".hidden")) {
+            Simbolo* s = simbolo(operando(0));
+            s.visibilidade = 2;
+        } senao se(texcomp(d, ".type")) {
+            Simbolo* s = simbolo(operando(0));
+            s.tipo = texcomp(operando(1), "%function") ? 2 : 1;
+        } senao se(texcomp(d, ".balign")) {
+            longo n = Numeros.valorLongo(operando(0), 0);
+            se(n <= 0) retorne;
+            se(n > atual.alinhamento) atual.alinhamento = n;
+            enq(atual.tam % n != 0) emitir(0, 1);
+        } senao se(texcomp(d, ".asciz")) {
+            emitirTexto(operando(0));
+        } senao se(texcomp(d, ".zero")) {
+            longo n = Numeros.valorLongo(operando(0), 0);
+            por(longo i = 0; i < n; i++) emitir(0, 1);
+        } senao se(texcomp(d, ".byte")) {
+            emitirValores(1);
+        } senao se(texcomp(d, ".hword")) {
+            emitirValores(2);
+        } senao se(texcomp(d, ".word")) {
+            emitirValores(4);
+        } senao se(texcomp(d, ".quad")) {
+            emitirValores(8);
+        } senao {
+            erro("diretiva desconhecida", d);
+        }
+    }
+}

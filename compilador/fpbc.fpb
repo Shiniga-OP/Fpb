@@ -61,9 +61,9 @@ estatico car* raizBiblis = ".";
     // linker dinâmico do executável. Nulo = descobre sozinho (ver descobrirInterprete)
     car* interprete;
     Acumulador pastasExtras;
-    // endereço do .text (-Ttext do ld). Nulo = padrão do ld
+    // endereço do .text (-base do fpb-ld). Nulo = padrão do ligador
     car* enderecoBase;
-    // montador no lugar do "as". Nulo = o padrão
+    // montador no lugar do "fpb-as". Nulo = o padrão
     car* montador;
     bool manterAsm;
     bool usarPie;
@@ -104,8 +104,8 @@ nulo imprimirUso() {
         "  -diag         só imprime os diagnósticos (linha:colIni:colFim:E:msg, base 0), sem montar nem linkar\n"
         "  --arquivo caminho  caminho real do fonte, pra resolver os #incluir quando a entrada vem da entrada padrão\n"
         "  -base endereco  endereço do .text do executável(ex: 0x40080000)\n"
-        "  -montador caminho  montador usado no lugar do as\n"
-        "  -ligador caminho  ligador usado no lugar do ld\n"
+        "  -montador caminho  montador usado no lugar do fpb-as\n"
+        "  -ligador caminho  ligador usado no lugar do fpb-ld\n"
         "  -rota pasta   pasta de bibliotecas: usada no link e gravada no executável pra achá-las ao rodar\n"
     );
 }
@@ -142,11 +142,12 @@ int lerOpcoes(int argc, car** argv, Opcoes* opcoes) {
             opcoes.montador = argv[++i];
         } senao se(texcomp(argumento, "-ligador")) {
             ligador = argv[++i];
+            ligadorEstatico = ligador;
         } senao se(texcomp(argumento, "-interp")) {
             opcoes.interprete = argv[++i];
         } senao se(texcomp(argumento, "-rota")) {
             car* pasta = argv[++i];
-            opcoes.pastasExtras.add_tex("-L").add_tex(pasta).add_tex(" -rpath ").add_tex(pasta).add_tex(" ");
+            opcoes.pastasExtras.add_tex("-L").add_tex(pasta).add_tex(" -rota ").add_tex(pasta).add_tex(" ");
         } senao se(texcomp(argumento, "-base")) {
             opcoes.enderecoBase = argv[++i];
         } senao se(texcomp(argumento, "-diag")) {
@@ -314,7 +315,7 @@ int compilar(Opcoes* opcoes) {
         Acumulador* cmdMontar = novo Acumulador;
         car* programaMontador = montador;
         se(opcoes.montador != nulo) programaMontador = opcoes.montador;
-        cmdMontar.add_tex(programaMontador).add_tex(" ").add_tex(caminhoAsm.texto()).add_tex(" -o ").add_tex(caminhoObjeto.texto());
+        cmdMontar.add_tex(programaMontador).add_tex(" ").add_tex(caminhoAsm.texto()).add_tex(" -s ").add_tex(caminhoObjeto.texto());
         int status = Sistema.executar(cmdMontar.texto());
         se(status != 0) {
             escreverfErro("Falha ao montar (as) o arquivo %t\n", caminhoAsm.texto());
@@ -335,7 +336,7 @@ int compilar(Opcoes* opcoes) {
         Acumulador* cmdLigar = montarComandoLigar(ligacao, caminhoObjeto.texto(), caminhoSaida);
         status = Sistema.executar(cmdLigar.texto());
         se(status != 0) {
-            escreverfErro("Falha ao linkar (ld) o arquivo %t\n", caminhoObjeto.texto());
+            escreverfErro("Falha ao linkar (fpb-ld) o arquivo %t\n", caminhoObjeto.texto());
             retorne 1;
         }
         se(ligacao.ehBibli) {

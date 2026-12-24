@@ -72,7 +72,8 @@ longo alinhar(longo valor, longo n) {
         fimTexto = posicionarClasse(1, pos, enderecoTexto - posTexto);
         posDados = alinhar(fimTexto, 16);
         enderecoDados = alinhar(enderecoTexto - posTexto + fimTexto, PAGINA) + posDados % PAGINA;
-        fimDados = posicionarClasse(2, posDados, enderecoDados - posDados);
+        longo pos2 = posicionarClasse(4, posDados, enderecoDados - posDados);
+        fimDados = posicionarClasse(2, pos2, enderecoDados - posDados);
         tamMemoria = posicionarClasse(3, fimDados, enderecoDados - posDados) - posDados;
     }
 
@@ -120,16 +121,27 @@ longo alinhar(longo valor, longo n) {
                 se(s.classe < 0) continue;
                 longo total = r.tam / 24;
                 por(longo i = 0; i < total; i++) {
-                    car* e = o.dados + r.pos + i * 24;
-                    longo onde = lerNumero(e, 8);
-                    longo info = lerNumero(e + 8, 8);
-                    longo adendo = lerNumero(e + 16, 8);
-                    longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + adendo;
-                    int feito = arq.relocar((int)(info & 0xFFFFFFFFL), imagem + s.posSaida + onde, alvo, s.endereco + onde);
-                    se(feito == 0) falharLigacao("relocação sem suporte em", o.nome);
-                    se(feito < 0) falharLigacao("alvo longe demais em", o.nome);
+                    aplicar(o, s, o.dados + r.pos + i * 24, imagem);
                 }
             }
         }
+    }
+
+    // "e" é a entrada da .rela
+    nulo aplicar(Objeto* o, SecaoEntrada* s, car* e, car* imagem) {
+        aplicarDireto(o, s, e, imagem);
+    }
+
+    nulo aplicarDireto(Objeto* o, SecaoEntrada* s, car* e, car* imagem) {
+        longo onde = lerNumero(e, 8);
+        longo info = lerNumero(e + 8, 8);
+        longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + lerNumero(e + 16, 8);
+        int feito = arq.relocar((int)(info & 0xFFFFFFFFL), imagem + s.posSaida + onde, alvo, s.endereco + onde);
+        conferir(feito, o);
+    }
+
+    nulo conferir(int feito, Objeto* o) {
+        se(feito == 0) falharLigacao("relocação sem suporte em", o.nome);
+        se(feito < 0) falharLigacao("alvo longe demais em", o.nome);
     }
 }

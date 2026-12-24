@@ -3,34 +3,63 @@
 #incluir "nucleo/ligacao.fpb"
 #incluir "arquiteturas/arq_arm64.fpb"
 #incluir "formatos/executavel.fpb"
+#incluir "formatos/dinamico.fpb"
 
 nulo inicio(int argc, car** argv) {
     car* saida = "a.out";
     car* entrada = "inicio";
-    Ligacao l;
-    l.enderecoTexto = 0x401000;
+    longo enderecoTexto = 0x401000;
+    bool pie = falso;
+    LigacaoDinamica* l = novo LigacaoDinamica;
     l.arq = novo LigacaoARM64;
+    Vetor<car*> arquivos;
     por(int i = 1; i < argc; i++) {
         car* a = argv[i];
-        se(texcomp(a, "-o") && i + 1 < argc) {
+        bool temValor = i + 1 < argc;
+        se(texcomp(a, "-s") && temValor) {
             saida = argv[++i];
-        } senao se(texcomp(a, "-e") && i + 1 < argc) {
+        } senao se(texcomp(a, "-e") && temValor) {
             entrada = argv[++i];
-        } senao se(texcomp(a, "-Ttext") && i + 1 < argc) {
-            l.enderecoTexto = Numeros.valorLongo(argv[++i], 0);
-        } senao se(texcomeca(a, "-Ttext=")) {
-            l.enderecoTexto = Numeros.valorLongo(a + 7, 0);
-        } senao se(texcomp(a, "-z") && i + 1 < argc) {
-            // "-z max-page-size=16384" do fpbc: os segmentos já são alinhados em 64 KB
-            i++;
+        } senao se(texcomp(a, "-base") && temValor) {
+            enderecoTexto = Numeros.valorLongo(argv[++i], 0);
+        } senao se(texcomeca(a, "-base=")) {
+            enderecoTexto = Numeros.valorLongo(a + 6, 0);
+        } senao se(texcomp(a, "-pie")) {
+            pie = verdade;
+        } senao se(texcomp(a, "-so") || texcomp(a, "-bibli")) {
+            l.compartilhado = verdade;
+        } senao se(texcomp(a, "-nome") && temValor) {
+            l.soname = argv[++i];
+        } senao se(texcomp(a, "-carregador") && temValor) {
+            l.interprete = argv[++i];
+        } senao se(texcomp(a, "-rota") && temValor) {
+            l.rotas.add(argv[++i]);
+        } senao se(texcomp(a, "-exportar")) {
+            l.exportarTudo = verdade;
+        } senao se(texcomeca(a, "-L")) {
+            l.pastas.add(a + 2);
+        } senao se(texcomeca(a, "-l")) {
+            l.bibliotecas.add(a + 2);
         } senao se(a[0] == '-') {
             falharLigacao("opção sem suporte", a);
         } senao {
-            l.ler(a);
+            arquivos.add(a);
         }
     }
-    se(l.objetos.tam == 0) falharLigacao("uso", "fpb-ld entrada.o... [-o saida] [-e simbolo] [-Ttext endereco]");
+    se(arquivos.tam == 0) falharLigacao("uso", "fpb-ld entrada.o... [-s saida] [-e simbolo] [-pie] [-so|-bibli] [-lnome]");
+    // por último, as bibliotecas do próprio Android
+    l.pastas.add("/system/lib64");
+    l.enderecoTexto = enderecoTexto;
+    por(car* arquivo : arquivos) {
+        l.ler(arquivo);
+    }
     l.definirGlobais();
-    l.posicionar();
-    gravarExecutavel(l, saida, entrada);
+    se(pie || l.compartilhado || l.bibliotecas.tam > 0) {
+        se(!l.compartilhado && l.interprete == nulo) falharLigacao("falta a opção", "-carregador");
+        l.preparar();
+        l.gravar(saida, entrada);
+    } senao {
+        l.posicionar();
+        gravarEstatico(l, saida, entrada);
+    }
 }

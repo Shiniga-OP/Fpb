@@ -44,5 +44,5 @@ endif
 > cp -rf "$(COPIA)/fpb-kit/biblis" "$(DESTINO)/"
 > cp "$(COPIA)/testes/$(CODIGO).fpb" "$(COPIA)/"
 > @echo tempo de compilação com o montador e o ligador
-> cd "$(COPIA)" && export FPB_RAIZ="$(DESTINO)/biblis" && time "$(DESTINO)/fpbc" $(CODIGO).fpb -s $(SAIDA) -montador "$(DESTINO)/fpb-as" -ligador "$(DESTINO)/fpb-ld"
+> cd "$(COPIA)" && export FPB_RAIZ="$(DESTINO)/biblis" && time "$(DESTINO)/fpbc" $(CODIGO).fpb -s $(SAIDA)
 > cd "$(COPIA)" && ./$(SAIDA)

@@ -1,0 +1,414 @@
+// ligador/formatos/dinamico.fpb
+// PIE e .so: tudo é resolvido na carga(sem ligação preguiçosa)
+#incluir "~acumulador.fpb"
+#incluir "executavel.fpb"
+
+#classe SimboloDinamico {
+    car* nome;
+    bool importado;
+    int vinculo;
+    int tipo;
+    // posições na GOT e na PLT, ou -1
+    int got;
+    int plt;
+    Objeto* objeto;
+    int indice;
+}
+
+longo hashElf(car* nome) {
+    longo h = 0;
+    por(int i = 0; nome[i] != 0; i++) {
+        h = ((h << 4) + nome[i]) & 0xFFFFFFFFL;
+        longo g = h & 0xF0000000L;
+        h = (h ^ (g >> 24)) & ~g;
+    }
+    retorne h;
+}
+
+nulo gravarSecao(car* p, int nome, int tipo, longo marcas, longo endereco, longo pos, longo tam, int ligacao, int info, longo tamEntrada) {
+    gravarNumero(p, nome, 4);
+    gravarNumero(p + 4, tipo, 4);
+    gravarNumero(p + 8, marcas, 8);
+    gravarNumero(p + 16, endereco, 8);
+    gravarNumero(p + 24, pos, 8);
+    gravarNumero(p + 32, tam, 8);
+    gravarNumero(p + 40, ligacao, 4);
+    gravarNumero(p + 44, info, 4);
+    gravarNumero(p + 48, 8, 8);
+    gravarNumero(p + 56, tamEntrada, 8);
+}
+
+nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo endereco, longo tam) {
+    gravarSegmento(p, permissoes, pos, endereco, tam, tam);
+    gravarNumero(p, tipo, 4);
+    gravarNumero(p + 48, 8, 8);
+}
+
+#classe LigacaoDinamica herda Ligacao {
+    bool compartilhado;
+    // falso na ligação estática
+    bool preparado;
+    bool exportarTudo;
+    car* interprete;
+    car* soname;
+    Vetor<car*> pastas;
+    Vetor<car*> bibliotecas;
+    Vetor<car*> rotas;
+    // nomes a pôr no DT_NEEDED
+    Vetor<car*> necessarias;
+    // símbolos que as bibliotecas oferecem
+    Mapa<car*, int> oferecidos;
+    Vetor<SimboloDinamico*> dinamicos;
+    // nome -> posição em "dinamicos"
+    Mapa<car*, int> porNome;
+    int totalGot;
+    int totalPlt;
+    int totalAbsolutos;
+    Acumulador relas;
+    longo posPlt;
+    longo posGot;
+
+    nulo lerBiblioteca(car* nome) {
+        car* d = nulo;
+        longo tam = 0;
+        por(car* pasta : pastas) {
+            Acumulador* c = novo Acumulador;
+            c.add_tex(pasta).add_tex("/lib").add_tex(nome).add_tex(".so");
+            d = Arquivo.lerTudo(c.texto(), @tam);
+            se(d != nulo) pare;
+        }
+        se(d == nulo) falharLigacao("biblioteca não encontrada", nome);
+        se(tam < 64 || d[0] != 127 || d[1] != 'E' || d[4] != 2) falharLigacao("biblioteca não é um ELF64", nome);
+        longo posCabecalhos = lerNumero(d + 40, 8);
+        int total = (int)lerNumero(d + 60, 2);
+        car* soname = nulo;
+        por(int i = 0; i < total; i++) {
+            car* c = d + posCabecalhos + i * 64;
+            int tipo = (int)lerNumero(c + 4, 4);
+            // .dynsym = 11, .dynamic = 6
+            se(tipo != 11 && tipo != 6) continue;
+            car* dados = d + lerNumero(c + 24, 8);
+            longo tamSecao = lerNumero(c + 32, 8);
+            car* textos = d + lerNumero(d + posCabecalhos + lerNumero(c + 40, 4) * 64 + 24, 8);
+            se(tipo == 6) {
+                por(longo k = 0; k + 16 <= tamSecao; k += 16) {
+                    se(lerNumero(dados + k, 8) == 14) soname = textos + lerNumero(dados + k + 8, 8);
+                }
+                continue;
+            }
+            por(longo k = 24; k + 24 <= tamSecao; k += 24) {
+                se(lerNumero(dados + k + 6, 2) != 0 && (lerNumero(dados + k + 4, 1) >> 4) != 0)
+                    oferecidos.def(textos + lerNumero(dados + k, 4), 1);
+            }
+        }
+        se(soname == nulo) {
+            Acumulador* c = novo Acumulador;
+            c.add_tex("lib").add_tex(nome).add_tex(".so");
+            soname = c.texto();
+        }
+        necessarias.add(soname);
+    }
+
+    SimboloDinamico* dinamico(car* nome) {
+        int i = porNome.obterOu(nome, -1);
+        se(i >= 0) retorne dinamicos.dados[i];
+        SimboloDinamico* d = novo SimboloDinamico;
+        d.nome = nome;
+        d.vinculo = 1;
+        d.got = -1;
+        d.plt = -1;
+        porNome.def(nome, dinamicos.tam);
+        dinamicos.add(d);
+        retorne d;
+    }
+
+    nulo analisar(Objeto* o, car* e) {
+        longo info = lerNumero(e + 8, 8);
+        int categoria = arq.categoria((int)(info & 0xFFFFFFFFL));
+        se(categoria == 3) totalAbsolutos++;
+        SimboloEntrada s;
+        lerSimbolo(o, (int)(info >> 32), s);
+        se(s.vinculo == 0 || globais.tem(s.nome)) retorne;
+        se(!compartilhado && !oferecidos.tem(s.nome)) {
+            se(s.vinculo == 2) retorne;
+            falharLigacao("símbolo indefinido", s.nome);
+        }
+        se(categoria == 0) falharLigacao("acesso direto a símbolo de outra biblioteca", s.nome);
+        SimboloDinamico* d = dinamico(s.nome);
+        d.importado = verdade;
+        d.vinculo = s.vinculo;
+        se(categoria != 3 && d.got < 0) d.got = totalGot++;
+        se(categoria == 1 && d.plt < 0) {
+            d.plt = totalPlt++;
+            d.tipo = 2;
+        }
+    }
+
+    nulo preparar() {
+        porNome.modoTexto();
+        oferecidos.modoTexto();
+        por(car* nome : bibliotecas) {
+            lerBiblioteca(nome);
+        }
+        preparado = verdade;
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* r : o.secoes) {
+                se(r.tipo != 4) continue;
+                SecaoEntrada* s = o.secoes.dados[r.info];
+                se(s.classe < 0) continue;
+                por(longo i = 0; i < r.tam / 24; i++) analisar(o, o.dados + r.pos + i * 24);
+            }
+        }
+        se(!compartilhado && !exportarTudo) retorne;
+        SimboloEntrada s;
+        por(Objeto* o : objetos) {
+            por(int i = 1; i < totalSimbolos(o); i++) {
+                lerSimbolo(o, i, s);
+                se(s.vinculo == 0 || s.secao == 0 || s.visibilidade != 0) continue;
+                SimboloDinamico* d = dinamico(s.nome);
+                se(d.objeto != nulo && s.vinculo == 2) continue;
+                d.objeto = o;
+                d.indice = i;
+                d.vinculo = s.vinculo;
+                d.tipo = s.tipo;
+            }
+        }
+    }
+
+    nulo addRela(longo onde, int simbolo, int tipo, longo adendo) {
+        longo indice = simbolo;
+        por(int i = 0; i < 8; i++) relas.add_car((car)(onde >> (i * 8)));
+        longo info = (indice << 32) | tipo;
+        por(int i = 0; i < 8; i++) relas.add_car((car)(info >> (i * 8)));
+        por(int i = 0; i < 8; i++) relas.add_car((car)(adendo >> (i * 8)));
+    }
+
+    longo enderecoGot(int entrada) {
+        retorne posGot + entrada * 8 + (enderecoDados - posDados);
+    }
+
+    @sobrepor
+    nulo aplicar(Objeto* o, SecaoEntrada* s, car* e, car* imagem) {
+        longo onde = lerNumero(e, 8);
+        longo info = lerNumero(e + 8, 8);
+        longo adendo = lerNumero(e + 16, 8);
+        int tipo = (int)(info & 0xFFFFFFFFL);
+        int categoria = arq.categoria(tipo);
+        longo p = s.endereco + onde;
+        car* w = imagem + s.posSaida + onde;
+        SimboloEntrada entrada;
+        lerSimbolo(o, (int)(info >> 32), entrada);
+        SimboloDinamico* d = nulo;
+        int i = -1;
+        se(entrada.vinculo != 0) i = porNome.obterOu(entrada.nome, -1);
+        se(i >= 0) d = dinamicos.dados[i];
+        // ligação estática: nada muda
+        se(!preparado) {
+            aplicarDireto(o, s, e, imagem);
+            retorne;
+        }
+        se(categoria == 3 && s.classe < 2) falharLigacao("endereço absoluto em seção só de leitura em", o.nome);
+        se(d != nulo && d.importado) {
+            se(categoria == 3) {
+                addRela(p, i + 1, arq.relocacaoAbsoluta(), adendo);
+            } senao se(categoria == 1) {
+                longo trecho = posPlt + d.plt * arq.tamPlt();
+                conferir(arq.relocar(tipo, w, trecho + adendo, p), o);
+            } senao se(tipo == 312) {
+                arq.gotBaixo(w, enderecoGot(d.got));
+            } senao {
+                conferir(arq.relocar(tipo, w, enderecoGot(d.got), p), o);
+            }
+            retorne;
+        }
+        se(categoria == 3) {
+            longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + adendo;
+            se(alvo != 0) addRela(p, 0, arq.relocacaoRelativa(), alvo);
+        }
+        aplicarDireto(o, s, e, imagem);
+    }
+
+    nulo gravar(car* caminho, car* entrada) {
+        int n = dinamicos.tam + 1;
+        Acumulador nomes;
+        nomes.add_car(0);
+        Vetor<longo> posNome;
+        por(SimboloDinamico* d : dinamicos) {
+            posNome.add(nomes.tam);
+            nomes.add_tex(d.nome).add_car(0);
+        }
+        Vetor<longo> posNecessaria;
+        por(car* nome : necessarias) {
+            posNecessaria.add(nomes.tam);
+            nomes.add_tex(nome).add_car(0);
+        }
+        longo posSoname = nomes.tam;
+        se(soname != nulo) nomes.add_tex(soname).add_car(0);
+        longo posRota = nomes.tam;
+        por(int i = 0; i < rotas.tam; i++) {
+            se(i > 0) nomes.add_car(':');
+            nomes.add_tex(rotas.dados[i]);
+        }
+        se(rotas.tam > 0) nomes.add_car(0);
+
+        // endereço = posição no arquivo, a partir de 0, menos nos dados
+        int programas = compartilhado ? 3 : 5;
+        longo pos = 64 + programas * 56;
+        longo posInterprete = pos;
+        se(!compartilhado) pos += textam(interprete) + 1;
+        longo posHash = alinhar(pos, 8);
+        longo tamHash = (2 + 2 * n) * 4;
+        longo posSimbolos = alinhar(posHash + tamHash, 8);
+        longo posNomes = posSimbolos + n * 24;
+        longo posRela = alinhar(posNomes + nomes.tam, 8);
+        longo tamRela = (totalGot + totalAbsolutos) * 24;
+        posTexto = alinhar(posRela + tamRela, 16);
+        longo fimCodigo = posicionarClasse(0, posTexto, 0);
+        posPlt = alinhar(fimCodigo, 16);
+        fimTexto = posicionarClasse(1, posPlt + totalPlt * arq.tamPlt(), 0);
+        posDados = alinhar(fimTexto, 16);
+        enderecoDados = alinhar(fimTexto, PAGINA) + posDados % PAGINA;
+        longo dif = enderecoDados - posDados;
+        longo posInit = alinhar(posDados, 8);
+        longo fimInit = posicionarClasse(4, posInit, dif);
+        longo fim = posicionarClasse(2, fimInit, dif);
+        posGot = alinhar(fim, 8);
+        longo posDinamico = posGot + totalGot * 8;
+        longo tamDinamico = (necessarias.tam + 16) * 16;
+        fimDados = posDinamico + tamDinamico;
+        tamMemoria = posicionarClasse(3, fimDados, dif) - posDados;
+
+        car* textosSecoes = "\0.dynsym\0.dynstr\0.dynamic\0.text\0.data\0.shstrtab";
+        longo tamTextos = 48;
+        longo posTextos = fimDados;
+        longo posSecoes = alinhar(posTextos + tamTextos, 8);
+        longo tam = posSecoes + 7 * 64;
+        car* imagem = (car*)malocar(tam);
+        mzerar(imagem, tam);
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* s : o.secoes) {
+                se(s.classe >= 0 && s.classe != 3) mcopiar(imagem + s.posSaida, o.dados + s.pos, s.tam);
+            }
+        }
+        relocar(imagem);
+
+        por(SimboloDinamico* d : dinamicos) {
+            se(!d.importado) continue;
+            int i = porNome.obterOu(d.nome, -1);
+            se(d.got >= 0) addRela(enderecoGot(d.got), i + 1, arq.relocacaoGot(), 0);
+            se(d.plt >= 0) {
+                longo trecho = posPlt + d.plt * arq.tamPlt();
+                arq.escreverPlt(imagem + trecho, trecho, enderecoGot(d.got));
+            }
+        }
+        mcopiar(imagem + posRela, relas.dados, relas.tam);
+        mcopiar(imagem + posNomes, nomes.dados, nomes.tam);
+
+        // tabela de espalhamento: n baldes e n elos
+        gravarNumero(imagem + posHash, n, 4);
+        gravarNumero(imagem + posHash + 4, n, 4);
+        car* baldes = imagem + posHash + 8;
+        car* elos = baldes + n * 4;
+        por(int i = 1; i < n; i++) {
+            SimboloDinamico* d = dinamicos.dados[i - 1];
+            car* balde = baldes + (hashElf(d.nome) % n) * 4;
+            gravarNumero(elos + i * 4, lerNumero(balde, 4), 4);
+            gravarNumero(balde, i, 4);
+
+            car* s = imagem + posSimbolos + i * 24;
+            gravarNumero(s, posNome.dados[i - 1], 4);
+            gravarNumero(s + 4, (d.vinculo << 4) | d.tipo, 1);
+            se(d.importado || d.objeto == nulo) continue;
+            SimboloEntrada e;
+            lerSimbolo(d.objeto, d.indice, e);
+            longo endereco = enderecoDefinido(d.objeto, e);
+            gravarNumero(s + 6, endereco >= enderecoDados ? 5 : 4, 2);
+            gravarNumero(s + 8, endereco, 8);
+        }
+
+        Vetor<longo> marcas;
+        Vetor<longo> valores;
+        por(longo p : posNecessaria) {
+            marcas.add(1);
+            valores.add(p);
+        }
+        se(soname != nulo) {
+            marcas.add(14);
+            valores.add(posSoname);
+        }
+        se(rotas.tam > 0) {
+            marcas.add(29);
+            valores.add(posRota);
+        }
+        marcas.add(4);
+        valores.add(posHash);
+        marcas.add(5);
+        valores.add(posNomes);
+        marcas.add(6);
+        valores.add(posSimbolos);
+        marcas.add(10);
+        valores.add(nomes.tam);
+        marcas.add(11);
+        valores.add(24);
+        marcas.add(7);
+        valores.add(posRela);
+        marcas.add(8);
+        valores.add(tamRela);
+        marcas.add(9);
+        valores.add(24);
+        se(fimInit > posInit) {
+            marcas.add(25);
+            valores.add(posInit + dif);
+            marcas.add(27);
+            valores.add(fimInit - posInit);
+        }
+        // DT_FLAGS = BIND_NOW
+        marcas.add(30);
+        valores.add(8);
+        por(int i = 0; i < marcas.tam; i++) {
+            gravarNumero(imagem + posDinamico + i * 16, marcas.dados[i], 8);
+            gravarNumero(imagem + posDinamico + i * 16 + 8, valores.dados[i], 8);
+        }
+
+        car* h = imagem + 64;
+        se(!compartilhado) {
+            mcopiar(imagem + posInterprete, interprete, textam(interprete));
+            gravarCabecalhoPrograma(h, 6, 4, 64, 64, programas * 56);
+            gravarCabecalhoPrograma(h + 56, 3, 4, posInterprete, posInterprete, textam(interprete) + 1);
+            h = h + 112;
+        }
+        gravarSegmento(h, 5, 0, 0, fimTexto, fimTexto);
+        gravarSegmento(h + 56, 6, posDados, enderecoDados, fimDados - posDados, tamMemoria);
+        gravarCabecalhoPrograma(h + 112, 2, 6, posDinamico, posDinamico + dif, tamDinamico);
+
+        mcopiar(imagem + posTextos, textosSecoes, tamTextos);
+        car* c = imagem + posSecoes;
+        gravarSecao(c + 64, 1, 11, 2, posSimbolos, posSimbolos, n * 24, 2, 1, 24);
+        gravarSecao(c + 128, 9, 3, 2, posNomes, posNomes, nomes.tam, 0, 0, 0);
+        gravarSecao(c + 192, 17, 6, 3, posDinamico + dif, posDinamico, tamDinamico, 2, 0, 16);
+        gravarSecao(c + 256, 26, 1, 6, posTexto, posTexto, fimTexto - posTexto, 0, 0, 0);
+        gravarSecao(c + 320, 32, 1, 3, enderecoDados, posDados, fimDados - posDados, 0, 0, 0);
+        gravarSecao(c + 384, 38, 3, 0, 0, posTextos, tamTextos, 0, 0, 0);
+
+        imagem[0] = 127;
+        imagem[1] = 'E';
+        imagem[2] = 'L';
+        imagem[3] = 'F';
+        imagem[4] = 2;
+        imagem[5] = 1;
+        imagem[6] = 1;
+        gravarNumero(imagem + 16, 3, 2);
+        gravarNumero(imagem + 18, arq.numeroMaquina(), 2);
+        gravarNumero(imagem + 20, 1, 4);
+        se(!compartilhado) gravarNumero(imagem + 24, enderecoGlobal(entrada), 8);
+        gravarNumero(imagem + 32, 64, 8);
+        gravarNumero(imagem + 40, posSecoes, 8);
+        gravarNumero(imagem + 52, 64, 2);
+        gravarNumero(imagem + 54, 56, 2);
+        gravarNumero(imagem + 56, programas, 2);
+        gravarNumero(imagem + 58, 64, 2);
+        gravarNumero(imagem + 60, 7, 2);
+        gravarNumero(imagem + 62, 6, 2);
+        gravarArquivo(caminho, imagem, tam);
+    }
+}

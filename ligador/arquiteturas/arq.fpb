@@ -5,6 +5,30 @@
         retorne 0;
     }
 
+    // 1 = chamada, 2 = pela GOT, 3 = endereço absoluto, 0 = outra
+    int categoria(int tipo) {
+        retorne 0;
+    }
+
+    // "ldr" de uma entrada da GOT
+    nulo gotBaixo(car* onde, longo got) {}
+
+    // trecho que salta pro endereço guardado em "got"
+    int tamPlt() {
+        retorne 0;
+    }
+    nulo escreverPlt(car* onde, longo p, longo got) {}
+
+    int relocacaoAbsoluta() {
+        retorne 0;
+    }
+    int relocacaoGot() {
+        retorne 0;
+    }
+    int relocacaoRelativa() {
+        retorne 0;
+    }
+
     // "alvo" = símbolo + adendo, "p" = endereço de "onde". 1 = feito, 0 = tipo sem suporte, -1 = longe demais
     int relocar(int tipo, car* onde, longo alvo, longo p) {
         retorne 0;

@@ -8,6 +8,17 @@ nulo gravarNumero(car* p, longo valor, int largura) {
     por(int i = 0; i < largura; i++) p[i] = (car)(valor >> (i * 8));
 }
 
+nulo gravarArquivo(car* caminho, car* dados, longo tam) {
+    // apaga antes pra permissão 493(0755) valer
+    Arquivo.remover(caminho);
+    int ad = #chamada_sistema ABRIR, -100, caminho, 577, 493;
+    se(ad < 0) falharLigacao("não criou", caminho);
+    Arquivo a;
+    a.ad = ad;
+    se(!a.escrever(dados, tam)) falharLigacao("não gravou", caminho);
+    a.fechar();
+}
+
 // PT_LOAD
 nulo gravarSegmento(car* p, int permissoes, longo pos, longo endereco, longo tamArquivo, longo tamMemoria) {
     gravarNumero(p, 1, 4);
@@ -20,12 +31,12 @@ nulo gravarSegmento(car* p, int permissoes, longo pos, longo endereco, longo tam
     gravarNumero(p + 48, PAGINA, 8);
 }
 
-nulo gravarExecutavel(Ligacao* l, car* caminho, car* entrada) {
+nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
     longo tam = l.fimDados;
     car* imagem = (car*)malocar(tam);
     por(Objeto* o : l.objetos) {
         por(SecaoEntrada* s : o.secoes) {
-            se(s.classe >= 0 && s.classe < 3) mcopiar(imagem + s.posSaida, o.dados + s.pos, s.tam);
+            se(s.classe >= 0 && s.classe != 3) mcopiar(imagem + s.posSaida, o.dados + s.pos, s.tam);
         }
     }
     l.relocar(imagem);
@@ -50,12 +61,5 @@ nulo gravarExecutavel(Ligacao* l, car* caminho, car* entrada) {
     gravarSegmento(imagem + 64, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
     se(segmentos == 2) gravarSegmento(imagem + 120, 6, l.posDados, l.enderecoDados, l.fimDados - l.posDados, l.tamMemoria);
 
-    // apaga antes pra permissão 493(0755) valer
-    Arquivo.remover(caminho);
-    int ad = #chamada_sistema ABRIR, -100, caminho, 577, 493;
-    se(ad < 0) falharLigacao("não criou", caminho);
-    Arquivo a;
-    a.ad = ad;
-    se(!a.escrever(imagem, tam)) falharLigacao("não gravou", caminho);
-    a.fechar();
+    gravarArquivo(caminho, imagem, tam);
 }

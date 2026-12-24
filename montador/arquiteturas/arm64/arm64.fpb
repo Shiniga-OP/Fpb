@@ -369,7 +369,9 @@
         car* m = ins.nome;
         Registrador t;
         Endereco e;
-        se(!lerRegistrador(op(ins, 0), t) || !lerEndereco(op(ins, 1), e) || ins.operandos.tam > 3)
+        car* origem = op(ins, 1);
+        se(texcomp(m, "ldr") && origem[0] == '=') retorne constante(ins, pularEspacos(origem + 1));
+        se(!lerRegistrador(op(ins, 0), t) || !lerEndereco(origem, e) || ins.operandos.tam > 3)
             retorne falha(ins, "operandos sem suporte em");
         se(e.alvo != nulo) {
             se(!texcomp(m, "ldr") || !t.largo) retorne falha(ins, ":got_lo12: só em ldr de 64 bits, veio");
@@ -407,6 +409,20 @@
         longo modo = 0;
         se(atualiza) modo = e.pre ? 0xC00L : 0x400L;
         retorne outra | ((v[0] & 511) << 12) | modo | regs;
+    }
+
+    // "ldr reg, =valor": número vira "movz", símbolo vira "adr" (alcance de 1 MB)
+    longo constante(Instrucao* ins, car* valor) {
+        Registrador t;
+        se(ins.operandos.tam != 2 || !lerRegistrador(op(ins, 0), t) || t.sp) retorne falha(ins, "operandos sem suporte em");
+        longo[1] v;
+        se(lerImediato(valor, v)) {
+            se(v[0] < 0 || v[0] > 0xFFFF) retorne falha(ins, "constante fora do alcance em");
+            longo base = t.largo ? 0xD2800000L : 0x52800000L;
+            retorne base | (v[0] << 5) | t.num;
+        }
+        se(!t.largo) retorne falha(ins, "endereço precisa de registrador de 64 bits em");
+        retorne referencia(ins, valor, TipoRemendo.ENDERECO21, 0x10000000L | t.num);
     }
 
     longo par(Instrucao* ins, bool carregar) {

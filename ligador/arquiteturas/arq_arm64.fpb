@@ -7,6 +7,48 @@
         retorne 183;
     }
 
+    @sobrepor
+    int categoria(int tipo) {
+        se(tipo == 282 || tipo == 283) retorne 1;
+        se(tipo == 311 || tipo == 312) retorne 2;
+        se(tipo == 257) retorne 3;
+        retorne 0;
+    }
+
+    @sobrepor
+    nulo gotBaixo(car* onde, longo got) {
+        int* w = (int*)onde;
+        w[0] = w[0] | (((got & 0xFFF) >> 3) << 10);
+    }
+
+    @sobrepor
+    int tamPlt() {
+        retorne 12;
+    }
+
+    // adrp x16, got; ldr x17, [x16]; br x17
+    @sobrepor
+    nulo escreverPlt(car* onde, longo p, longo got) {
+        int* w = (int*)onde;
+        w[0] = 0x90000010L;
+        porImediato21(w, (got >> 12) - (p >> 12));
+        w[1] = 0xF9400211L | (((got & 0xFFF) >> 3) << 10);
+        w[2] = 0xD61F0220L;
+    }
+
+    @sobrepor
+    int relocacaoAbsoluta() {
+        retorne 257;
+    }
+    @sobrepor
+    int relocacaoGot() {
+        retorne 1025;
+    }
+    @sobrepor
+    int relocacaoRelativa() {
+        retorne 1027;
+    }
+
     // imediato de adr e adrp
     nulo porImediato21(int* w, longo valor) {
         w[0] = w[0] | ((valor & 3) << 29) | (((valor >> 2) & 0x7FFFF) << 5);

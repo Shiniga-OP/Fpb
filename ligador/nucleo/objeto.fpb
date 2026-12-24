@@ -13,7 +13,7 @@
     int ligacao;
     int info;
     longo alinhamento;
-    // 0 = código, 1 = constantes, 2 = dados, 3 = zerados, -1 = não vai pro executável
+    // 0 = código, 1 = constantes, 2 = dados, 3 = zerados, 4 = .init_array(junta), -1 = não vai pro executável
     int classe;
     longo posSaida;
     longo endereco;
@@ -22,6 +22,8 @@
 #espaco SimboloEntrada {
     car* nome;
     int vinculo;
+    int tipo;
+    int visibilidade;
     int secao;
     longo valor;
 }
@@ -82,6 +84,7 @@ Objeto* lerObjeto(car* caminho) {
             senao se((s.marcas & 1) != 0) s.classe = 2;
             senao s.classe = 1;
         }
+        se(s.tipo == 14 && s.classe >= 0) s.classe = 4;
         se(s.tipo == 2) o.tabela = i;
         o.secoes.add(s);
     }
@@ -100,6 +103,8 @@ nulo lerSimbolo(Objeto* o, int indice, SimboloEntrada* s) {
     car* p = o.dados + t.pos + indice * 24;
     s.nome = o.dados + nomes.pos + lerNumero(p, 4);
     s.vinculo = (int)(lerNumero(p + 4, 1) >> 4);
+    s.tipo = (int)(lerNumero(p + 4, 1) & 15);
+    s.visibilidade = (int)(lerNumero(p + 5, 1) & 3);
     s.secao = (int)lerNumero(p + 6, 2);
     s.valor = lerNumero(p + 8, 8);
 }

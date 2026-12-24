@@ -7,12 +7,12 @@
 
 nulo inicio(int argc, car** argv) {
     se(argc < 2) {
-        escreverlErro("uso: fpb-as entrada.asm [-o saida.o]");
+        escreverlErro("uso: fpb-as entrada.asm [-s saida.o]");
         sair(1);
     }
     car* destino = "a.o";
     por(int i = 2; i + 1 < argc; i++) {
-        se(texcomp(argv[i], "-o") || texcomp(argv[i], "-s")) destino = argv[i + 1];
+        se(texcomp(argv[i], "-s")) destino = argv[i + 1];
     }
     car* fonte = Arquivo.lerTudo(argv[1], nulo);
     se(fonte == nulo) {

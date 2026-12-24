@@ -105,6 +105,7 @@ nulo imprimirUso() {
         "  --arquivo caminho  caminho real do fonte, pra resolver os #incluir quando a entrada vem da entrada padrão\n"
         "  -base endereco  endereço do .text do executável(ex: 0x40080000)\n"
         "  -montador caminho  montador usado no lugar do as\n"
+        "  -ligador caminho  ligador usado no lugar do ld\n"
         "  -rota pasta   pasta de bibliotecas: usada no link e gravada no executável pra achá-las ao rodar\n"
     );
 }
@@ -139,6 +140,8 @@ int lerOpcoes(int argc, car** argv, Opcoes* opcoes) {
             // linker:
         } senao se(texcomp(argumento, "-montador")) {
             opcoes.montador = argv[++i];
+        } senao se(texcomp(argumento, "-ligador")) {
+            ligador = argv[++i];
         } senao se(texcomp(argumento, "-interp")) {
             opcoes.interprete = argv[++i];
         } senao se(texcomp(argumento, "-rota")) {

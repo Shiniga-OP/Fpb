@@ -13,6 +13,75 @@
     bool pre;
     // símbolo de ":got_lo12:", ou nulo
     car* alvo;
+    // registrador de "[base, xN]", ou -1
+    int indice;
+    longo desl;
+    bool temDesl;
+}
+
+#espaco RegistradorSistema {
+    car* nome;
+    int op1;
+    int crn;
+    int crm;
+    int op2;
+}
+
+estatico RegistradorSistema[] REGISTRADORES_SISTEMA = {
+    {"tpidr_el0", 3, 13, 0, 2},
+    {"sp_el0", 0, 4, 1, 0},
+    {"daif", 3, 4, 2, 1},
+    {"CurrentEL", 0, 4, 2, 2},
+    {"mpidr_el1", 0, 0, 0, 5},
+    {"vbar_el1", 0, 12, 0, 0},
+    {"sctlr_el1", 0, 1, 0, 0},
+    {"tcr_el1", 0, 2, 0, 2},
+    {"ttbr0_el1", 0, 2, 0, 0},
+    {"ttbr1_el1", 0, 2, 0, 1},
+    {"mair_el1", 0, 10, 2, 0},
+    {"esr_el1", 0, 5, 2, 0},
+    {"far_el1", 0, 6, 0, 0},
+    {"elr_el1", 0, 4, 0, 1},
+    {"spsr_el1", 0, 4, 0, 0},
+    {"cntfrq_el0", 3, 14, 0, 0},
+    {"cntvct_el0", 3, 14, 0, 2},
+    {"cntp_tval_el0", 3, 14, 2, 0},
+    {"cntp_ctl_el0", 3, 14, 2, 1},
+    {"cntp_cval_el0", 3, 14, 2, 2},
+    {"cntv_tval_el0", 3, 14, 3, 0},
+    {"cntv_ctl_el0", 3, 14, 3, 1},
+    {"cntv_cval_el0", 3, 14, 3, 2},
+    {"sp_el1", 4, 4, 1, 0},
+    {"hcr_el2", 4, 1, 1, 0},
+    {"spsr_el2", 4, 4, 0, 0},
+    {"elr_el2", 4, 4, 0, 1},
+    {"cnthctl_el2", 4, 14, 1, 0},
+    {"cntvoff_el2", 4, 14, 0, 3},
+    {0, 0, 0, 0, 0}
+};
+
+// campos do registrador já na posição do mrs/msr, ou -1
+longo codigoRegistradorSistema(car* nome) {
+    por(int i = 0; REGISTRADORES_SISTEMA[i].nome != 0; i++) {
+        se(texcomp(nome, REGISTRADORES_SISTEMA[i].nome)) {
+            longo op1 = REGISTRADORES_SISTEMA[i].op1;
+            longo crn = REGISTRADORES_SISTEMA[i].crn;
+            longo crm = REGISTRADORES_SISTEMA[i].crm;
+            longo op2 = REGISTRADORES_SISTEMA[i].op2;
+            retorne (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5);
+        }
+    }
+    retorne -1L;
+}
+
+// alcance de "dsb" e "dmb", ou -1
+int codigoBarreira(car* nome) {
+    car*[] nomes = { "oshld", "oshst", "osh", "nshld", "nshst", "nsh", "ishld", "ishst", "ish", "ld", "st", "sy" };
+    int[] codigos = { 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15 };
+    por(int i = 0; i < 12; i++) {
+        se(texcomp(nome, nomes[i])) retorne codigos[i];
+    }
+    retorne -1;
 }
 
 bool lerRegistrador(car* t, Registrador* r) {

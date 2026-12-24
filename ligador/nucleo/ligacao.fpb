@@ -1,0 +1,135 @@
+// ligador/nucleo/ligacao.fpb
+// símbolos, posições e relocações: não conhece a arquitetura
+#incluir "~mapa.fpb"
+#incluir "objeto.fpb"
+#incluir "../arquiteturas/arq.fpb"
+
+estatico final longo PAGINA = 0x10000;
+
+#classe Definicao {
+    Objeto* objeto;
+    int indice;
+    bool fraco;
+}
+
+longo alinhar(longo valor, longo n) {
+    longo resto = valor % n;
+    se(resto == 0) retorne valor;
+    retorne valor + n - resto;
+}
+
+#classe Ligacao {
+    ArquiteturaLigacao* arq;
+    Vetor<Objeto*> objetos;
+    Mapa<car*, Definicao*> globais;
+    longo enderecoTexto;
+    // posições no arquivo
+    longo posTexto;
+    longo fimTexto;
+    longo posDados;
+    longo fimDados;
+    // tamanho dos dados na memória(com os zerados)
+    longo tamMemoria;
+    longo enderecoDados;
+
+    nulo ler(car* caminho) {
+        Objeto* o = lerObjeto(caminho);
+        se(o.maquina != arq.numeroMaquina()) falharLigacao("arquitetura diferente em", caminho);
+        objetos.add(o);
+    }
+
+    nulo definirGlobais() {
+        globais.modoTexto();
+        SimboloEntrada s;
+        por(Objeto* o : objetos) {
+            por(int i = 1; i < totalSimbolos(o); i++) {
+                lerSimbolo(o, i, s);
+                se(s.vinculo == 0 || s.secao == 0) continue;
+                se(s.secao == 0xFFF2) falharLigacao("símbolo comum sem suporte", s.nome);
+                bool fraco = s.vinculo == 2;
+                Definicao* d = globais.obterOu(s.nome, nulo);
+                se(d == nulo) {
+                    d = novo Definicao;
+                    globais.def(s.nome, d);
+                } senao se(!d.fraco) {
+                    se(!fraco) falharLigacao("símbolo definido duas vezes", s.nome);
+                    continue;
+                } senao se(fraco) {
+                    continue;
+                }
+                d.objeto = o;
+                d.indice = i;
+                d.fraco = fraco;
+            }
+        }
+    }
+
+    nulo posicionar() {
+        // a posição no arquivo e o endereço têm o mesmo resto por página
+        posTexto = enderecoTexto % PAGINA;
+        se(posTexto < 176) posTexto += PAGINA;
+        longo pos = posicionarClasse(0, posTexto, enderecoTexto - posTexto);
+        fimTexto = posicionarClasse(1, pos, enderecoTexto - posTexto);
+        posDados = alinhar(fimTexto, 16);
+        enderecoDados = alinhar(enderecoTexto - posTexto + fimTexto, PAGINA) + posDados % PAGINA;
+        fimDados = posicionarClasse(2, posDados, enderecoDados - posDados);
+        tamMemoria = posicionarClasse(3, fimDados, enderecoDados - posDados) - posDados;
+    }
+
+    longo posicionarClasse(int classe, longo pos, longo diferenca) {
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* s : o.secoes) {
+                se(s.classe != classe) continue;
+                pos = alinhar(pos + diferenca, s.alinhamento) - diferenca;
+                s.posSaida = pos;
+                s.endereco = pos + diferenca;
+                pos += s.tam;
+            }
+        }
+        retorne pos;
+    }
+
+    longo enderecoDefinido(Objeto* o, SimboloEntrada* s) {
+        se(s.secao == 0xFFF1) retorne s.valor;
+        SecaoEntrada* secao = o.secoes.dados[s.secao];
+        retorne secao.endereco + s.valor;
+    }
+
+    longo enderecoGlobal(car* nome) {
+        Definicao* d = globais.obterOu(nome, nulo);
+        se(d == nulo) falharLigacao("símbolo indefinido", nome);
+        SimboloEntrada s;
+        lerSimbolo(d.objeto, d.indice, s);
+        retorne enderecoDefinido(d.objeto, s);
+    }
+
+    longo enderecoSimbolo(Objeto* o, int indice) {
+        SimboloEntrada s;
+        lerSimbolo(o, indice, s);
+        se(s.vinculo == 0) retorne enderecoDefinido(o, s);
+        // um fraco que ninguém define vale 0
+        se(s.vinculo == 2 && s.secao == 0 && !globais.tem(s.nome)) retorne 0L;
+        retorne enderecoGlobal(s.nome);
+    }
+
+    nulo relocar(car* imagem) {
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* r : o.secoes) {
+                se(r.tipo != 4) continue;
+                SecaoEntrada* s = o.secoes.dados[r.info];
+                se(s.classe < 0) continue;
+                longo total = r.tam / 24;
+                por(longo i = 0; i < total; i++) {
+                    car* e = o.dados + r.pos + i * 24;
+                    longo onde = lerNumero(e, 8);
+                    longo info = lerNumero(e + 8, 8);
+                    longo adendo = lerNumero(e + 16, 8);
+                    longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + adendo;
+                    int feito = arq.relocar((int)(info & 0xFFFFFFFFL), imagem + s.posSaida + onde, alvo, s.endereco + onde);
+                    se(feito == 0) falharLigacao("relocação sem suporte em", o.nome);
+                    se(feito < 0) falharLigacao("alvo longe demais em", o.nome);
+                }
+            }
+        }
+    }
+}

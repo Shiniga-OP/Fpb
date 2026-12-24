@@ -1,0 +1,53 @@
+// ligador/arquiteturas/arq_arm64.fpb
+#incluir "arq.fpb"
+
+#classe LigacaoARM64 herda ArquiteturaLigacao {
+    @sobrepor
+    int numeroMaquina() {
+        retorne 183;
+    }
+
+    // imediato de adr e adrp
+    nulo porImediato21(int* w, longo valor) {
+        w[0] = w[0] | ((valor & 3) << 29) | (((valor >> 2) & 0x7FFFF) << 5);
+    }
+
+    @sobrepor
+    int relocar(int tipo, car* onde, longo alvo, longo p) {
+        int* w = (int*)onde;
+        longo dist = alvo - p;
+        escolher(tipo) {
+            // ABS64
+            caso 257:
+                longo* q = (longo*)onde;
+                q[0] = alvo;
+            // ADR_PREL_LO21
+            caso 274:
+                se(dist < -0x100000L || dist >= 0x100000L) retorne -1;
+                porImediato21(w, dist);
+            // ADR_PREL_PG_HI21 e ADR_GOT_PAGE
+            caso 275, 311:
+                longo paginas = (alvo >> 12) - (p >> 12);
+                se(paginas < -0x100000L || paginas >= 0x100000L) retorne -1;
+                porImediato21(w, paginas);
+            // ADD_ABS_LO12_NC
+            caso 277:
+                w[0] = w[0] | ((alvo & 0xFFF) << 10);
+            // LD64_GOT_LO12_NC: na ligação estática não há GOT, o "ldr" vira "add" do próprio endereço
+            caso 312:
+                int regs = w[0] & 0x3FF;
+                w[0] = 0x91000000L | ((alvo & 0xFFF) << 10) | regs;
+            // CONDBR19
+            caso 280:
+                se(dist < -0x100000L || dist >= 0x100000L) retorne -1;
+                w[0] = w[0] | (((dist >> 2) & 0x7FFFF) << 5);
+            // JUMP26 e CALL26
+            caso 282, 283:
+                se(dist < -0x8000000L || dist >= 0x8000000L) retorne -1;
+                w[0] = w[0] | ((dist >> 2) & 0x3FFFFFF);
+            senao:
+                retorne 0;
+        }
+        retorne 1;
+    }
+}

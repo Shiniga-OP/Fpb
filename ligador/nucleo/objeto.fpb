@@ -1,0 +1,105 @@
+// ligador/nucleo/objeto.fpb
+// leitura de ELF64 relocável
+#incluir "~impressao.fpb"
+#incluir "~arquivos.fpb"
+#incluir "~vetores.fpb"
+
+#espaco SecaoEntrada {
+    car* nome;
+    int tipo;
+    longo marcas;
+    longo pos;
+    longo tam;
+    int ligacao;
+    int info;
+    longo alinhamento;
+    // 0 = código, 1 = constantes, 2 = dados, 3 = zerados, -1 = não vai pro executável
+    int classe;
+    longo posSaida;
+    longo endereco;
+}
+
+#espaco SimboloEntrada {
+    car* nome;
+    int vinculo;
+    int secao;
+    longo valor;
+}
+
+#classe Objeto {
+    car* nome;
+    car* dados;
+    int maquina;
+    Vetor<SecaoEntrada*> secoes;
+    // índice da .symtab, ou 0
+    int tabela;
+}
+
+nulo falharLigacao(car* mensagem, car* detalhe) {
+    escreverfErro("fpb-ld: %t '%t'\n", mensagem, detalhe);
+    sair(1);
+}
+
+longo lerNumero(car* p, int largura) {
+    longo valor = 0;
+    por(int i = 0; i < largura; i++) {
+        longo b = p[i];
+        valor = valor | (b << (i * 8));
+    }
+    retorne valor;
+}
+
+Objeto* lerObjeto(car* caminho) {
+    longo tam = 0;
+    car* d = Arquivo.lerTudo(caminho, @tam);
+    se(d == nulo) falharLigacao("não abriu", caminho);
+    se(tam < 64 || d[0] != 127 || d[1] != 'E' || d[2] != 'L' || d[3] != 'F' || d[4] != 2 || lerNumero(d + 16, 2) != 1)
+        falharLigacao("não é um objeto ELF64", caminho);
+    Objeto* o = novo Objeto;
+    o.nome = caminho;
+    o.dados = d;
+    o.maquina = (int)lerNumero(d + 18, 2);
+    longo posCabecalhos = lerNumero(d + 40, 8);
+    int total = (int)lerNumero(d + 60, 2);
+    int indiceNomes = (int)lerNumero(d + 62, 2);
+    car* nomes = d + lerNumero(d + posCabecalhos + indiceNomes * 64 + 24, 8);
+    por(int i = 0; i < total; i++) {
+        car* c = d + posCabecalhos + i * 64;
+        SecaoEntrada* s = novo SecaoEntrada;
+        s.nome = nomes + lerNumero(c, 4);
+        s.tipo = (int)lerNumero(c + 4, 4);
+        s.marcas = lerNumero(c + 8, 8);
+        s.pos = lerNumero(c + 24, 8);
+        s.tam = lerNumero(c + 32, 8);
+        s.ligacao = (int)lerNumero(c + 40, 4);
+        s.info = (int)lerNumero(c + 44, 4);
+        s.alinhamento = lerNumero(c + 48, 8);
+        se(s.alinhamento < 1) s.alinhamento = 1;
+        s.classe = -1;
+        se((s.marcas & 2) != 0) {
+            se(s.tipo == 8) s.classe = 3;
+            senao se((s.marcas & 4) != 0) s.classe = 0;
+            senao se((s.marcas & 1) != 0) s.classe = 2;
+            senao s.classe = 1;
+        }
+        se(s.tipo == 2) o.tabela = i;
+        o.secoes.add(s);
+    }
+    retorne o;
+}
+
+int totalSimbolos(Objeto* o) {
+    se(o.tabela == 0) retorne 0;
+    SecaoEntrada* t = o.secoes.dados[o.tabela];
+    retorne (int)(t.tam / 24);
+}
+
+nulo lerSimbolo(Objeto* o, int indice, SimboloEntrada* s) {
+    SecaoEntrada* t = o.secoes.dados[o.tabela];
+    SecaoEntrada* nomes = o.secoes.dados[t.ligacao];
+    car* p = o.dados + t.pos + indice * 24;
+    s.nome = o.dados + nomes.pos + lerNumero(p, 4);
+    s.vinculo = (int)(lerNumero(p + 4, 1) >> 4);
+    s.secao = (int)lerNumero(p + 6, 2);
+    s.valor = lerNumero(p + 8, 8);
+}

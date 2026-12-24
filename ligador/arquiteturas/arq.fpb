@@ -1,0 +1,12 @@
+// ligador/arquiteturas/arq.fpb
+#classe ArquiteturaLigacao {
+    // e_machine aceito
+    int numeroMaquina() {
+        retorne 0;
+    }
+
+    // "alvo" = símbolo + adendo, "p" = endereço de "onde". 1 = feito, 0 = tipo sem suporte, -1 = longe demais
+    int relocar(int tipo, car* onde, longo alvo, longo p) {
+        retorne 0;
+    }
+}

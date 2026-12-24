@@ -1,0 +1,36 @@
+// ligador/fpb-ld.fpb
+#incluir "~impressao.fpb"
+#incluir "nucleo/ligacao.fpb"
+#incluir "arquiteturas/arq_arm64.fpb"
+#incluir "formatos/executavel.fpb"
+
+nulo inicio(int argc, car** argv) {
+    car* saida = "a.out";
+    car* entrada = "inicio";
+    Ligacao l;
+    l.enderecoTexto = 0x401000;
+    l.arq = novo LigacaoARM64;
+    por(int i = 1; i < argc; i++) {
+        car* a = argv[i];
+        se(texcomp(a, "-o") && i + 1 < argc) {
+            saida = argv[++i];
+        } senao se(texcomp(a, "-e") && i + 1 < argc) {
+            entrada = argv[++i];
+        } senao se(texcomp(a, "-Ttext") && i + 1 < argc) {
+            l.enderecoTexto = Numeros.valorLongo(argv[++i], 0);
+        } senao se(texcomeca(a, "-Ttext=")) {
+            l.enderecoTexto = Numeros.valorLongo(a + 7, 0);
+        } senao se(texcomp(a, "-z") && i + 1 < argc) {
+            // "-z max-page-size=16384" do fpbc: os segmentos já são alinhados em 64 KB
+            i++;
+        } senao se(a[0] == '-') {
+            falharLigacao("opção sem suporte", a);
+        } senao {
+            l.ler(a);
+        }
+    }
+    se(l.objetos.tam == 0) falharLigacao("uso", "fpb-ld entrada.o... [-o saida] [-e simbolo] [-Ttext endereco]");
+    l.definirGlobais();
+    l.posicionar();
+    gravarExecutavel(l, saida, entrada);
+}

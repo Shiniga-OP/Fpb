@@ -118,11 +118,6 @@
         }
         se(texcomp(m, "stp")) retorne par(ins, falso);
         se(texcomp(m, "ldp")) retorne par(ins, verdade);
-        car* origem = op(ins, 1);
-        se(texcomp(m, "ldr") && origem[0] == '=') {
-            se(!lerRegistrador(op(ins, 0), d) || !d.largo) retorne falha(ins, "registrador inválido em");
-            retorne referencia(ins, pularEspacos(origem + 1), TipoRemendo.ENDERECO21, 0x10000000L | d.num);
-        }
         se(texcomp(m, "str") || texcomp(m, "strb") || texcomp(m, "strh") || texcomp(m, "ldr") || texcomp(m, "ldrb") ||
         texcomp(m, "ldrh") || texcomp(m, "ldrsb") || texcomp(m, "ldrsh")) retorne acesso(ins);
 
@@ -268,7 +263,7 @@
         bool scvtf = texcomp(m, "scvtf");
         bool fcvtzs = texcomp(m, "fcvtzs");
         bool fcvt = texcomp(m, "fcvt");
-        se(!fmov && !fcmp && !scvtf && !fcvtzs && !fcvt) retorne -1L;
+        se(!fmov && !fcmp && !scvtf && !fcvtzs && !fcvt) retorne sistema(ins);
 
         Registrador d;
         Registrador n;
@@ -290,6 +285,50 @@
         retorne falha(ins, "operandos sem suporte em");
     }
 
+    longo sistema(Instrucao* ins) {
+        car* m = ins.nome;
+        se(texcomp(m, "nop")) retorne 0xD503201FL;
+        se(texcomp(m, "wfe")) retorne 0xD503205FL;
+        se(texcomp(m, "wfi")) retorne 0xD503207FL;
+        se(texcomp(m, "sev")) retorne 0xD503209FL;
+        se(texcomp(m, "sevl")) retorne 0xD50320BFL;
+        se(texcomp(m, "isb")) retorne 0xD5033FDFL;
+        se(texcomp(m, "eret")) retorne 0xD69F03E0L;
+        se(texcomp(m, "dsb") || texcomp(m, "dmb")) {
+            int alcance = codigoBarreira(op(ins, 0));
+            se(alcance < 0) retorne falha(ins, "alcance inválido em");
+            longo base = texcomp(m, "dsb") ? 0xD503309FL : 0xD50330BFL;
+            retorne base | (alcance << 8);
+        }
+        se(texcomp(m, "tlbi")) {
+            se(texcomp(op(ins, 0), "vmalle1")) retorne 0xD508871FL;
+            se(texcomp(op(ins, 0), "vmalle1is")) retorne 0xD508831FL;
+            se(texcomp(op(ins, 0), "alle2")) retorne 0xD50C871FL;
+            retorne falha(ins, "operação sem suporte em");
+        }
+        se(texcomp(m, "ic")) {
+            se(texcomp(op(ins, 0), "iallu")) retorne 0xD508751FL;
+            se(texcomp(op(ins, 0), "ialluis")) retorne 0xD508711FL;
+            retorne falha(ins, "operação sem suporte em");
+        }
+        se(texcomp(m, "hvc") || texcomp(m, "smc") || texcomp(m, "brk")) {
+            longo[1] v;
+            se(!lerImediato(op(ins, 0), v) || v[0] < 0 || v[0] > 0xFFFF) retorne falha(ins, "imediato inválido em");
+            longo base = 0xD4200000L;
+            se(texcomp(m, "hvc")) base = 0xD4000002L;
+            se(texcomp(m, "smc")) base = 0xD4000003L;
+            retorne base | (v[0] << 5);
+        }
+        bool ler = texcomp(m, "mrs");
+        se(!ler && !texcomp(m, "msr")) retorne -1L;
+        Registrador t;
+        se(!lerRegistrador(op(ins, ler ? 0 : 1), t) || !t.largo || t.sp) retorne falha(ins, "registrador inválido em");
+        longo campos = codigoRegistradorSistema(op(ins, ler ? 1 : 0));
+        se(campos < 0) retorne falha(ins, "registrador de sistema desconhecido em");
+        longo base = ler ? 0xD5380000L : 0xD5180000L;
+        retorne base | campos | t.num;
+    }
+
     // "[base]", "[base, #pos]" ou "[base, #pos]!". Corta o texto no lugar
     bool lerEndereco(car* t, Endereco* e) {
         se(t[0] != '[') retorne falso;
@@ -299,20 +338,29 @@
         t[fim] = 0;
         partes.limpar();
         separarOperandos(pularEspacos(t + 1), partes);
-        se(partes.tam < 1 || partes.tam > 2) retorne falso;
+        se(partes.tam < 1 || partes.tam > 3) retorne falso;
         Registrador r;
         se(!lerRegistrador(partes.dados[0], r) || !r.largo) retorne falso;
         e.base = r.num;
         e.pos = 0;
         e.alvo = nulo;
+        e.indice = -1;
+        e.desl = 0;
+        e.temDesl = partes.tam == 3;
         se(partes.tam == 1) retorne verdade;
         car* segundo = partes.dados[1];
         se(texcomeca(segundo, ":got_lo12:")) {
             e.alvo = segundo + 10;
             retorne verdade;
         }
+        se(lerRegistrador(segundo, r)) {
+            se(!r.largo || r.sp) retorne falso;
+            e.indice = r.num;
+            se(e.temDesl) e.desl = lerDeslocamento(partes.dados[2]);
+            retorne e.desl >= 0;
+        }
         longo[1] v;
-        se(!lerImediato(partes.dados[1], v)) retorne falso;
+        se(partes.tam != 2 || !lerImediato(segundo, v)) retorne falso;
         e.pos = v[0];
         retorne verdade;
     }
@@ -321,7 +369,7 @@
         car* m = ins.nome;
         Registrador t;
         Endereco e;
-        se(!lerRegistrador(op(ins, 0), t) || !lerEndereco(op(ins, 1), e) || e.pre || ins.operandos.tam > 2)
+        se(!lerRegistrador(op(ins, 0), t) || !lerEndereco(op(ins, 1), e) || ins.operandos.tam > 3)
             retorne falha(ins, "operandos sem suporte em");
         se(e.alvo != nulo) {
             se(!texcomp(m, "ldr") || !t.largo) retorne falha(ins, ":got_lo12: só em ldr de 64 bits, veio");
@@ -336,15 +384,36 @@
         se(largura == 8) base = 0xF9000000L;
         se(texcomeca(m, "ldrs")) base = base | (t.largo ? 0x00800000L : 0x00C00000L);
         senao se(texcomeca(m, "ldr")) base = base | 0x00400000L;
-        se(e.pos < 0 || e.pos % largura != 0 || e.pos / largura > 4095) retorne falha(ins, "posição fora do alcance em");
-        retorne base | ((e.pos / largura) << 10) | (e.base << 5) | t.num;
+        longo regs = (e.base << 5) | t.num;
+        // as formas abaixo têm o bit 24 zerado
+        longo outra = base ^ 0x01000000L;
+        bool pos = ins.operandos.tam == 3;
+        se(e.indice >= 0) {
+            longo escala = 0;
+            se(largura == 2) escala = 1;
+            se(largura == 4) escala = 2;
+            se(largura == 8) escala = 3;
+            se(e.pre || pos || (e.desl != 0 && e.desl != escala)) retorne falha(ins, "índice inválido em");
+            longo marca = e.temDesl && e.desl == escala ? 0x1000L : 0L;
+            retorne outra | 0x00206800L | (e.indice << 16) | marca | regs;
+        }
+        longo[1] v;
+        v[0] = e.pos;
+        se(pos && (e.pre || e.pos != 0 || !lerImediato(op(ins, 2), v))) retorne falha(ins, "operandos sem suporte em");
+        bool atualiza = e.pre || pos;
+        se(!atualiza && v[0] >= 0 && v[0] % largura == 0 && v[0] / largura <= 4095)
+            retorne base | ((v[0] / largura) << 10) | regs;
+        se(v[0] < -256 || v[0] > 255) retorne falha(ins, "posição fora do alcance em");
+        longo modo = 0;
+        se(atualiza) modo = e.pre ? 0xC00L : 0x400L;
+        retorne outra | ((v[0] & 511) << 12) | modo | regs;
     }
 
     longo par(Instrucao* ins, bool carregar) {
         Registrador a;
         Registrador b;
         Endereco e;
-        se(!lerRegistrador(op(ins, 0), a) || !lerRegistrador(op(ins, 1), b) || !lerEndereco(op(ins, 2), e) || e.alvo != nulo)
+        se(!lerRegistrador(op(ins, 0), a) || !lerRegistrador(op(ins, 1), b) || !lerEndereco(op(ins, 2), e) || e.alvo != nulo || e.indice >= 0)
             retorne falha(ins, "operandos inválidos em");
         bool pos = ins.operandos.tam == 4;
         longo[1] v;

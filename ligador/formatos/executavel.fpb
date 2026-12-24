@@ -1,0 +1,61 @@
+// ligador/formatos/executavel.fpb
+// executável ELF64 estático
+#incluir "~arquivos.fpb"
+#incluir "~mem.fpb"
+#incluir "../nucleo/ligacao.fpb"
+
+nulo gravarNumero(car* p, longo valor, int largura) {
+    por(int i = 0; i < largura; i++) p[i] = (car)(valor >> (i * 8));
+}
+
+// PT_LOAD
+nulo gravarSegmento(car* p, int permissoes, longo pos, longo endereco, longo tamArquivo, longo tamMemoria) {
+    gravarNumero(p, 1, 4);
+    gravarNumero(p + 4, permissoes, 4);
+    gravarNumero(p + 8, pos, 8);
+    gravarNumero(p + 16, endereco, 8);
+    gravarNumero(p + 24, endereco, 8);
+    gravarNumero(p + 32, tamArquivo, 8);
+    gravarNumero(p + 40, tamMemoria, 8);
+    gravarNumero(p + 48, PAGINA, 8);
+}
+
+nulo gravarExecutavel(Ligacao* l, car* caminho, car* entrada) {
+    longo tam = l.fimDados;
+    car* imagem = (car*)malocar(tam);
+    por(Objeto* o : l.objetos) {
+        por(SecaoEntrada* s : o.secoes) {
+            se(s.classe >= 0 && s.classe < 3) mcopiar(imagem + s.posSaida, o.dados + s.pos, s.tam);
+        }
+    }
+    l.relocar(imagem);
+
+    imagem[0] = 127;
+    imagem[1] = 'E';
+    imagem[2] = 'L';
+    imagem[3] = 'F';
+    imagem[4] = 2;
+    imagem[5] = 1;
+    imagem[6] = 1;
+    gravarNumero(imagem + 16, 2, 2);
+    gravarNumero(imagem + 18, l.arq.numeroMaquina(), 2);
+    gravarNumero(imagem + 20, 1, 4);
+    gravarNumero(imagem + 24, l.enderecoGlobal(entrada), 8);
+    gravarNumero(imagem + 32, 64, 8);
+    gravarNumero(imagem + 52, 64, 2);
+    gravarNumero(imagem + 54, 56, 2);
+    int segmentos = l.tamMemoria > 0 ? 2 : 1;
+    gravarNumero(imagem + 56, segmentos, 2);
+    longo tamTexto = l.fimTexto - l.posTexto;
+    gravarSegmento(imagem + 64, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
+    se(segmentos == 2) gravarSegmento(imagem + 120, 6, l.posDados, l.enderecoDados, l.fimDados - l.posDados, l.tamMemoria);
+
+    // apaga antes pra permissão 493(0755) valer
+    Arquivo.remover(caminho);
+    int ad = #chamada_sistema ABRIR, -100, caminho, 577, 493;
+    se(ad < 0) falharLigacao("não criou", caminho);
+    Arquivo a;
+    a.ad = ad;
+    se(!a.escrever(imagem, tam)) falharLigacao("não gravou", caminho);
+    a.fechar();
+}

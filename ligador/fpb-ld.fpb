@@ -6,8 +6,28 @@
 #incluir "formatos/executavel.fpb"
 #incluir "formatos/dinamico.fpb"
 
+estatico final car* versao = "0.0.1";
+
+#se(__ARM64__)
+    #macro ARQ "arm64" #macrofim
+#senaose(__ARM32__)
+    #macro ARQ "arm32" #macrofim
+#sefim
+
+#se(__ANDROID__)
+    #macro SIS ARQ + "-android" #macrofim
+#senaose(__LINUX__)
+    #macro SIS ARQ + "-linux" #macrofim
+#sefim
+
+nulo imprimirInfo() {
+    escrever("FPB-LD — Fácil Programação Baixo nível Ligador eDitor\n");
+    escreverf("Versão: %t\n", versao);
+    escreverf("Formato: %t\n", SIS);
+}
+
 nulo inicio(int argc, car** argv) {
-    car* saida = "a.out";
+    car* saida = "a.o";
     car* entrada = "inicio";
     longo enderecoTexto = 0x401000;
     bool pie = falso;
@@ -40,13 +60,16 @@ nulo inicio(int argc, car** argv) {
             l.pastas.add(a + 2);
         } senao se(texcomeca(a, "-l")) {
             l.bibliotecas.add(a + 2);
+        } senao se(texcomeca(a, "-v")) {
+            imprimirInfo();
+            retorne;
         } senao se(a[0] == '-') {
             falharLigacao("opção sem suporte", a);
         } senao {
             arquivos.add(a);
         }
     }
-    se(arquivos.tam == 0) falharLigacao("uso", "fpb-ld entrada.o... [-s saida] [-e simbolo] [-pie] [-so|-bibli] [-lnome]");
+    se(arquivos.tam == 0) falharLigacao("uso", "fpb-ld [-v informações de veesarsão] entrada.o... [-s saida] [-e simbolo] [-pie] [-so|-bibli] [-lnome]");
     // a arquitetura vem do primeiro objeto
     Objeto* primeiro = lerObjeto(arquivos.dados[0]);
     se(primeiro.maquina == 40) l.arq = novo LigacaoARM32;

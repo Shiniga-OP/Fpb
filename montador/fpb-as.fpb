@@ -6,14 +6,35 @@
 #incluir "arquiteturas/arm32/arm32.fpb"
 #incluir "formatos/elf.fpb"
 
+estatico final car* versao = "0.0.1";
+
+#se(__ARM64__)
+    #macro ARQ "arm64" #macrofim
+#senaose(__ARM32__)
+    #macro ARQ "arm32" #macrofim
+#sefim
+
+#se(__ANDROID__)
+    #macro SIS ARQ + "-android" #macrofim
+#senaose(__LINUX__)
+    #macro SIS ARQ + "-linux" #macrofim
+#sefim
+
+nulo imprimirInfo() {
+    escrever("FPB-AS — Fácil Programação Baixo nível ASsembler\n");
+    escreverf("Versão: %t\n", versao);
+    escreverf("Formato: %t\n", SIS);
+}
+
 nulo inicio(int argc, car** argv) {
     se(argc < 2) {
-        escreverlErro("uso: fpb-as entrada.asm [-s saida.o]");
+        escreverlErro("uso: fpb-as [-v informações de versão] entrada.asm [-s saida.o]");
         sair(1);
     }
     car* destino = "a.o";
     por(int i = 2; i + 1 < argc; i++) {
         se(texcomp(argv[i], "-s")) destino = argv[i + 1];
+        senao se(texcomp(argv[i], "-v")) imprimirInfo();
     }
     car* fonte = Arquivo.lerTudo(argv[1], nulo);
     se(fonte == nulo) {

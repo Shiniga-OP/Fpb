@@ -5,6 +5,9 @@ direcionando ela para o caminho onde a pasta
 
 Exemplo:
 
-FPB_RAIZ=/casa/fpb/biblis/
+export FPB_RAIZ=/casa/fpb/biblis/
 
-AS e LD da GNU necessários para o funcionamento do compilador.
+o fpb-as e o fpb-ld precisam estar disponíveis no ambiente como ferramentas.
+Colocar onde se acessa binários comuns.
+
+Por enqunanto o compilador só funciona em Linux ARM64 e ARM32

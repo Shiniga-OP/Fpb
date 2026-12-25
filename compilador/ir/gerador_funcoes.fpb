@@ -257,7 +257,7 @@ nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir, bool descar
     iniciarInternosZerados = falso;
     ctx.variaveisLocais.iniciar(funcao.parametros.tam + pos);
     se(devolveEspaco) {
-        f.parametrosLargura.add(8);
+        f.parametrosLargura.add(larguraPonteiro);
         f.parametrosFlutuante.add(falso);
     }
     por(int i = 0; i < funcao.parametros.tam; i++) {

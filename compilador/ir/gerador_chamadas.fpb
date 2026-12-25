@@ -98,11 +98,11 @@ bool GeradorIR.obterInterface(ArgumentoIR* receptor, int pos, car* nomeFuncao, V
     ArgumentoIR funcao = lerPosTabela(@tabela, pos, saida, ctx);
     int slot = ctx.variaveisLocais.proximoSlot++;
     reservarNoFrame(8, slot, saida);
-    ArgumentoIR buffer = argumentoSlotLargura(slot, 8);
-    buffer.larguraElemento = 8;
+    ArgumentoIR buffer = argumentoSlotLargura(slot, larguraPonteiro);
+    buffer.larguraElemento = larguraPonteiro;
     buffer.elementoSinalizado = verdade;
     ArgumentoIR zero = imediatoInt(0);
-    zero.larguraBytes = 8;
+    zero.larguraBytes = larguraPonteiro;
     ArgumentoIR indice = imediatoInt(0);
     empurrarEscritaIndexada(saida, buffer, indice, zero);
 
@@ -147,7 +147,7 @@ nulo GeradorIR.chamarFuncao(car* nome, ArgumentoIR* receptor, Vetor<Expressao>* 
 
 // chamada por uma variável que guarda o endereço de uma função
 nulo GeradorIR.chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos, ArgumentoIR* resultado, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    se(alvo.larguraBytes != 8) falhar("Só um endereço de 8 bytes pode ser chamado como função");
+    se(alvo.larguraBytes < larguraPonteiro) falhar("Só um endereço pode ser chamado como função");
     ComandoIR comando;
     comando.tipo = ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO;
     comando.chamadaFuncaoUsuario = novo InstrucaoChamadaFuncaoUsuario;
@@ -162,8 +162,9 @@ nulo GeradorIR.chamarPorVariavel(ArgumentoIR* alvo, Vetor<Expressao>* argumentos
         int slot = ctx.variaveisLocais.proximoSlot++;
         comando.chamadaFuncaoUsuario.capturaResultado = verdade;
         comando.chamadaFuncaoUsuario.slotDestino = slot;
-        comando.chamadaFuncaoUsuario.resultadoLargura = 8;
-        resultado[0] = argumentoSlotLargura(slot, 8);
+        // sem declaração não há tipo de retorno: vale a largura de um ponteiro
+        comando.chamadaFuncaoUsuario.resultadoLargura = larguraPonteiro;
+        resultado[0] = argumentoSlotLargura(slot, larguraPonteiro);
     }
     saida.addMover(comando);
 }
@@ -255,6 +256,8 @@ nulo GeradorIR.resolverArgumentosComReceptor(car* nome, ArgumentoIR* receptor, V
                 empurrarReatribuicao(saida, slot, arg, 8);
                 arg = argumentoSlot(slot, p.tipo);
             }
+            // longo num parâmetro menor: fica a parte baixa(a AAPCS depende da largura)
+            se(arg.tipo == ArgumentoIR.Tipo.REGISTRADOR && arg.larguraBytes > largura) arg.larguraBytes = largura;
         }
         destino.add(arg);
     }
@@ -265,7 +268,7 @@ nulo GeradorIR.resolverArgumentosComReceptor(car* nome, ArgumentoIR* receptor, V
     se(extras < 0) falhar("Faltam argumentos em '%t'", nome);
     int slot = ctx.variaveisLocais.proximoSlot++;
     reservarNoFrame(extras * 8, slot, saida);
-    ArgumentoIR pacote = argumentoSlotLargura(slot, 8);
+    ArgumentoIR pacote = argumentoSlotLargura(slot, larguraPonteiro);
     pacote.larguraElemento = 8;
     pacote.elementoSinalizado = verdade;
     por(int i = 0; i < extras; i++) {
@@ -315,11 +318,11 @@ ArgumentoIR GeradorIR.resolverChamadaFuncaoComoValor(Expressao* expressao, Vetor
 ArgumentoIR GeradorIR.lerPosTabela(ArgumentoIR* base, int pos, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
     ArgumentoIR ponteiro = base[0];
-    ponteiro.larguraElemento = 8;
+    ponteiro.larguraElemento = larguraPonteiro;
     empurrarLeituraIndexada(saida, slot, ponteiro, imediatoInt(pos));
-    ArgumentoIR lido = argumentoSlotLargura(slot, 8);
+    ArgumentoIR lido = argumentoSlotLargura(slot, larguraPonteiro);
     lido.ehPonteiro = verdade;
-    lido.larguraElemento = 8;
+    lido.larguraElemento = larguraPonteiro;
     retorne lido;
 }
 

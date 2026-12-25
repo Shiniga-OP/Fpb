@@ -1,0 +1,516 @@
+// compilador/arquiteturas/arm32/arm32_programa.fpb
+#incluir "arm32.fpb"
+
+// chamada de sistema do Linux/ARM EABI: número em r7, argumentos em r0..r5
+int ARM32.numSistema(int id) {
+    escolher(id) {
+        caso ChamadaSistemaId.ESCREVER: retorne 4;
+        caso ChamadaSistemaId.SAIR: retorne 1;
+        caso ChamadaSistemaId.ALOCAR: retorne 192;
+        caso ChamadaSistemaId.LIBERAR: retorne 91;
+        caso ChamadaSistemaId.ALEATORIO: retorne 384;
+        caso ChamadaSistemaId.ABRIR: retorne 322;
+        caso ChamadaSistemaId.FECHAR: retorne 6;
+        caso ChamadaSistemaId.LER: retorne 3;
+        caso ChamadaSistemaId.POSICIONAR: retorne 19;
+        caso ChamadaSistemaId.CLONE: retorne 120;
+        caso ChamadaSistemaId.FUTEX: retorne 240;
+        caso ChamadaSistemaId.SAIR_GRUPO: retorne 248;
+        caso ChamadaSistemaId.RELOGIO: retorne 263;
+        caso ChamadaSistemaId.DORMIR: retorne 162;
+        caso ChamadaSistemaId.PID: retorne 20;
+        caso ChamadaSistemaId.TID: retorne 224;
+        caso ChamadaSistemaId.CEDER: retorne 158;
+        caso ChamadaSistemaId.EXECUTAR: retorne 11;
+        caso ChamadaSistemaId.ESPERAR: retorne 114;
+        caso ChamadaSistemaId.CANO: retorne 359;
+        caso ChamadaSistemaId.DUPLICAR: retorne 358;
+        caso ChamadaSistemaId.REMOVER: retorne 328;
+        caso ChamadaSistemaId.LER_LINK: retorne 332;
+        caso ChamadaSistemaId.PASTA_ATUAL: retorne 183;
+        caso ChamadaSistemaId.CRIAR_PASTA: retorne 323;
+        caso ChamadaSistemaId.CONTROLAR: retorne 54;
+    }
+    falhar("Arquitetura ARM32: chamada de sistema sem mapeamento");
+    retorne 0;
+}
+
+nulo ARM32.sistema(Acumulador* s, InstrucaoChamadaSistemaCrua* i) {
+    car*[] regs = { "r0", "r1", "r2", "r3", "r4", "r5" };
+    int total = i.argumentos.tam;
+    se(total - 1 > 6) falhar("Arquitetura ARM32: #chamada_sistema aceita no máximo 6 argumentos posicionais");
+    ArgumentoIR* id = i.argumentos.dados;
+    se(id.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("Arquitetura ARM32: o ID da #chamada_sistema precisa ser um valor imediato (int)");
+    por(int a = 1; a < total; a++) carregar(s, i.argumentos.dados + a, regs[a - 1], nulo);
+    s.addf("mov r7, #%i\nsvc #0\n", numSistema((int)id.imediato));
+    se(i.capturaResultado) {
+        // o mmap devolve endereço: não estende o sinal
+        s.add_tex((int)id.imediato == ChamadaSistemaId.ALOCAR ? "mov r1, #0\n" : "asr r1, r0, #31\n");
+        gravar(s, i.slotDestino, 8);
+    }
+}
+
+estatico car*[] ARM32_ARGS = { "r0", "r1", "r2", "r3" };
+
+// AAPCS: posição do próximo argumento. Abaixo de 16 é r0..r3, o resto é pilha. 64 bits começa em múltiplo de 8
+int posArgumento32(int* total, int largura) {
+    int tam = largura == 8 ? 8 : 4;
+    int pos = (total[0] + tam - 1) & -tam;
+    total[0] = pos + tam;
+    retorne pos;
+}
+
+// nulo se é externa
+FuncaoIR* ARM32.buscarFuncao(car* nome) {
+    por(int i = 0; i < programaAtual.funcoes.tam; i++) {
+        FuncaoIR* f = programaAtual.funcoes.dados + i;
+        se(texcomp(f.nome.dados, nome)) retorne f;
+    }
+    retorne nulo;
+}
+
+nulo ARM32.chamada(Acumulador* s, InstrucaoChamadaFuncaoUsuario* i) {
+    FuncaoIR* alvo = nulo;
+    se(!i.indireta) alvo = buscarFuncao(i.nome.dados);
+    // primeiro a pilha, que usa r0:r1 de rascunho, depois os registradores
+    por(int passo = 0; passo < 2; passo++) {
+        int total = 0;
+        por(int a = 0; a < i.argumentos.tam; a++) {
+            ArgumentoIR* arg = i.argumentos.dados + a;
+            int largura = arg.larguraBytes;
+            se(alvo != nulo && a < alvo.parametrosLargura.tam) largura = alvo.parametrosLargura.dados[a];
+            int pos = posArgumento32(@total, largura);
+            se(passo == 0 && pos >= 16) {
+                car* alto = nulo;
+                se(largura == 8) alto = "r1";
+                carregar(s, arg, "r0", alto);
+                memoria(s, "str", "r0", pos - 16, 4095);
+                se(largura == 8) memoria(s, "str", "r1", pos - 12, 4095);
+            } senao se(passo == 1 && pos < 16) {
+                car* alto = nulo;
+                se(largura == 8) alto = ARM32_ARGS[pos / 4 + 1];
+                carregar(s, arg, ARM32_ARGS[pos / 4], alto);
+            }
+        }
+    }
+    se(i.indireta) {
+        longo pos = baseSlots + i.enderecoAlvo.registrador * 16;
+        int r = registradorNua(i.enderecoAlvo.registrador);
+        se(r >= 0) s.addf("blx %t\n", ARM32_NUA[r]);
+        senao {
+            memoria(s, "ldr", "r12", pos, 4095);
+            s.add_tex("blx r12\n");
+        }
+    } senao {
+        s.addf("bl %t\n", i.nome.dados);
+    }
+    se(i.capturaResultado) gravar(s, i.slotDestino, i.resultadoLargura);
+}
+
+nulo ARM32.retorno(Acumulador* s, InstrucaoRetorne* i) {
+    se(i.temValor) carregar(s, i.valor, "r0", "r1");
+    se(funcaoAtual.ehInicio && !funcaoAtual.ehNua) {
+        se(!i.temValor) s.add_tex("mov r0, #0\n");
+        s.addf("mov r7, #%i\nsvc #0\n\n", numSistema(ChamadaSistemaId.SAIR_GRUPO));
+        retorne;
+    }
+    s.addf("b _fim_%t\n\n", funcaoAtual.nome.dados);
+}
+
+// contexto de um "tentar": 0 anterior, 8 sp, 12 r11, 16 endereço do "pegar"
+nulo ARM32.excecao(Acumulador* s, ComandoIR* c) {
+    se(c.tipo == ComandoIR.Tipo.LANCAR) {
+        int id = contadorRotulos++;
+        carregar(s, c.instrucaoLancar.valor, "r0", "r1");
+        endereco(s, "r2", "_excecao_atual");
+        s.add_tex("str r0, [r2]\nstr r1, [r2, #4]\n");
+        endereco(s, "r2", "_excecao_topo");
+        s.addf("ldr r3, [r2]\ncmp r3, #0\nbne _lancar_ok_%i\n", id);
+        s.addf("mov r0, #1\nmov r7, #%i\nsvc #0\n_lancar_ok_%i:\n", numSistema(ChamadaSistemaId.SAIR_GRUPO), id);
+        s.add_tex("ldr r0, [r3]\nstr r0, [r2]\nldr sp, [r3, #8]\nldr r11, [r3, #12]\nldr r0, [r3, #16]\nbx r0\n\n");
+        retorne;
+    }
+    InstrucaoTentar* t = c.instrucaoTentar;
+    escolher(c.tipo) {
+        caso ComandoIR.Tipo.TENTAR_ENTRAR:
+            somarSp(s, "r0", baseArrays + t.posContexto);
+            endereco(s, "r2", "_excecao_topo");
+            s.add_tex("ldr r1, [r2]\nstr r1, [r0]\nstr r0, [r2]\nmov r1, sp\nstr r1, [r0, #8]\nstr r11, [r0, #12]\n");
+            s.addf("movw r1, #:lower16:_tentar_pegar_%i\nmovt r1, #:upper16:_tentar_pegar_%i\nstr r1, [r0, #16]\n", t.id, t.id);
+        caso ComandoIR.Tipo.TENTAR_PEGAR:
+            s.addf("_tentar_pegar_%i:\n", t.id);
+            endereco(s, "r2", "_excecao_atual");
+            s.add_tex("ldr r0, [r2]\nldr r1, [r2, #4]\n");
+            gravar(s, t.slotDestino, 8);
+        caso ComandoIR.Tipo.TENTAR_FIM:
+            s.addf("_tentar_fim_%i:\n\n", t.id);
+        senao:
+            // TENTAR_SAIR e saída antecipada: topo = contexto.anterior
+            somarSp(s, "r0", baseArrays + t.posContexto);
+            endereco(s, "r2", "_excecao_topo");
+            s.add_tex("ldr r1, [r0]\nstr r1, [r2]\n");
+            se(c.tipo == ComandoIR.Tipo.TENTAR_SAIR) s.addf("b _tentar_fim_%i\n\n", t.id);
+    }
+}
+
+nulo ARM32.crua(Acumulador* s, InstrucaoCrua* i) {
+    car* texto = nulo;
+    escolher(i.id) {
+        caso InstrucaoId.ESPERAR_INT: texto = "wfi\n";
+        caso InstrucaoId.ESPERAR_EVENTO: texto = "wfe\n";
+        caso InstrucaoId.SINALIZAR_EVENTO: texto = "sev\n";
+        caso InstrucaoId.NADA: texto = "nop\n";
+        caso InstrucaoId.BARREIRA_INST: texto = "isb\n";
+        caso InstrucaoId.BARREIRA_DADOS: texto = "dsb sy\n";
+        caso InstrucaoId.BARREIRA_MEM: texto = "dmb sy\n";
+        caso InstrucaoId.SIS_CHAMADA: texto = "svc #0\n";
+        caso InstrucaoId.HIP_CHAMADA: texto = "hvc #0\n";
+        caso InstrucaoId.SEG_CHAMADA: texto = "smc #0\n";
+        caso InstrucaoId.LIMPAR_TLB: texto = "mov r0, #0\ndsb sy\nmcr p15, 0, r0, c8, c7, 0\ndsb sy\nisb\n";
+        caso InstrucaoId.LIMPAR_ICACHE: texto = "mov r0, #0\nmcr p15, 0, r0, c7, c5, 0\nmcr p15, 0, r0, c7, c5, 6\ndsb sy\nisb\n";
+        caso InstrucaoId.SAIR_EXCECAO:
+            enderecoDoNucleo(s, "_elr_el1");
+            s.add_tex("ldr lr, [r3]\n");
+            enderecoDoNucleo(s, "_spsr_el1");
+            texto = "ldr r12, [r3]\nmsr spsr_cxsf, r12\nmovs pc, lr\n";
+        senao: falhar("Arquitetura ARM32: instrução ainda sem suporte");
+    }
+    s.add_tex(texto);
+}
+
+// r3 = posição deste núcleo(até 8) em "simbolo". Usa r2
+// o ARMv7 não tem ELR_EL1 nem SPSR_EL1: são guardados na memória, um por núcleo
+nulo ARM32.enderecoDoNucleo(Acumulador* s, car* simbolo) {
+    usaElr = verdade;
+    s.add_tex("mrc p15, 0, r2, c0, c0, 5\nand r2, r2, #7\nlsl r2, r2, #2\n");
+    endereco(s, "r3", simbolo);
+    s.add_tex("add r3, r3, r2\n");
+}
+
+// os nomes de registrador são os abstratos(os do ARM64): aqui vira o equivalente do ARMv7
+nulo ARM32.registradorSistema(Acumulador* s, InstrucaoRegistradorSistema* g) {
+    bool escreve = g.escrever;
+    car* cp15 = nulo;
+    // 64 bits: mrrc/mcrr
+    car* par = nulo;
+    escolher(g.registrador) {
+        caso RegistradorSistemaId.TLS: cp15 = "p15, 0, r0, c13, c0, 3";
+        caso RegistradorSistemaId.MPIDR_EL1: cp15 = "p15, 0, r0, c0, c0, 5";
+        caso RegistradorSistemaId.VBAR_EL1: cp15 = "p15, 0, r0, c12, c0, 0";
+        caso RegistradorSistemaId.SCTLR_EL1: cp15 = "p15, 0, r0, c1, c0, 0";
+        caso RegistradorSistemaId.TCR_EL1: cp15 = "p15, 0, r0, c2, c0, 2";
+        caso RegistradorSistemaId.TTBR0_EL1: cp15 = "p15, 0, r0, c2, c0, 0";
+        caso RegistradorSistemaId.TTBR1_EL1: cp15 = "p15, 0, r0, c2, c0, 1";
+        caso RegistradorSistemaId.ESR_EL1: cp15 = "p15, 0, r0, c5, c0, 0";
+        caso RegistradorSistemaId.FAR_EL1: cp15 = "p15, 0, r0, c6, c0, 0";
+        caso RegistradorSistemaId.CNTFRQ_EL0: cp15 = "p15, 0, r0, c14, c0, 0";
+        caso RegistradorSistemaId.CNTP_CTL_EL0: cp15 = "p15, 0, r0, c14, c2, 1";
+        caso RegistradorSistemaId.CNTP_TVAL_EL0: cp15 = "p15, 0, r0, c14, c2, 0";
+        caso RegistradorSistemaId.CNTV_CTL_EL0: cp15 = "p15, 0, r0, c14, c3, 1";
+        caso RegistradorSistemaId.CNTV_TVAL_EL0: cp15 = "p15, 0, r0, c14, c3, 0";
+        caso RegistradorSistemaId.HCR_EL2: cp15 = "p15, 4, r0, c1, c1, 0";
+        caso RegistradorSistemaId.CNTHCTL_EL2: cp15 = "p15, 4, r0, c14, c1, 0";
+        caso RegistradorSistemaId.CNTVCT_EL0: par = "p15, 1, r0, r1, c14";
+        caso RegistradorSistemaId.CNTP_CVAL_EL0: par = "p15, 2, r0, r1, c14";
+        caso RegistradorSistemaId.CNTV_CVAL_EL0: par = "p15, 3, r0, r1, c14";
+        caso RegistradorSistemaId.CNTVOFF_EL2: par = "p15, 4, r0, r1, c14";
+    }
+    se(escreve) carregar(s, g.valor, "r0", "r1");
+    se(cp15 != nulo) {
+        car* op = "mrc";
+        se(escreve) op = "mcr";
+        s.addf("%t %t\n", op, cp15);
+        se(escreve) s.add_tex("isb\n");
+        senao s.add_tex("mov r1, #0\n");
+    } senao se(par != nulo) {
+        car* op = "mrrc";
+        se(escreve) op = "mcrr";
+        s.addf("%t %t\n", op, par);
+        se(escreve) s.add_tex("isb\n");
+    } senao {
+        escolher(g.registrador) {
+            caso RegistradorSistemaId.SP:
+                se(escreve) s.add_tex("mov sp, r0\n");
+                senao s.add_tex("mov r0, sp\n");
+            caso RegistradorSistemaId.SP_EL0:
+                // a pilha do modo usuário é a mesma do modo sistema. Só vale a partir do modo SVC
+                se(escreve) s.add_tex("cps #31\nmov sp, r0\ncps #19\n");
+                senao s.add_tex("cps #31\nmov r0, sp\ncps #19\n");
+            caso RegistradorSistemaId.DAIF:
+                // A, I e F ficam nos mesmos bits do CPSR(8, 7 e 6)
+                se(escreve) s.add_tex("mrs r1, cpsr\nbic r1, r1, #448\nand r0, r0, #448\norr r1, r1, r0\nmsr cpsr_cx, r1\n");
+                senao s.add_tex("mrs r0, cpsr\nand r0, r0, #448\n");
+            caso RegistradorSistemaId.EL_ATUAL:
+                se(escreve) falhar("Arquitetura ARM32: EL_ATUAL é só de leitura");
+                int id = contadorRotulos++;
+                s.addf("mrs r2, cpsr\nand r2, r2, #31\nmov r0, #0\ncmp r2, #16\nbeq _nivel_%i\n", id);
+                s.addf("mov r0, #4\ncmp r2, #26\nbne _nivel_%i\nmov r0, #8\n_nivel_%i:\n", id, id);
+            caso RegistradorSistemaId.MAIR_EL1:
+                // MAIR0 é a parte baixa e MAIR1 a alta
+                se(escreve) s.add_tex("mcr p15, 0, r0, c10, c2, 0\nmcr p15, 0, r1, c10, c2, 1\nisb\n");
+                senao s.add_tex("mrc p15, 0, r0, c10, c2, 0\nmrc p15, 0, r1, c10, c2, 1\n");
+            caso RegistradorSistemaId.ELR_EL1:
+                enderecoDoNucleo(s, "_elr_el1");
+                se(escreve) s.add_tex("str r0, [r3]\n");
+                senao s.add_tex("ldr r0, [r3]\n");
+            caso RegistradorSistemaId.SPSR_EL1:
+                enderecoDoNucleo(s, "_spsr_el1");
+                se(escreve) s.add_tex("str r0, [r3]\n");
+                senao s.add_tex("ldr r0, [r3]\n");
+            caso RegistradorSistemaId.QUADRO_EXCECAO:
+                se(escreve || !funcaoAtual.ehExcecao) falhar("Arquitetura ARM32: QUADRO_EXCECAO só pode ser lido numa função @excecao");
+                s.add_tex("mov r0, r11\n");
+            senao:
+                falhar("Arquitetura ARM32: registrador de sistema sem equivalente no ARMv7");
+        }
+        bool umaPalavra = g.registrador != RegistradorSistemaId.MAIR_EL1;
+        se(!escreve && umaPalavra) s.add_tex("mov r1, #0\n");
+    }
+    se(!escreve) gravar(s, g.slotDestino, 8);
+}
+
+// o quadro fica na pilha do modo SVC: r0..r12, lr(o do usuário, se veio dele), endereço de retorno e SPSR(palavras de 4 bytes)
+// o endereço de retorno é corrigido pra valer o mesmo que o ELR do ARM64
+nulo ARM32.entradaExcecao(Acumulador* s) {
+    int id = contadorRotulos++;
+    // o modo de entrada vai pro TPIDRPRW, usando o lr que o "srsdb" já salvou
+    s.add_tex("srsdb sp!, #19\nmrs lr, cpsr\nand lr, lr, #31\nmcr p15, 0, lr, c13, c0, 4\ncps #19\n");
+    s.add_tex("push {r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, lr}\n");
+    s.addf("mrc p15, 0, r0, c13, c0, 4\nldr r1, [sp, #56]\ncmp r0, #19\nbeq _exc_pronto_%i\ncmp r0, #23\nbne _exc_quatro_%i\n", id, id);
+    // aborto: é de busca se o IFAR aponta pra instrução. Zera o IFAR pra não confundir o próximo aborto de dados
+    s.addf("sub r2, r1, #4\nmrc p15, 0, r3, c6, c0, 2\ncmp r2, r3\nbeq _exc_busca_%i\nsub r1, r1, #8\nb _exc_grava_%i\n", id, id);
+    s.addf("_exc_busca_%i:\nmov r3, #0\nmcr p15, 0, r3, c6, c0, 2\n_exc_quatro_%i:\nsub r1, r1, #4\n", id, id);
+    s.addf("_exc_grava_%i:\nstr r1, [sp, #56]\n_exc_pronto_%i:\n", id, id);
+    // veio do modo usuário: a posição 13 do quadro recebe o lr dele, no lugar do lr do SVC
+    s.addf("ldr r0, [sp, #60]\nand r0, r0, #15\ncmp r0, #0\nbne _exc_lr_%i\ncps #31\nmov r0, lr\ncps #19\nstr r0, [sp, #52]\n_exc_lr_%i:\n", id, id);
+    enderecoDoNucleo(s, "_elr_el1");
+    s.add_tex("ldr r0, [sp, #56]\nstr r0, [r3]\n");
+    enderecoDoNucleo(s, "_spsr_el1");
+    s.add_tex("ldr r0, [sp, #60]\nstr r0, [r3]\n");
+    s.add_tex("mov r11, sp\nbic sp, sp, #7\n");
+}
+
+nulo ARM32.emitirBloco(Acumulador* s, Vetor<ComandoIR>* bloco) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        escolher(c.tipo) {
+            caso ComandoIR.Tipo.CHAMADA_SISTEMA_CRUA: sistema(s, c.chamadaSistemaCrua);
+            caso ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO: chamada(s, c.chamadaFuncaoUsuario);
+            caso ComandoIR.Tipo.SE:
+                InstrucaoSe* x = c.instrucaoSe;
+                int id = contadorRotulos++;
+                car* alvo = x.temSenao ? "_se_senao" : "_se_fim";
+                saltoSeFalso(s, x.esquerda, x.direita, x.operador, alvo, id);
+                emitirBloco(s, x.entao);
+                se(x.temSenao) {
+                    s.addf("b _se_fim_%i\n_se_senao_%i:\n", id, id);
+                    emitirBloco(s, x.senaoCorpo);
+                }
+                s.addf("_se_fim_%i:\n", id);
+            caso ComandoIR.Tipo.ENQUANTO:
+                InstrucaoEnquanto* q = c.instrucaoEnquanto;
+                int laco = contadorRotulos++;
+                s.addf("_enquanto_topo_%i:\n", laco);
+                emitirBloco(s, q.comandosCondicao);
+                saltoSeFalso(s, q.esquerda, q.direita, q.operador, "_enquanto_fim", laco);
+                lacos.add(laco);
+                emitirBloco(s, q.corpo);
+                lacos.pop();
+                s.addf("_enquanto_continue_%i:\n", laco);
+                emitirBloco(s, q.passo);
+                s.addf("b _enquanto_topo_%i\n_enquanto_fim_%i:\n", laco, laco);
+            caso ComandoIR.Tipo.REATRIBUICAO:
+                InstrucaoReatribuicao* a = c.instrucaoReatribuicao;
+                carregar(s, a.valor, "r0", "r1");
+                gravar(s, a.slotDestino, a.larguraDestino);
+            caso ComandoIR.Tipo.OPERACAO_ARITMETICA: operacao(s, c.instrucaoOperacaoAritmetica);
+            caso ComandoIR.Tipo.LEITURA_INDEXADA:
+                InstrucaoLeituraIndexada* l = c.instrucaoLeituraIndexada;
+                int largura = l.ponteiro.larguraElemento;
+                carregar(s, l.ponteiro, "r0", nulo);
+                carregar(s, l.indice, "r2", nulo);
+                imediato(s, "r3", largura);
+                s.add_tex("mla r0, r2, r3, r0\n");
+                se(largura == 1) s.add_tex("ldrb r0, [r0]\n");
+                senao se(largura == 2) s.add_tex("ldrh r0, [r0]\n");
+                senao se(largura == 4) s.add_tex("ldr r0, [r0]\n");
+                senao {
+                    s.add_tex("ldr r1, [r0, #4]\nldr r0, [r0]\n");
+                    largura = 8;
+                }
+                gravar(s, l.slotDestino, largura);
+            caso ComandoIR.Tipo.ESCRITA_INDEXADA:
+                InstrucaoEscritaIndexada* w = c.instrucaoEscritaIndexada;
+                int tam = w.ponteiro.larguraElemento;
+                carregar(s, w.ponteiro, "r0", nulo);
+                carregar(s, w.indice, "r2", nulo);
+                imediato(s, "r3", tam);
+                s.add_tex("mla r0, r2, r3, r0\n");
+                carregar(s, w.valor, "r2", "r3");
+                se(tam == 1) s.add_tex("strb r2, [r0]\n");
+                senao se(tam == 2) s.add_tex("strh r2, [r0]\n");
+                senao se(tam == 4) s.add_tex("str r2, [r0]\n");
+                senao s.add_tex("str r2, [r0]\nstr r3, [r0, #4]\n");
+            caso ComandoIR.Tipo.ENDERECO_FRAME:
+                somarSp(s, "r0", baseArrays + c.instrucaoEnderecoFrame.posArray);
+                s.add_tex("mov r1, #0\n");
+                gravar(s, c.instrucaoEnderecoFrame.slotDestino, 8);
+            caso ComandoIR.Tipo.ENDERECO_SLOT:
+                somarSp(s, "r0", baseSlots + c.instrucaoEnderecoSlot.slotOrigem * 16);
+                s.add_tex("mov r1, #0\n");
+                gravar(s, c.instrucaoEnderecoSlot.slotDestino, 8);
+            caso ComandoIR.Tipo.CONVERSAO_NUMERICA: conversao(s, c.instrucaoConversaoNumerica);
+            caso ComandoIR.Tipo.REGISTRADOR_SISTEMA: registradorSistema(s, c.instrucaoRegistradorSistema);
+            caso ComandoIR.Tipo.INSTRUCAO_CRUA: crua(s, c.instrucaoCrua);
+            caso ComandoIR.Tipo.PARE: s.addf("b _enquanto_fim_%i\n", lacos.dados[lacos.tam - 1]);
+            caso ComandoIR.Tipo.CONTINUE: s.addf("b _enquanto_continue_%i\n", lacos.dados[lacos.tam - 1]);
+            caso ComandoIR.Tipo.RETORNE: retorno(s, c.instrucaoRetorne);
+            senao: excecao(s, c);
+        }
+    }
+}
+
+// maior quantidade de argumentos de uma chamada no bloco(e nos aninhados)
+nulo contarArgs32(Vetor<ComandoIR>* bloco, int* maior) {
+    por(int i = 0; i < bloco.tam; i++) {
+        ComandoIR* c = bloco.dados + i;
+        se(c.tipo == ComandoIR.Tipo.CHAMADA_FUNCAO_USUARIO && c.chamadaFuncaoUsuario.argumentos.tam > maior[0])
+            maior[0] = c.chamadaFuncaoUsuario.argumentos.tam;
+        paraCadaFilho(c, @contarArgs32, maior);
+    }
+}
+
+nulo ARM32.emitirFuncao(Acumulador* s, FuncaoIR* funcao) {
+    funcaoAtual = funcao;
+    car* nomeFuncao = funcao.nome.dados;
+    int args = 0;
+    contarArgs32(funcao.instrucoes, @args);
+    int bytesSaida = args * 8;
+    baseSlots = bytesSaida;
+    baseArrays = baseSlots + funcao.totalSlots * 16;
+    int tamFrame = (baseArrays + funcao.bytesArrays + 7) & -8;
+    s.addf("%t:\n", nomeFuncao);
+
+    se(funcao.ehExcecao) {
+        entradaExcecao(s);
+        imediato(s, "r12", tamFrame);
+        s.add_tex("sub sp, sp, r12\n");
+    } senao se(funcao.ehNua) {
+        se(bytesSaida > 0 || funcao.bytesArrays > 0) falhar("Função '%t' é @nua: não pode usar array nem passar argumentos", nomeFuncao);
+    } senao se(funcao.ehInicio) {
+        // argc, argv e env direto da pilha do processo(ponteiros de 4 bytes)
+        se(funcao.totalParametros > 0) s.add_tex("ldr r4, [sp]\nadd r5, sp, #4\n");
+        imediato(s, "r12", tamFrame);
+        s.add_tex("sub sp, sp, r12\n");
+        por(int p = 0; p < funcao.totalParametros && p < 3; p++) {
+            se(p == 0) s.add_tex("mov r0, r4\n");
+            se(p == 1) s.add_tex("mov r0, r5\n");
+            se(p == 2) s.add_tex("add r0, r4, #1\nlsl r0, r0, #2\nadd r0, r5, r0\n");
+            s.add_tex("mov r1, #0\n");
+            gravar(s, p, funcao.parametrosLargura.dados[p]);
+        }
+    } senao {
+        // r0..r3 ficam logo abaixo dos argumentos da pilha: todos viram um bloco só em r11+16
+        // r7 é preservado porque as chamadas de sistema o usam
+        s.add_tex("push {r0, r1, r2, r3}\npush {r4, r7, r11, lr}\nmov r11, sp\n");
+        imediato(s, "r12", tamFrame);
+        s.add_tex("sub sp, sp, r12\n");
+        int total = 0;
+        por(int p = 0; p < funcao.totalParametros; p++) {
+            int largura = funcao.parametrosLargura.dados[p];
+            int pos = 16 + posArgumento32(@total, largura);
+            s.addf("ldr r0, [r11, #%i]\n", pos);
+            se(largura == 8) s.addf("ldr r1, [r11, #%i]\n", pos + 4);
+            gravar(s, p, largura);
+        }
+    }
+    emitirBloco(s, funcao.instrucoes);
+    se(funcao.ehExcecao) {
+        // volta pro modo usuário: devolve o lr dele
+        s.addf("_fim_%t:\nmov sp, r11\nldr r0, [sp, #60]\nand r0, r0, #15\ncmp r0, #0\nbne _exc_sai_%t\n", nomeFuncao, nomeFuncao);
+        s.addf("ldr r0, [sp, #52]\ncps #31\nmov lr, r0\ncps #19\n_exc_sai_%t:\n", nomeFuncao);
+        s.add_tex("pop {r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, lr}\nrfeia sp!\n\n");
+    } senao se(funcao.ehNua) s.addf("_fim_%t:\n\n", nomeFuncao);
+    senao se(!funcao.ehInicio) s.addf("_fim_%t:\nmov sp, r11\npop {r4, r7, r11, lr}\nadd sp, sp, #16\nbx lr\n\n", nomeFuncao);
+    funcaoAtual = nulo;
+}
+
+nulo ARM32.emitirDados(Acumulador* s, ProgramaIR* programa) {
+    s.add_tex(".section .rodata\n");
+    por(int i = 0; i < programa.dados.tam; i++) {
+        DadoEstaticoIR* dado = programa.dados.dados + i;
+        s.addf("%t: .asciz \"", dado.simbolo.dados);
+        escaparParaAsm(s, dado.valor.dados, dado.valor.tam);
+        s.add_tex("\"\n");
+    }
+    s.add_tex("\n.section .data\n");
+    por(int i = 0; i < programa.globais.tam; i++) {
+        VariavelGlobalIR* g = programa.globais.dados + i;
+        se(g.ehArray && g.valores.tam == 0 && !g.ehTabela) continue;
+        car* diretiva = ".word";
+        se(g.largura == 1) diretiva = ".byte";
+        senao se(g.largura == 2) diretiva = ".hword";
+        int alinhamento = g.alinhamento > g.largura ? g.alinhamento : g.largura;
+        s.addf(".weak %t\n.hidden %t\n.balign %i\n%t:\n", g.simbolo.dados, g.simbolo.dados, alinhamento, g.simbolo.dados);
+        se(g.ehTabela) {
+            por(int k = 0; k < g.simbolosValores.tam; k++) {
+                se(g.simbolosValores.dados[k].tam != 0) s.addf(".word %t\n", g.simbolosValores.dados[k].dados);
+                senao s.add_tex(".word 0\n");
+                se(g.largura == 8) s.add_tex(".word 0\n");
+            }
+            continue;
+        }
+        int quantos = g.ehArray ? g.valores.tam : 1;
+        por(int k = 0; k < quantos; k++) {
+            se(g.ehArray && k < g.simbolosValores.tam && g.simbolosValores.dados[k].tam != 0) {
+                s.addf(".word %t\n", g.simbolosValores.dados[k].dados);
+                se(g.largura == 8) s.add_tex(".word 0\n");
+                continue;
+            }
+            longo v = g.ehArray ? g.valores.dados[k] : g.valorInicial;
+            se(g.largura == 8) {
+                longo baixo = v & 0xFFFFFFFFL;
+                longo alto = (v >> 32) & 0xFFFFFFFFL;
+                s.addf(".word %l\n.word %l\n", baixo, alto);
+            } senao {
+                s.addf("%t %l\n", diretiva, v);
+            }
+        }
+        se(g.ehArray) {
+            longo resto = g.quantidade - g.valores.tam;
+            se(resto > 0) s.addf(".zero %l\n", resto * g.largura);
+        }
+    }
+    s.add_tex("\n.section .bss\n");
+    por(int i = 0; i < programa.globais.tam; i++) {
+        VariavelGlobalIR* g = programa.globais.dados + i;
+        se(!g.ehArray || g.valores.tam != 0 || g.ehTabela) continue;
+        int alinhamento = g.alinhamento > g.largura ? g.alinhamento : g.largura;
+        longo total = (longo)g.quantidade * g.largura;
+        s.addf(".weak %t\n.hidden %t\n.balign %i\n%t: .zero %l\n", g.simbolo.dados, g.simbolo.dados, alinhamento, g.simbolo.dados, total);
+    }
+}
+
+car* ARM32.gerarAssembly(ProgramaIR* programa) {
+    Acumulador s;
+    // o fpb-as escolhe o ARM32 por esta linha, que tem que ser a primeira
+    s.add_tex(".arch armv7-a\n");
+    bool usaExcecao = falso;
+    programaAtual = programa;
+    se(programa.ehBibli) falhar("Arquitetura ARM32: biblioteca(.so) ainda sem suporte");
+    por(int i = 0; i < programa.funcoes.tam; i++) {
+        FuncaoIR* f = programa.funcoes.dados + i;
+        se(f.ehExportada || f.ehInicio) s.addf(".global %t\n.type %t, %%function\n", f.nome.dados, f.nome.dados);
+        se(f.usaExcecao) usaExcecao = verdade;
+    }
+    emitirDados(s, programa);
+    se(usaExcecao) {
+        s.add_tex(".weak _excecao_topo\n.hidden _excecao_topo\n.balign 8\n_excecao_topo: .zero 8\n");
+        s.add_tex(".weak _excecao_atual\n.hidden _excecao_atual\n.balign 8\n_excecao_atual: .zero 8\n");
+    }
+    s.add_tex("\n.section .text\n");
+    por(int i = 0; i < programa.funcoes.tam; i++) emitirFuncao(s, programa.funcoes.dados + i);
+    rotinas(s);
+    se(usaElr) s.add_tex("\n.section .bss\n.weak _elr_el1\n.balign 4\n_elr_el1: .zero 32\n.weak _spsr_el1\n_spsr_el1: .zero 32\n");
+    retorne s.texto();
+}

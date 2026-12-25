@@ -1,5 +1,5 @@
 // montador/formatos/elf.fpb
-// objeto relocável ELF64(little endian)
+// objeto relocável ELF64 ou ELF32(little endian). "w" é a largura dos endereços: 8 ou 4
 #incluir "~arquivos.fpb"
 #incluir "../nucleo/montador.fpb"
 
@@ -15,27 +15,34 @@ int addNome(Acumulador* tabela, car* nome) {
     retorne pos;
 }
 
-nulo addCabecalho(Acumulador* t, int nome, int tipo, longo marcas, longo pos, longo tam, int ligacao, int info, longo alinhamento, longo tamEntrada) {
+nulo addCabecalho(Acumulador* t, int nome, int tipo, longo marcas, longo pos, longo tam, int ligacao, int info, longo alinhamento, longo tamEntrada, int w) {
     addNumero(t, nome, 4);
     addNumero(t, tipo, 4);
-    addNumero(t, marcas, 8);
-    addNumero(t, 0, 8);
-    addNumero(t, pos, 8);
-    addNumero(t, tam, 8);
+    addNumero(t, marcas, w);
+    addNumero(t, 0, w);
+    addNumero(t, pos, w);
+    addNumero(t, tam, w);
     addNumero(t, ligacao, 4);
     addNumero(t, info, 4);
-    addNumero(t, alinhamento, 8);
-    addNumero(t, tamEntrada, 8);
+    addNumero(t, alinhamento, w);
+    addNumero(t, tamEntrada, w);
 }
 
-nulo addSimbolo(Acumulador* tabela, Acumulador* nomes, Simbolo* s, int vinculo) {
-    s.indiceElf = (int)(tabela.tam / 24);
+nulo addSimbolo(Acumulador* tabela, Acumulador* nomes, Simbolo* s, int vinculo, int w) {
+    s.indiceElf = (int)(tabela.tam / (w == 4 ? 16 : 24));
     addNumero(tabela, addNome(nomes, s.nome), 4);
+    // o ELF32 põe valor e tamanho antes do resto
+    se(w == 4) {
+        addNumero(tabela, s.valor, 4);
+        addNumero(tabela, 0, 4);
+    }
     addNumero(tabela, (vinculo << 4) | s.tipo, 1);
     addNumero(tabela, s.visibilidade, 1);
     addNumero(tabela, s.secao, 2);
-    addNumero(tabela, s.valor, 8);
-    addNumero(tabela, 0, 8);
+    se(w == 8) {
+        addNumero(tabela, s.valor, 8);
+        addNumero(tabela, 0, 8);
+    }
 }
 
 bool temRelocacao(Montador* m, int secao) {
@@ -53,31 +60,36 @@ bool gravarElf(Montador* m, car* caminho) {
     Acumulador nomesSecoes;
     nomes.add_car(0);
     nomesSecoes.add_car(0);
+    bool eh32 = m.arq.numeroMaquina() == 40;
+    int w = eh32 ? 4 : 8;
+    int tamArquivo = eh32 ? 52 : 64;
+    int tamSecao = eh32 ? 40 : 64;
+    int tamSimbolo = eh32 ? 16 : 24;
     // lugar do cabeçalho do arquivo, preenchido no fim
-    por(int i = 0; i < 64; i++) saida.add_car(0);
-    addCabecalho(cabecalhos, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    por(int i = 0; i < tamArquivo; i++) saida.add_car(0);
+    addCabecalho(cabecalhos, 0, 0, 0, 0, 0, 0, 0, 0, 0, w);
 
     por(int i = 0; i < m.secoes.tam; i++) {
         Secao* s = m.secoes.dados[i];
         alinharBytes(saida, s.alinhamento);
         longo pos = saida.tam;
         se(s.tipo != 8) saida.add(s.dados.dados, s.dados.tam);
-        addCabecalho(cabecalhos, addNome(nomesSecoes, s.nome), s.tipo, s.marcas, pos, s.tam, 0, 0, s.alinhamento, 0);
+        addCabecalho(cabecalhos, addNome(nomesSecoes, s.nome), s.tipo, s.marcas, pos, s.tam, 0, 0, s.alinhamento, 0, w);
     }
 
     // o ELF exige os locais antes dos globais. O primeiro símbolo é nulo
-    por(int i = 0; i < 24; i++) tabela.add_car(0);
+    por(int i = 0; i < tamSimbolo; i++) tabela.add_car(0);
     int primeiroGlobal = 1;
     por(Simbolo* s : m.simbolos) {
         se(s.vinculo == 0 && s.secao != 0) {
-            addSimbolo(tabela, nomes, s, 0);
+            addSimbolo(tabela, nomes, s, 0, w);
             primeiroGlobal++;
         }
     }
     por(Simbolo* s : m.simbolos) {
         se(s.vinculo != 0 || s.secao == 0) {
             int vinculo = s.vinculo == 0 ? 1 : s.vinculo;
-            addSimbolo(tabela, nomes, s, vinculo);
+            addSimbolo(tabela, nomes, s, vinculo, w);
         }
     }
 
@@ -95,51 +107,54 @@ bool gravarElf(Montador* m, car* caminho) {
             se(r.secao != i + 1 || r.tipo == TipoRemendo.NENHUM) continue;
             Simbolo* alvo = r.simbolo;
             longo indice = alvo.indiceElf;
-            addNumero(rela, r.pos, 8);
-            addNumero(rela, (indice << 32) | m.arq.tipoRelocacao(r.tipo), 8);
-            addNumero(rela, 0, 8);
+            longo tipo = m.arq.tipoRelocacao(r.tipo);
+            longo info = eh32 ? (indice << 8) | tipo : (indice << 32) | tipo;
+            addNumero(rela, r.pos, w);
+            addNumero(rela, info, w);
+            addNumero(rela, 0, w);
         }
         int nome = (int)nomesSecoes.tam;
         nomesSecoes.add_tex(".rela");
         addNome(nomesSecoes, s.nome);
-        alinharBytes(saida, 8);
-        addCabecalho(cabecalhos, nome, 4, 64, saida.tam, rela.tam, indiceTabela, i + 1, 8, 24);
+        alinharBytes(saida, w);
+        addCabecalho(cabecalhos, nome, 4, 64, saida.tam, rela.tam, indiceTabela, i + 1, w, 3 * w, w);
         saida.add(rela.dados, rela.tam);
     }
     int nomeTabela = addNome(nomesSecoes, ".symtab");
     int nomeNomes = addNome(nomesSecoes, ".strtab");
     int nomeSecoes = addNome(nomesSecoes, ".shstrtab");
 
-    alinharBytes(saida, 8);
-    addCabecalho(cabecalhos, nomeTabela, 2, 0, saida.tam, tabela.tam, indiceTabela + 1, primeiroGlobal, 8, 24);
+    alinharBytes(saida, w);
+    addCabecalho(cabecalhos, nomeTabela, 2, 0, saida.tam, tabela.tam, indiceTabela + 1, primeiroGlobal, w, tamSimbolo, w);
     saida.add(tabela.dados, tabela.tam);
-    addCabecalho(cabecalhos, nomeNomes, 3, 0, saida.tam, nomes.tam, 0, 0, 1, 0);
+    addCabecalho(cabecalhos, nomeNomes, 3, 0, saida.tam, nomes.tam, 0, 0, 1, 0, w);
     saida.add(nomes.dados, nomes.tam);
-    addCabecalho(cabecalhos, nomeSecoes, 3, 0, saida.tam, nomesSecoes.tam, 0, 0, 1, 0);
+    addCabecalho(cabecalhos, nomeSecoes, 3, 0, saida.tam, nomesSecoes.tam, 0, 0, 1, 0, w);
     saida.add(nomesSecoes.dados, nomesSecoes.tam);
 
-    alinharBytes(saida, 8);
+    alinharBytes(saida, w);
     longo posCabecalhos = saida.tam;
     saida.add(cabecalhos.dados, cabecalhos.tam);
 
     Acumulador inicial;
     inicial.add_car(127).add_tex("ELF");
-    // 64 bits, little endian, versão 1
-    inicial.add_car(2).add_car(1).add_car(1);
+    // classe(1 = 32 bits, 2 = 64), little endian, versão 1
+    inicial.add_car(eh32 ? 1 : 2).add_car(1).add_car(1);
     por(int i = 0; i < 9; i++) inicial.add_car(0);
     addNumero(inicial, 1, 2);
     addNumero(inicial, m.arq.numeroMaquina(), 2);
     addNumero(inicial, 1, 4);
-    addNumero(inicial, 0, 8);
-    addNumero(inicial, 0, 8);
-    addNumero(inicial, posCabecalhos, 8);
+    addNumero(inicial, 0, w);
+    addNumero(inicial, 0, w);
+    addNumero(inicial, posCabecalhos, w);
+    // marcas do ARM: EABI 5, float por software nas chamadas(0x05000200)
+    addNumero(inicial, eh32 ? 0x05000200 : 0, 4);
+    addNumero(inicial, tamArquivo, 2);
     addNumero(inicial, 0, 4);
-    addNumero(inicial, 64, 2);
-    addNumero(inicial, 0, 4);
-    addNumero(inicial, 64, 2);
+    addNumero(inicial, tamSecao, 2);
     addNumero(inicial, total + totalRela + 4, 2);
     addNumero(inicial, total + totalRela + 3, 2);
-    mcopiar(saida.dados, inicial.dados, 64);
+    mcopiar(saida.dados, inicial.dados, tamArquivo);
 
     retorne Arquivo.escreverTudo(caminho, saida.dados, saida.tam);
 }

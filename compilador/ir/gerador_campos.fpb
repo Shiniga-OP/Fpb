@@ -145,7 +145,7 @@ LeiauteEspaco* GeradorIR.obterLeiaute(int idEspaco) {
     int total = totalCampos(idEspaco);
     int pos = tamCabecalho(idEspaco);
     int maior = 1;
-    se(pos > 0) maior = 8;
+    se(pos > 0) maior = larguraPonteiro;
     por(int i = 0; i < total; i++) {
         CampoEspaco* campo = campoDoIndice(idEspaco, i);
         int tam;
@@ -204,9 +204,9 @@ int GeradorIR.tamDoEspaco(int idEspaco) {
 ArgumentoIR GeradorIR.enderecoDoCampoEspaco(ArgumentoIR* base, int posCampo, int idInterno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     int slot = ctx.variaveisLocais.proximoSlot++;
     ArgumentoIR endereco = base[0];
-    endereco.larguraBytes = 8;
+    endereco.larguraBytes = larguraPonteiro;
     ArgumentoIR deslocamento = imediatoInt(posCampo);
-    deslocamento.larguraBytes = 8;
+    deslocamento.larguraBytes = larguraPonteiro;
     empurrarOperacao(saida, slot, endereco, OperadorAritmetico.SOMA, deslocamento);
     ArgumentoIR interno = argumentoEspaco(slot, idInterno);
     interno.espacoPorValor = verdade;

@@ -81,6 +81,7 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
             arg.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
             arg.simbolo = simbolo;
             arg.imediato = 0;
+            arg.larguraBytes = larguraPonteiro;
             retorne arg;
         caso Expressao.Tipo.NUMERO_LITERAL:
             ArgumentoIR arg;
@@ -135,9 +136,9 @@ ArgumentoIR GeradorIR.resolverExpressao(Expressao* expressao, Vetor<ComandoIR>* 
     bool ehSomaOuSubtracao = op == OperadorAritmetico.SOMA || op == OperadorAritmetico.SUBTRACAO;
     bool inteiroNaDireita = direita.tipo == ArgumentoIR.Tipo.IMEDIATO || (direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && direita.idEspaco < 0 && !direita.ehPonteiro);
     se(esquerda.tipo == ArgumentoIR.Tipo.REGISTRADOR && nivelEspaco(esquerda) > 0) {
-        // Nome**: "p + n" anda n endereços de 8 bytes
+        // Nome**: "p + n" anda n endereços
         se(ehSomaOuSubtracao && inteiroNaDireita && !direita.ehFlutuante) {
-            retorne somarComPasso(op, esquerda, direita, 8, saida, ctx);
+            retorne somarComPasso(op, esquerda, direita, larguraPonteiro, saida, ctx);
         }
         falhar("Ponteiro de ponteiro de espaço(Nome**) só aceita '+' e '-' com um inteiro");
     }
@@ -180,26 +181,26 @@ ArgumentoIR GeradorIR.somarComPasso(OperadorAritmetico op, ArgumentoIR* esquerda
     se(direita.tipo == ArgumentoIR.Tipo.IMEDIATO) {
         pos = direita;
         pos.imediato = inteiroDoImediato(direita) * tamanho;
-        pos.larguraBytes = 8;
+        pos.larguraBytes = larguraPonteiro;
     } senao {
-        se(direita.larguraBytes < 8) {
+        se(direita.larguraBytes < larguraPonteiro) {
             int slotLargo = ctx.variaveisLocais.proximoSlot++;
-            empurrarReatribuicao(saida, slotLargo, direita, 8);
+            empurrarReatribuicao(saida, slotLargo, direita, larguraPonteiro);
             direita.registrador = slotLargo;
-            direita.larguraBytes = 8;
         }
+        direita.larguraBytes = larguraPonteiro;
         pos = direita;
         se(tamanho != 1) {
             ArgumentoIR passo = imediatoInt(tamanho);
-            passo.larguraBytes = 8;
+            passo.larguraBytes = larguraPonteiro;
             int slotPos = ctx.variaveisLocais.proximoSlot++;
             empurrarOperacao(saida, slotPos, direita, OperadorAritmetico.MULTIPLICACAO, passo);
-            pos = argumentoSlotLargura(slotPos, 8);
+            pos = argumentoSlotLargura(slotPos, larguraPonteiro);
         }
     }
     int slotPonteiro = ctx.variaveisLocais.proximoSlot++;
     empurrarOperacao(saida, slotPonteiro, esquerda, op, pos);
-    ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, 8);
+    ArgumentoIR resultado = argumentoSlotLargura(slotPonteiro, larguraPonteiro);
     resultado.ehPonteiro = esquerda.ehPonteiro;
     resultado.larguraElemento = esquerda.larguraElemento;
     resultado.elementoSinalizado = esquerda.elementoSinalizado;
@@ -293,6 +294,17 @@ ArgumentoIR GeradorIR.resolverOperadorEspaco(OperadorAritmetico op, ArgumentoIR 
         } senao se(declaracao.parametros.dados[1].tipo == TipoVariavel.ESPACO) {
             direita = criarCopiaEspaco(direita, idParametro, saida, ctx);
         }
+    } senao se(declaracao != nulo) {
+        // o operando precisa ter a largura do parâmetro
+        TipoVariavel tipo = declaracao.parametros.dados[1].tipo;
+        int largura = larguraDoTipo(tipo);
+        direita = ajustarValor(direita, tipoEhFlutuante(tipo), largura, saida, ctx);
+        se(direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && largura == 8 && direita.larguraBytes < 8) {
+            int slot = ctx.variaveisLocais.proximoSlot++;
+            empurrarReatribuicao(saida, slot, direita, 8);
+            direita = argumentoSlot(slot, tipo);
+        }
+        se(direita.tipo == ArgumentoIR.Tipo.REGISTRADOR && direita.larguraBytes > largura) direita.larguraBytes = largura;
     }
     int posTabela = -1;
     se(!esquerda.espacoPorValor && !espacos.declaracoes.dados[idEspaco].ehInterface && metodoEhSobreposto(idEspaco, nomeMetodoOperador(op))) {

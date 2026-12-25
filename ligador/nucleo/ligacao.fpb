@@ -113,15 +113,21 @@ longo alinhar(longo valor, longo n) {
         retorne enderecoGlobal(s.nome);
     }
 
+    // bytes de um endereço no ELF: 4 no ARM32(máquina 40)
+    int larguraElf() {
+        retorne arq.numeroMaquina() == 40 ? 4 : 8;
+    }
+
     nulo relocar(car* imagem) {
+        int tamEntrada = 3 * larguraElf();
         por(Objeto* o : objetos) {
             por(SecaoEntrada* r : o.secoes) {
                 se(r.tipo != 4) continue;
                 SecaoEntrada* s = o.secoes.dados[r.info];
                 se(s.classe < 0) continue;
-                longo total = r.tam / 24;
+                longo total = r.tam / tamEntrada;
                 por(longo i = 0; i < total; i++) {
-                    aplicar(o, s, o.dados + r.pos + i * 24, imagem);
+                    aplicar(o, s, o.dados + r.pos + i * tamEntrada, imagem);
                 }
             }
         }
@@ -133,10 +139,15 @@ longo alinhar(longo valor, longo n) {
     }
 
     nulo aplicarDireto(Objeto* o, SecaoEntrada* s, car* e, car* imagem) {
-        longo onde = lerNumero(e, 8);
-        longo info = lerNumero(e + 8, 8);
-        longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + lerNumero(e + 16, 8);
-        int feito = arq.relocar((int)(info & 0xFFFFFFFFL), imagem + s.posSaida + onde, alvo, s.endereco + onde);
+        int w = larguraElf();
+        longo onde = lerNumero(e, w);
+        longo info = lerNumero(e + w, w);
+        longo extra = lerNumero(e + 2 * w, w);
+        se(w == 4) extra = (longo)(int)extra;
+        int indice = w == 4 ? (int)(info >> 8) : (int)(info >> 32);
+        int tipo = w == 4 ? (int)(info & 0xFF) : (int)(info & 0xFFFFFFFFL);
+        longo alvo = enderecoSimbolo(o, indice) + extra;
+        int feito = arq.relocar(tipo, imagem + s.posSaida + onde, alvo, s.endereco + onde);
         conferir(feito, o);
     }
 

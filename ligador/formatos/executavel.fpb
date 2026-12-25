@@ -1,5 +1,5 @@
 // ligador/formatos/executavel.fpb
-// executável ELF64 estático
+// executável ELF64 ou ELF32 estático
 #incluir "~arquivos.fpb"
 #incluir "~mem.fpb"
 #incluir "../nucleo/ligacao.fpb"
@@ -31,6 +31,18 @@ nulo gravarSegmento(car* p, int permissoes, longo pos, longo endereco, longo tam
     gravarNumero(p + 48, PAGINA, 8);
 }
 
+// PT_LOAD do ELF32
+nulo gravarSegmento32(car* p, int permissoes, longo pos, longo endereco, longo tamArquivo, longo tamMemoria) {
+    gravarNumero(p, 1, 4);
+    gravarNumero(p + 4, pos, 4);
+    gravarNumero(p + 8, endereco, 4);
+    gravarNumero(p + 12, endereco, 4);
+    gravarNumero(p + 16, tamArquivo, 4);
+    gravarNumero(p + 20, tamMemoria, 4);
+    gravarNumero(p + 24, permissoes, 4);
+    gravarNumero(p + 28, PAGINA, 4);
+}
+
 nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
     longo tam = l.fimDados;
     car* imagem = (car*)malocar(tam);
@@ -45,21 +57,34 @@ nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
     imagem[1] = 'E';
     imagem[2] = 'L';
     imagem[3] = 'F';
-    imagem[4] = 2;
+    bool eh32 = l.larguraElf() == 4;
+    imagem[4] = eh32 ? 1 : 2;
     imagem[5] = 1;
     imagem[6] = 1;
     gravarNumero(imagem + 16, 2, 2);
     gravarNumero(imagem + 18, l.arq.numeroMaquina(), 2);
     gravarNumero(imagem + 20, 1, 4);
-    gravarNumero(imagem + 24, l.enderecoGlobal(entrada), 8);
-    gravarNumero(imagem + 32, 64, 8);
-    gravarNumero(imagem + 52, 64, 2);
-    gravarNumero(imagem + 54, 56, 2);
     int segmentos = l.tamMemoria > 0 ? 2 : 1;
-    gravarNumero(imagem + 56, segmentos, 2);
     longo tamTexto = l.fimTexto - l.posTexto;
-    gravarSegmento(imagem + 64, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
-    se(segmentos == 2) gravarSegmento(imagem + 120, 6, l.posDados, l.enderecoDados, l.fimDados - l.posDados, l.tamMemoria);
+    longo tamDados = l.fimDados - l.posDados;
+    se(eh32) {
+        gravarNumero(imagem + 24, l.enderecoGlobal(entrada), 4);
+        gravarNumero(imagem + 28, 52, 4);
+        gravarNumero(imagem + 36, 0x05000200, 4);
+        gravarNumero(imagem + 40, 52, 2);
+        gravarNumero(imagem + 42, 32, 2);
+        gravarNumero(imagem + 44, segmentos, 2);
+        gravarSegmento32(imagem + 52, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
+        se(segmentos == 2) gravarSegmento32(imagem + 84, 6, l.posDados, l.enderecoDados, tamDados, l.tamMemoria);
+    } senao {
+        gravarNumero(imagem + 24, l.enderecoGlobal(entrada), 8);
+        gravarNumero(imagem + 32, 64, 8);
+        gravarNumero(imagem + 52, 64, 2);
+        gravarNumero(imagem + 54, 56, 2);
+        gravarNumero(imagem + 56, segmentos, 2);
+        gravarSegmento(imagem + 64, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
+        se(segmentos == 2) gravarSegmento(imagem + 120, 6, l.posDados, l.enderecoDados, tamDados, l.tamMemoria);
+    }
 
     gravarArquivo(caminho, imagem, tam);
 }

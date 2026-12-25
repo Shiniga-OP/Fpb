@@ -179,9 +179,9 @@ bool GeradorIR.temTabela(int idEspaco) {
     retorne tem;
 }
 
-// 8 bytes na posição 0 pro ponteiro da tabela
+// um ponteiro na posição 0 pro ponteiro da tabela
 int GeradorIR.tamCabecalho(int idEspaco) {
-    retorne temTabela(idEspaco) ? 8 : 0;
+    retorne temTabela(idEspaco) ? larguraPonteiro : 0;
 }
 
 // calcula e guarda em cache a lista de métodos da tabela virtual da raiz da hierarquia
@@ -224,7 +224,7 @@ ArgumentoIR GeradorIR.enderecoDaTabela(int idEspaco, Vetor<ComandoIR>* saida, Co
         TabelaMetodosEspaco* tabela = obterTabelaMetodos(idEspaco);
         VariavelGlobalIR v;
         v.simbolo = simbolo.dados;
-        v.largura = 8;
+        v.largura = larguraPonteiro;
         v.ehArray = verdade;
         v.quantidade = tabela.nomes.tam;
         v.ehTabela = verdade;

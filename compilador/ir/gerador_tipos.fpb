@@ -11,9 +11,12 @@ int nivelEspaco(ArgumentoIR* a) {
     retorne niveis > 0 ? niveis : 0;
 }
 
-// largura em bytes do próprio VALOR de um tipo(qualquer ponteiro = 8)
+// largura em bytes do próprio VALOR de um tipo(qualquer ponteiro = larguraPonteiro)
 int GeradorIR.larguraDoTipo(TipoVariavel tipo) {
-    retorne infoTipo(tipo).largura;
+    int largura = infoTipo(tipo).largura;
+    // de 8 bytes, só "longo" e "dobro" não são ponteiro
+    se(largura == 8 && tipo != TipoVariavel.LONGO && tipo != TipoVariavel.DOBRO) retorne larguraPonteiro;
+    retorne largura;
 }
 
 // largura em bytes de CADA ELEMENTO apontado por um tipo ponteiro

@@ -61,9 +61,9 @@ nulo empurrarChamadaSistema(Vetor<ComandoIR>* saida, Vetor<ArgumentoIR>* argumen
     saida.addMover(comandoIR);
 }
 
-// o mesmo valor visto como endereço de 8 bytes(o slot guarda o endereço do corpo, não o corpo).
+// o mesmo valor visto como endereço(do tamanho de um ponteiro, o slot guarda o endereço do corpo, não o corpo).
 ArgumentoIR comoEndereco(ArgumentoIR argumento) {
-    argumento.larguraBytes = 8;
+    argumento.larguraBytes = larguraPonteiro;
     argumento.ehPonteiro = verdade;
     retorne argumento;
 }

@@ -1,0 +1,47 @@
+// ligador/arquiteturas/arq_arm32.fpb
+// só ligação estática. Espera relocações com adendo explícito(RELA), como o fpb-as
+#incluir "arq.fpb"
+
+#classe LigacaoARM32 herda ArquiteturaLigacao {
+    @sobrepor
+    int numeroMaquina() {
+        retorne 40;
+    }
+
+    @sobrepor
+    int categoria(int tipo) {
+        se(tipo == 28 || tipo == 29) retorne 1;
+        se(tipo == 2) retorne 3;
+        retorne 0;
+    }
+
+    @sobrepor
+    int relocacaoAbsoluta() {
+        retorne 2;
+    }
+
+    @sobrepor
+    int relocar(int tipo, car* onde, longo alvo, longo p) {
+        int* w = (int*)onde;
+        escolher(tipo) {
+            // ABS32
+            caso 2:
+                w[0] = alvo;
+            // REL32
+            caso 3:
+                w[0] = alvo - p;
+            // CALL e JUMP24
+            caso 28, 29:
+                longo d = alvo - p - 8;
+                se(d < -0x2000000L || d >= 0x2000000L) retorne -1;
+                w[0] = w[0] | ((d >> 2) & 0xFFFFFF);
+            // MOVW_ABS_NC e MOVT_ABS
+            caso 43, 44:
+                longo v = tipo == 43 ? alvo & 0xFFFF : (alvo >> 16) & 0xFFFF;
+                w[0] = w[0] | ((v >> 12) << 16) | (v & 0xFFF);
+            senao:
+                retorne 0;
+        }
+        retorne 1;
+    }
+}

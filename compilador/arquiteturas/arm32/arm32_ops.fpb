@@ -1,0 +1,164 @@
+// compilador/arquiteturas/arm32/arm32_ops.fpb
+#incluir "arm32.fpb"
+
+nulo ARM32.operacao(Acumulador* s, InstrucaoOperacaoAritmetica* i) {
+    int op = i.operador;
+    ArgumentoIR* e = i.esquerda;
+    ArgumentoIR* d = i.direita;
+    carregar(s, e, "r0", "r1");
+    carregar(s, d, "r2", "r3");
+    se(e.ehFlutuante) {
+        car* v = "vadd";
+        se(op == OperadorAritmetico.SUBTRACAO) v = "vsub";
+        se(op == OperadorAritmetico.MULTIPLICACAO) v = "vmul";
+        se(op == OperadorAritmetico.DIVISAO) v = "vdiv";
+        se(e.larguraBytes == 8) {
+            s.addf("vmov d0, r0, r1\nvmov d1, r2, r3\n%t.f64 d0, d0, d1\nvmov r0, r1, d0\n", v);
+            gravar(s, i.slotDestino, 8);
+        } senao {
+            s.addf("vmov s0, r0\nvmov s2, r2\n%t.f32 s0, s0, s2\nvmov r0, s0\n", v);
+            gravar(s, i.slotDestino, 4);
+        }
+        retorne;
+    }
+    int largura = e.larguraBytes;
+    bool desloca = op == OperadorAritmetico.DESL_ESQ || op == OperadorAritmetico.DESL_DIR;
+    se(!desloca && d.larguraBytes > largura) largura = d.larguraBytes;
+    bool longa = largura == 8;
+    se(largura < 4) largura = 4;
+
+    se(op == OperadorAritmetico.DIVISAO || op == OperadorAritmetico.MODULO) {
+        int id = contadorRotulos++;
+        s.addf("orr r12, r2, r3\ncmp r12, #0\nbne _divisor_ok_%i\n", id);
+        s.addf("mov r0, #1\nmov r7, #%i\nsvc #0\n_divisor_ok_%i:\n", numSistema(ChamadaSistemaId.SAIR_GRUPO), id);
+        se(longa) {
+            usaDiv = verdade;
+            s.add_tex("bl __fpb32_div\n");
+            se(op == OperadorAritmetico.MODULO) s.add_tex("mov r0, r2\nmov r1, r3\n");
+        } senao se(op == OperadorAritmetico.DIVISAO) {
+            s.add_tex("sdiv r0, r0, r2\n");
+        } senao {
+            s.add_tex("mov r12, r0\nsdiv r0, r0, r2\nmls r0, r0, r2, r12\n");
+        }
+    } senao se(desloca) {
+        car* m = "lsl";
+        se(op == OperadorAritmetico.DESL_DIR) m = e.sinalizado ? "asr" : "lsr";
+        se(longa) {
+            usaDesl = verdade;
+            s.addf("and r2, r2, #63\nbl __fpb32_%t\n", m);
+        } senao {
+            s.addf("and r2, r2, #31\n%t r0, r0, r2\n", m);
+        }
+    } senao se(op == OperadorAritmetico.SOMA) {
+        s.add_tex(longa ? "adds r0, r0, r2\nadc r1, r1, r3\n" : "add r0, r0, r2\n");
+    } senao se(op == OperadorAritmetico.SUBTRACAO) {
+        s.add_tex(longa ? "subs r0, r0, r2\nsbc r1, r1, r3\n" : "sub r0, r0, r2\n");
+    } senao se(op == OperadorAritmetico.MULTIPLICACAO) {
+        se(longa) s.add_tex("umull r12, lr, r0, r2\nmla lr, r0, r3, lr\nmla lr, r1, r2, lr\nmov r0, r12\nmov r1, lr\n");
+        senao s.add_tex("mul r0, r0, r2\n");
+    } senao {
+        car* m = "and";
+        se(op == OperadorAritmetico.OU_BIT) m = "orr";
+        se(op == OperadorAritmetico.XOU) m = "eor";
+        s.addf("%t r0, r0, r2\n", m);
+        se(longa) s.addf("%t r1, r1, r3\n", m);
+    }
+    se(!longa) s.add_tex("asr r1, r0, #31\n");
+    gravar(s, i.slotDestino, largura);
+}
+
+nulo ARM32.conversao(Acumulador* s, InstrucaoConversaoNumerica* i) {
+    ArgumentoIR* o = i.origem;
+    int largura = i.larguraDestino;
+    bool origemFlu = o.larguraBytes == 4;
+    carregar(s, o, "r0", "r1");
+    se(i.destinoFlutuante) {
+        se(o.ehFlutuante) {
+            se(origemFlu && largura == 8) s.add_tex("vmov s2, r0\nvcvt.f64.f32 d0, s2\nvmov r0, r1, d0\n");
+            senao se(!origemFlu && largura == 4) s.add_tex("vmov d1, r0, r1\nvcvt.f32.f64 s0, d1\nvmov r0, s0\n");
+        } senao se(o.larguraBytes <= 4) {
+            se(largura == 4) s.add_tex("vmov s2, r0\nvcvt.f32.s32 s0, s2\nvmov r0, s0\n");
+            senao s.add_tex("vmov s2, r0\nvcvt.f64.s32 d0, s2\nvmov r0, r1, d0\n");
+        } senao {
+            // alto(com sinal) * 2^32 + baixo(sem sinal)
+            s.add_tex("vmov s2, r1\nvcvt.f64.s32 d0, s2\nvmov s2, r0\nvcvt.f64.u32 d2, s2\n"
+                "movw r2, #0\nmovw r3, #0\nmovt r3, #16880\nvmov d3, r2, r3\nvmul.f64 d0, d0, d3\nvadd.f64 d0, d0, d2\n");
+            se(largura == 4) s.add_tex("vcvt.f32.f64 s0, d0\nvmov r0, s0\n");
+            senao s.add_tex("vmov r0, r1, d0\n");
+        }
+    } senao {
+        se(origemFlu) s.add_tex("vmov s2, r0\nvcvt.f64.f32 d0, s2\n");
+        senao s.add_tex("vmov d0, r0, r1\n");
+        se(largura == 8) {
+            usaConv = verdade;
+            s.add_tex("bl __fpb32_dtol\n");
+        } senao {
+            s.add_tex("vcvt.s32.f64 s4, d0\nvmov r0, s4\n");
+        }
+    }
+    gravar(s, i.slotDestino, largura);
+}
+
+nulo ARM32.saltoSeFalso(Acumulador* s, ArgumentoIR* e, ArgumentoIR* d, int operador, car* alvo, int id) {
+    carregar(s, e, "r0", "r1");
+    carregar(s, d, "r2", "r3");
+    car* salto = "bgt";
+    escolher(operador) {
+        caso OperadorComparacao.IGUAL: salto = "bne";
+        caso OperadorComparacao.DIFERENTE: salto = "beq";
+        caso OperadorComparacao.MAIOR: salto = "ble";
+        caso OperadorComparacao.MENOR: salto = "bge";
+        caso OperadorComparacao.MAIOR_IGUAL: salto = "blt";
+    }
+    se(e.ehFlutuante) {
+        se(e.larguraBytes == 8) s.add_tex("vmov d0, r0, r1\nvmov d1, r2, r3\nvcmp.f64 d0, d1\n");
+        senao s.add_tex("vmov s0, r0\nvmov s2, r2\nvcmp.f32 s0, s2\n");
+        s.add_tex("vmrs APSR_nzcv, fpscr\n");
+        // NaN tem que cair em "falso"
+        se(operador == OperadorComparacao.MENOR) salto = "bpl";
+        se(operador == OperadorComparacao.MENOR_IGUAL) salto = "bhi";
+    } senao se(e.larguraBytes <= 4 && d.larguraBytes <= 4) {
+        s.add_tex("cmp r0, r2\n");
+    } senao se(operador == OperadorComparacao.IGUAL || operador == OperadorComparacao.DIFERENTE) {
+        s.add_tex("eor r0, r0, r2\neor r1, r1, r3\norrs r0, r0, r1\n");
+    } senao se(operador == OperadorComparacao.MENOR || operador == OperadorComparacao.MAIOR_IGUAL) {
+        s.add_tex("cmp r0, r2\nsbcs r12, r1, r3\n");
+    } senao {
+        // ">" e "<=" com 64 bits: compara invertido
+        s.add_tex("cmp r2, r0\nsbcs r12, r3, r1\n");
+        salto = operador == OperadorComparacao.MAIOR ? "bge" : "blt";
+    }
+    s.addf("%t %t_%i\n\n", salto, alvo, id);
+}
+
+// rotinas de 64 bits, emitidas só se usadas
+nulo ARM32.rotinas(Acumulador* s) {
+    se(usaDesl) {
+        s.add_tex("__fpb32_lsl:\ncmp r2, #0\nbeq __fpb32_lsl_fim\nadds r0, r0, r0\nadc r1, r1, r1\nsub r2, r2, #1\nb __fpb32_lsl\n__fpb32_lsl_fim:\nbx lr\n");
+        s.add_tex("__fpb32_lsr:\ncmp r2, #0\nbeq __fpb32_lsr_fim\nlsrs r1, r1, #1\nrrx r0, r0\nsub r2, r2, #1\nb __fpb32_lsr\n__fpb32_lsr_fim:\nbx lr\n");
+        s.add_tex("__fpb32_asr:\ncmp r2, #0\nbeq __fpb32_asr_fim\nasrs r1, r1, #1\nrrx r0, r0\nsub r2, r2, #1\nb __fpb32_asr\n__fpb32_asr_fim:\nbx lr\n");
+    }
+    se(usaDiv) {
+        // r0:r1 / r2:r3 com sinal. Quociente em r0:r1, resto em r2:r3
+        s.add_tex("__fpb32_div:\npush {r4, r5, r6, r7, lr}\nmov r6, r1\neor r7, r1, r3\n"
+            "cmp r1, #0\nbge __fpb32_div_a\nrsbs r0, r0, #0\nrsc r1, r1, #0\n"
+            "__fpb32_div_a:\ncmp r3, #0\nbge __fpb32_div_b\nrsbs r2, r2, #0\nrsc r3, r3, #0\n"
+            "__fpb32_div_b:\nmov r4, #0\nmov r5, #0\nmov lr, #64\n"
+            "__fpb32_div_laco:\nadds r0, r0, r0\nadcs r1, r1, r1\nadcs r4, r4, r4\nadc r5, r5, r5\n"
+            "subs r4, r4, r2\nsbcs r5, r5, r3\nbcs __fpb32_div_cabe\nadds r4, r4, r2\nadc r5, r5, r3\nb __fpb32_div_prox\n"
+            "__fpb32_div_cabe:\norr r0, r0, #1\n"
+            "__fpb32_div_prox:\nsubs lr, lr, #1\nbne __fpb32_div_laco\n"
+            "cmp r7, #0\nbge __fpb32_div_c\nrsbs r0, r0, #0\nrsc r1, r1, #0\n"
+            "__fpb32_div_c:\nmov r2, r4\nmov r3, r5\ncmp r6, #0\nbge __fpb32_div_fim\nrsbs r2, r2, #0\nrsc r3, r3, #0\n"
+            "__fpb32_div_fim:\npop {r4, r5, r6, r7, pc}\n");
+    }
+    se(usaConv) {
+        // d0 -> inteiro de 64 bits em r0:r1, truncando pra zero
+        s.add_tex("__fpb32_dtol:\nvmov r0, r1, d0\nmov r12, r1\nlsl r1, r1, #1\nlsr r1, r1, #1\nvmov d0, r0, r1\n"
+            "movw r2, #0\nmovw r3, #0\nmovt r3, #15856\nvmov d1, r2, r3\nvmul.f64 d2, d0, d1\n"
+            "vcvt.u32.f64 s6, d2\nvmov r1, s6\nvcvt.f64.u32 d2, s6\n"
+            "movt r3, #16880\nvmov d1, r2, r3\nvmul.f64 d2, d2, d1\nvsub.f64 d0, d0, d2\n"
+            "vcvt.u32.f64 s6, d0\nvmov r0, s6\ncmp r12, #0\nbge __fpb32_dtol_fim\nrsbs r0, r0, #0\nrsc r1, r1, #0\n"
+            "__fpb32_dtol_fim:\nbx lr\n");
+    }
+}

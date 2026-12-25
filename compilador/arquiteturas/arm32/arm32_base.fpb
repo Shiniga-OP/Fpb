@@ -1,0 +1,101 @@
+// compilador/arquiteturas/arm32/arm32_base.fpb
+#incluir "arm32.fpb"
+
+estatico car*[] ARM32_NUA = { "r6", "r8", "r9", "r10" };
+
+nulo ARM32.imediato(Acumulador* s, car* reg, longo valor) {
+    longo baixo = valor & 0xFFFF;
+    longo alto = (valor >> 16) & 0xFFFF;
+    s.addf("movw %t, #%l\n", reg, baixo);
+    se(alto != 0) s.addf("movt %t, #%l\n", reg, alto);
+}
+
+nulo ARM32.endereco(Acumulador* s, car* reg, car* simbolo) {
+    s.addf("movw %t, #:lower16:%t\n", reg, simbolo);
+    s.addf("movt %t, #:upper16:%t\n", reg, simbolo);
+}
+
+nulo ARM32.somarSp(Acumulador* s, car* destino, longo pos) {
+    imediato(s, "r12", pos);
+    s.addf("add %t, sp, r12\n", destino);
+}
+
+// acesso a [sp, #pos]. limite: 4095 pra ldr/str/ldrb/strb, 255 pras formas de meia palavra e com sinal
+nulo ARM32.memoria(Acumulador* s, car* op, car* reg, longo pos, longo limite) {
+    se(pos <= limite) {
+        s.addf("%t %t, [sp, #%l]\n", op, reg, pos);
+        retorne;
+    }
+    somarSp(s, "r12", pos);
+    s.addf("%t %t, [r12]\n", op, reg);
+}
+
+// registrador do slot numa função @nua, ou -1 se ele mora na pilha
+int ARM32.registradorNua(int slot) {
+    se(funcaoAtual == nulo || !funcaoAtual.ehNua) retorne -1;
+    int r = -1;
+    se(slot >= 0 && slot < funcaoAtual.registradorDoSlot.tam) r = funcaoAtual.registradorDoSlot.dados[slot];
+    se(r == DONO_SLOT_NENHUM || r < 0 || r > 3)
+        falhar("Função '%t' é @nua: no ARM32 só cabem 4 variáveis em registrador", funcaoAtual.nome.dados);
+    retorne r;
+}
+
+// carrega o argumento com 64 bits(sinal estendido). "hi" nulo = só a parte baixa
+nulo ARM32.carregar(Acumulador* s, ArgumentoIR* a, car* lo, car* hi) {
+    se(a.tipo == ArgumentoIR.Tipo.SIMBOLO_TEXTO) {
+        endereco(s, lo, a.simbolo);
+        se(hi != nulo) s.addf("mov %t, #0\n", hi);
+        retorne;
+    }
+    int largura = a.larguraBytes;
+    se(a.tipo == ArgumentoIR.Tipo.IMEDIATO) {
+        longo v = a.imediato;
+        imediato(s, lo, v & 0xFFFFFFFFL);
+        se(hi == nulo) retorne;
+        longo alto = (v >> 32) & 0xFFFFFFFFL;
+        se(largura <= 4) alto = (v & 0x80000000L) != 0 ? 0xFFFFFFFFL : 0L;
+        imediato(s, hi, alto);
+        retorne;
+    }
+    int r = registradorNua(a.registrador);
+    se(r >= 0) {
+        se(largura == 1 || largura == 2) {
+            car* op = a.sinalizado ? "sxt" : "uxt";
+            car* sufixo = largura == 1 ? "b" : "h";
+            s.addf("%t%t %t, %t\n", op, sufixo, lo, ARM32_NUA[r]);
+        } senao {
+            s.addf("mov %t, %t\n", lo, ARM32_NUA[r]);
+        }
+    } senao {
+        longo pos = baseSlots + a.registrador * 16;
+        se(largura == 1) {
+            car* op = a.sinalizado ? "ldrsb" : "ldrb";
+            memoria(s, op, lo, pos, 255);
+        } senao se(largura == 2) {
+            car* op = a.sinalizado ? "ldrsh" : "ldrh";
+            memoria(s, op, lo, pos, 255);
+        } senao {
+            memoria(s, "ldr", lo, pos, 4095);
+            se(largura == 8 && hi != nulo) memoria(s, "ldr", hi, pos + 4, 4095);
+        }
+    }
+    se(hi == nulo) retorne;
+    se(largura <= 4) s.addf("asr %t, %t, #31\n", hi, lo);
+    senao se(r >= 0) s.addf("mov %t, #0\n", hi);
+}
+
+// grava r0(ou r0:r1) no slot
+nulo ARM32.gravar(Acumulador* s, int slot, int largura) {
+    int r = registradorNua(slot);
+    se(r >= 0) {
+        s.addf("mov %t, r0\n", ARM32_NUA[r]);
+        retorne;
+    }
+    longo pos = baseSlots + slot * 16;
+    se(largura == 1) memoria(s, "strb", "r0", pos, 4095);
+    senao se(largura == 2) memoria(s, "strh", "r0", pos, 255);
+    senao {
+        memoria(s, "str", "r0", pos, 4095);
+        se(largura == 8) memoria(s, "str", "r1", pos + 4, 4095);
+    }
+}

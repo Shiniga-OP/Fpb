@@ -3,7 +3,7 @@
 #incluir "~acumulador.fpb"
 
 // referências a símbolos que só dá pra completar no fim
-enum TipoRemendo { NENHUM, ABSOLUTO64, SALTO26, CHAMADA26, CONDICIONAL19, PAGINA21, BAIXO12, GOT_PAGINA, GOT_BAIXO, ENDERECO21 }
+enum TipoRemendo { NENHUM, ABSOLUTO64, SALTO26, CHAMADA26, CONDICIONAL19, PAGINA21, BAIXO12, GOT_PAGINA, GOT_BAIXO, ENDERECO21, MOVW_BAIXO, MOVT_ALTO, ABSOLUTO32 }
 
 // uma linha já separada. Os textos apontam pra dentro do próprio fonte
 #espaco Instrucao {

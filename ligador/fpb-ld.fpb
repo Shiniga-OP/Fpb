@@ -2,6 +2,7 @@
 #incluir "~impressao.fpb"
 #incluir "nucleo/ligacao.fpb"
 #incluir "arquiteturas/arq_arm64.fpb"
+#incluir "arquiteturas/arq_arm32.fpb"
 #incluir "formatos/executavel.fpb"
 #incluir "formatos/dinamico.fpb"
 
@@ -11,7 +12,6 @@ nulo inicio(int argc, car** argv) {
     longo enderecoTexto = 0x401000;
     bool pie = falso;
     LigacaoDinamica* l = novo LigacaoDinamica;
-    l.arq = novo LigacaoARM64;
     Vetor<car*> arquivos;
     por(int i = 1; i < argc; i++) {
         car* a = argv[i];
@@ -47,6 +47,10 @@ nulo inicio(int argc, car** argv) {
         }
     }
     se(arquivos.tam == 0) falharLigacao("uso", "fpb-ld entrada.o... [-s saida] [-e simbolo] [-pie] [-so|-bibli] [-lnome]");
+    // a arquitetura vem do primeiro objeto
+    Objeto* primeiro = lerObjeto(arquivos.dados[0]);
+    se(primeiro.maquina == 40) l.arq = novo LigacaoARM32;
+    senao l.arq = novo LigacaoARM64;
     // por último, as bibliotecas do próprio Android
     l.pastas.add("/system/lib64");
     l.enderecoTexto = enderecoTexto;
@@ -55,6 +59,7 @@ nulo inicio(int argc, car** argv) {
     }
     l.definirGlobais();
     se(pie || l.compartilhado || l.bibliotecas.tam > 0) {
+        se(l.larguraElf() == 4) falharLigacao("no ARM32 só há ligação estática", saida);
         se(!l.compartilhado && l.interprete == nulo) falharLigacao("falta a opção", "-carregador");
         l.preparar();
         l.gravar(saida, entrada);

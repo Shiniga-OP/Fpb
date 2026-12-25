@@ -6,6 +6,9 @@
 #incluir "../entrada/operadores.fpb"
 #incluir "../entrada/ast.fpb"
 
+// bytes de um ponteiro no alvo: 8 no ARM64, 4 no ARM32. O fpbc define antes de criar o GeradorIR
+estatico int larguraPonteiro = 8;
+
 // IDs abstratos de chamada de sistema. Cada arquitetura traduz esses IDs para o número real da plataforma.
 enum ChamadaSistemaId {
     ESCREVER = 1,

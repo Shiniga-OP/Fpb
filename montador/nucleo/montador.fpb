@@ -204,14 +204,19 @@
             senao se(largura == 8) {
                 addRemendo(v, TipoRemendo.ABSOLUTO64);
                 emitir(0, 8);
+            } senao se(largura == 4 && arq.numeroMaquina() == 40) {
+                addRemendo(v, TipoRemendo.ABSOLUTO32);
+                emitir(0, 4);
             } senao {
-                erro("endereço de símbolo só em .quad", v);
+                erro("endereço de símbolo sem suporte nesta largura", v);
             }
         }
     }
 
     nulo diretiva() {
         car* d = ins.nome;
+        // ".arch" só serve pro fpb-as escolher a arquitetura antes de montar
+        se(texcomp(d, ".arch")) retorne;
         se(texcomp(d, ".section")) {
             trocarSecao(operando(0));
         } senao se(texcomp(d, ".global")) {

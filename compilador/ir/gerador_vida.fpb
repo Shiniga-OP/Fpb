@@ -2,7 +2,7 @@
 #incluir "geradorir.fpb"
 
 ArgumentoIR GeradorIR.argumentoEspaco(int slot, int idEspaco) {
-    ArgumentoIR arg = argumentoSlotLargura(slot, 8);
+    ArgumentoIR arg = argumentoSlotLargura(slot, larguraPonteiro);
     arg.ehPonteiro = verdade;
     arg.idEspaco = idEspaco;
     retorne arg;
@@ -270,7 +270,7 @@ nulo GeradorIR.emitirAlocar(int slot, int idEspaco, Vetor<ComandoIR>* saida, Con
     ComandoIR comando = montarChamada("malocar", @args);
     comando.chamadaFuncaoUsuario.capturaResultado = verdade;
     comando.chamadaFuncaoUsuario.slotDestino = slot;
-    comando.chamadaFuncaoUsuario.resultadoLargura = 8;
+    comando.chamadaFuncaoUsuario.resultadoLargura = larguraPonteiro;
     saida.addMover(comando);
     ArgumentoIR objeto = argumentoEspaco(slot, idEspaco);
     emitirGravarTabela(@objeto, idEspaco, saida, ctx);

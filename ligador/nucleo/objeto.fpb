@@ -1,5 +1,5 @@
 // ligador/nucleo/objeto.fpb
-// leitura de ELF64 relocável
+// leitura de ELF64 ou ELF32 relocável
 #incluir "~impressao.fpb"
 #incluir "~arquivos.fpb"
 #incluir "~vetores.fpb"
@@ -32,6 +32,7 @@
     car* nome;
     car* dados;
     int maquina;
+    bool eh32;
     Vetor<SecaoEntrada*> secoes;
     // índice da .symtab, ou 0
     int tabela;
@@ -55,27 +56,31 @@ Objeto* lerObjeto(car* caminho) {
     longo tam = 0;
     car* d = Arquivo.lerTudo(caminho, @tam);
     se(d == nulo) falharLigacao("não abriu", caminho);
-    se(tam < 64 || d[0] != 127 || d[1] != 'E' || d[2] != 'L' || d[3] != 'F' || d[4] != 2 || lerNumero(d + 16, 2) != 1)
-        falharLigacao("não é um objeto ELF64", caminho);
+    se(tam < 52 || d[0] != 127 || d[1] != 'E' || d[2] != 'L' || d[3] != 'F' || (d[4] != 1 && d[4] != 2) || lerNumero(d + 16, 2) != 1)
+        falharLigacao("não é um objeto ELF", caminho);
     Objeto* o = novo Objeto;
     o.nome = caminho;
     o.dados = d;
     o.maquina = (int)lerNumero(d + 18, 2);
-    longo posCabecalhos = lerNumero(d + 40, 8);
-    int total = (int)lerNumero(d + 60, 2);
-    int indiceNomes = (int)lerNumero(d + 62, 2);
-    car* nomes = d + lerNumero(d + posCabecalhos + indiceNomes * 64 + 24, 8);
+    o.eh32 = d[4] == 1;
+    // "w" é a largura dos endereços no arquivo
+    int w = o.eh32 ? 4 : 8;
+    int tamSecao = o.eh32 ? 40 : 64;
+    longo posCabecalhos = lerNumero(d + (o.eh32 ? 32 : 40), w);
+    int total = (int)lerNumero(d + (o.eh32 ? 48 : 60), 2);
+    int indiceNomes = (int)lerNumero(d + (o.eh32 ? 50 : 62), 2);
+    car* nomes = d + lerNumero(d + posCabecalhos + indiceNomes * tamSecao + 8 + 2 * w, w);
     por(int i = 0; i < total; i++) {
-        car* c = d + posCabecalhos + i * 64;
+        car* c = d + posCabecalhos + i * tamSecao;
         SecaoEntrada* s = novo SecaoEntrada;
         s.nome = nomes + lerNumero(c, 4);
         s.tipo = (int)lerNumero(c + 4, 4);
-        s.marcas = lerNumero(c + 8, 8);
-        s.pos = lerNumero(c + 24, 8);
-        s.tam = lerNumero(c + 32, 8);
-        s.ligacao = (int)lerNumero(c + 40, 4);
-        s.info = (int)lerNumero(c + 44, 4);
-        s.alinhamento = lerNumero(c + 48, 8);
+        s.marcas = lerNumero(c + 8, w);
+        s.pos = lerNumero(c + 8 + 2 * w, w);
+        s.tam = lerNumero(c + 8 + 3 * w, w);
+        s.ligacao = (int)lerNumero(c + 8 + 4 * w, 4);
+        s.info = (int)lerNumero(c + 12 + 4 * w, 4);
+        s.alinhamento = lerNumero(c + 16 + 4 * w, w);
         se(s.alinhamento < 1) s.alinhamento = 1;
         s.classe = -1;
         se((s.marcas & 2) != 0) {
@@ -94,17 +99,19 @@ Objeto* lerObjeto(car* caminho) {
 int totalSimbolos(Objeto* o) {
     se(o.tabela == 0) retorne 0;
     SecaoEntrada* t = o.secoes.dados[o.tabela];
-    retorne (int)(t.tam / 24);
+    retorne (int)(t.tam / (o.eh32 ? 16 : 24));
 }
 
 nulo lerSimbolo(Objeto* o, int indice, SimboloEntrada* s) {
     SecaoEntrada* t = o.secoes.dados[o.tabela];
     SecaoEntrada* nomes = o.secoes.dados[t.ligacao];
-    car* p = o.dados + t.pos + indice * 24;
+    car* p = o.dados + t.pos + indice * (o.eh32 ? 16 : 24);
     s.nome = o.dados + nomes.pos + lerNumero(p, 4);
-    s.vinculo = (int)(lerNumero(p + 4, 1) >> 4);
-    s.tipo = (int)(lerNumero(p + 4, 1) & 15);
-    s.visibilidade = (int)(lerNumero(p + 5, 1) & 3);
-    s.secao = (int)lerNumero(p + 6, 2);
-    s.valor = lerNumero(p + 8, 8);
+    // no ELF32 o valor e o tamanho vêm antes destes campos
+    car* q = p + (o.eh32 ? 12 : 4);
+    s.vinculo = (int)(lerNumero(q, 1) >> 4);
+    s.tipo = (int)(lerNumero(q, 1) & 15);
+    s.visibilidade = (int)(lerNumero(q + 1, 1) & 3);
+    s.secao = (int)lerNumero(q + 2, 2);
+    s.valor = o.eh32 ? lerNumero(p + 4, 4) : lerNumero(p + 8, 8);
 }

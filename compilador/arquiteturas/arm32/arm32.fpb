@@ -1,0 +1,54 @@
+// compilador/arquiteturas/arm32/arm32.fpb
+// arquiteturas ARMv7-A(A32, VFP, sdiv). Ponteiros de 4 bytes.
+// Valores: r0:r1(esquerda/resultado), r2:r3(direita), r12(endereço), r11(frame), r6 e r8..r10(só @nua).
+// chamadas na AAPCS com softfp: r0..r3 e depois a pilha. Retorno em r0 ou r0:r1.
+#incluir "../arm64/arm64.fpb"
+
+#classe ARM32 herda Arquitetura {
+    int contadorRotulos = 0;
+    int baseArrays = 0;
+    int baseSlots = 0;
+    bool usaDiv = falso;
+    bool usaDesl = falso;
+    bool usaConv = falso;
+    bool usaElr = falso;
+    Vetor<int> lacos;
+    FuncaoIR* funcaoAtual;
+    ProgramaIR* programaAtual;
+
+    @sobrepor
+    car* nome() {
+        retorne "arm32";
+    }
+
+    @sobrepor
+    car* gerarAssembly(ProgramaIR* programa);
+    nulo emitirDados(Acumulador* s, ProgramaIR* programa);
+    nulo emitirFuncao(Acumulador* s, FuncaoIR* funcao);
+    nulo emitirBloco(Acumulador* s, Vetor<ComandoIR>* bloco);
+    int numSistema(int id);
+    nulo imediato(Acumulador* s, car* reg, longo valor);
+    nulo endereco(Acumulador* s, car* reg, car* simbolo);
+    nulo somarSp(Acumulador* s, car* destino, longo pos);
+    nulo memoria(Acumulador* s, car* op, car* reg, longo pos, longo limite);
+    int registradorNua(int slot);
+    nulo carregar(Acumulador* s, ArgumentoIR* a, car* lo, car* hi);
+    nulo gravar(Acumulador* s, int slot, int largura);
+    nulo operacao(Acumulador* s, InstrucaoOperacaoAritmetica* i);
+    nulo conversao(Acumulador* s, InstrucaoConversaoNumerica* i);
+    nulo saltoSeFalso(Acumulador* s, ArgumentoIR* e, ArgumentoIR* d, int operador, car* alvo, int id);
+    FuncaoIR* buscarFuncao(car* nome);
+    nulo chamada(Acumulador* s, InstrucaoChamadaFuncaoUsuario* i);
+    nulo sistema(Acumulador* s, InstrucaoChamadaSistemaCrua* i);
+    nulo retorno(Acumulador* s, InstrucaoRetorne* i);
+    nulo excecao(Acumulador* s, ComandoIR* c);
+    nulo crua(Acumulador* s, InstrucaoCrua* i);
+    nulo enderecoDoNucleo(Acumulador* s, car* simbolo);
+    nulo registradorSistema(Acumulador* s, InstrucaoRegistradorSistema* g);
+    nulo entradaExcecao(Acumulador* s);
+    nulo rotinas(Acumulador* s);
+}
+
+#incluir "arm32_base.fpb"
+#incluir "arm32_ops.fpb"
+#incluir "arm32_programa.fpb"

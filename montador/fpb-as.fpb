@@ -3,6 +3,7 @@
 #incluir "~arquivos.fpb"
 #incluir "nucleo/montador.fpb"
 #incluir "arquiteturas/arm64/arm64.fpb"
+#incluir "arquiteturas/arm32/arm32.fpb"
 #incluir "formatos/elf.fpb"
 
 nulo inicio(int argc, car** argv) {
@@ -20,7 +21,9 @@ nulo inicio(int argc, car** argv) {
         sair(1);
     }
     Montador m;
-    m.arq = novo ARM64;
+    // o backend ARM32 começa o arquivo com ".arch armv7-a"
+    se(texcomeca(fonte, ".arch armv7-a")) m.arq = novo ARM32;
+    senao m.arq = novo ARM64;
     m.processar(fonte);
     se(m.erros > 0) sair(1);
     se(!gravarElf(m, destino)) {

@@ -17,6 +17,7 @@
 #incluir "ir/geradorir.fpb"
 #incluir "arquiteturas/arq.fpb"
 #incluir "arquiteturas/arm64/arm64.fpb"
+#incluir "arquiteturas/arm32/arm32.fpb"
 #incluir "otimi/registro.fpb"
 #incluir "ligador.fpb"
 
@@ -77,6 +78,7 @@ estatico car* raizBiblis = ".";
 // basta incluir o arquivo dela e adicionar uma linha aqui.
 Arquitetura* obterArquitetura(car* nomeArquitetura) {
     se(texcomp(nomeArquitetura, "arm64")) retorne novo ARM64;
+    se(texcomp(nomeArquitetura, "arm32")) retorne novo ARM32;
     retorne nulo;
 }
 
@@ -262,6 +264,7 @@ int compilar(Opcoes* opcoes) {
 
         // o GeradorIR (e o CarregadorBiblis dentro dele) nasce antes do Analisador:
         // as bibliotecas são lidas e os modelos "Nome<...>" expandidos antes do parse do principal.
+        se(texcomp(nomeArquitetura.texto(), "arm32")) larguraPonteiro = 4;
         GeradorIR* gerador = novo GeradorIR(preprocessador);
         gerador.carregador.prepararPrincipal(tokens, diretorioBase.texto());
         

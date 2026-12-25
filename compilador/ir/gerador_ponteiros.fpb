@@ -107,22 +107,22 @@ ArgumentoIR GeradorIR.resolverPonteiroDaExpressao(Expressao* e, Vetor<ComandoIR>
     retorne ponteiroDoCampo(@base, e.valor, lido, saida, ctx, idEspacoEsperado);
 }
 
-// ponteiro + indice * tamanho, num slot novo de 8 bytes
+// ponteiro + indice * tamanho, num slot novo do tamanho de um ponteiro
 ArgumentoIR GeradorIR.somarIndice(ArgumentoIR* ponteiro, ArgumentoIR* indice, longo tamanho, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
     ArgumentoIR deslocamento;
     se(indice.tipo == ArgumentoIR.Tipo.IMEDIATO && !indice.ehFlutuante) {
         deslocamento = imediatoInt(indice.imediato * tamanho);
     } senao {
         ArgumentoIR passo = imediatoInt(tamanho);
-        passo.larguraBytes = 8; // promove o produto pra 64 bits
+        passo.larguraBytes = larguraPonteiro; // promove o produto pra largura do endereço
         int slotProduto = ctx.variaveisLocais.proximoSlot++;
         empurrarOperacao(saida, slotProduto, indice, OperadorAritmetico.MULTIPLICACAO, passo);
-        deslocamento = argumentoSlotLargura(slotProduto, 8);
+        deslocamento = argumentoSlotLargura(slotProduto, larguraPonteiro);
     }
-    deslocamento.larguraBytes = 8;
+    deslocamento.larguraBytes = larguraPonteiro;
     int slot = ctx.variaveisLocais.proximoSlot++;
     empurrarOperacao(saida, slot, comoEndereco(ponteiro), OperadorAritmetico.SOMA, deslocamento);
-    retorne argumentoSlotLargura(slot, 8);
+    retorne argumentoSlotLargura(slot, larguraPonteiro);
 }
 
 // "p[i]" com "p" Nome*: o elemento é o corpo em p + i * tamDoEspaco, devolvido como Nome*
@@ -160,12 +160,12 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
     se(expressao.enderecoDeValor) {
         // o valor de "expr" passa a ser um endereço
         ArgumentoIR valor = resolverExpressao(alvo, saida, ctx);
-        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.larguraBytes < 8) {
+        se(valor.tipo == ArgumentoIR.Tipo.REGISTRADOR && valor.larguraBytes < larguraPonteiro) {
             int slot = ctx.variaveisLocais.proximoSlot++;
-            empurrarReatribuicao(saida, slot, valor, 8);
+            empurrarReatribuicao(saida, slot, valor, larguraPonteiro);
             valor.registrador = slot;
         }
-        valor.larguraBytes = 8;
+        valor.larguraBytes = larguraPonteiro;
         valor.idEspaco = -1;
         valor.espacoPorValor = falso;
         valor.ehPonteiro = verdade;
@@ -209,7 +209,7 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
         int slot = ctx.variaveisLocais.proximoSlot++;
         empurrarOperacao(saida, slot, comoEndereco(@base), OperadorAritmetico.SOMA, imediatoInt(posCampo));
 
-        ArgumentoIR campo = argumentoSlotLargura(slot, 8);
+        ArgumentoIR campo = argumentoSlotLargura(slot, larguraPonteiro);
         campo.ehPonteiro = verdade;
         campo.larguraElemento = larguraDoTipo(tipoCampo);
         campo.elementoSinalizado = tipoEhSinalizado(tipoCampo);
@@ -231,7 +231,7 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
             ArgumentoIR funcao;
             funcao.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
             funcao.simbolo = alvo.valor;
-            funcao.larguraBytes = 8;
+            funcao.larguraBytes = larguraPonteiro;
             funcao.ehPonteiro = verdade;
             funcao.ehFuncao = verdade;
             retorne funcao;
@@ -248,7 +248,7 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
     comando.instrucaoEnderecoSlot.slotOrigem = slotVariavel;
     saida.addMover(comando);
 
-    ArgumentoIR referencia = argumentoSlotLargura(slot, 8);
+    ArgumentoIR referencia = argumentoSlotLargura(slot, larguraPonteiro);
     referencia.ehPonteiro = verdade;
     referencia.larguraElemento = variavel.larguraBytes;
     referencia.elementoSinalizado = variavel.sinalizado;

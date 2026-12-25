@@ -1,0 +1,399 @@
+// montador/arquiteturas/arm32/arm32.fpb
+// A32. Só o conjunto que o backend ARM32 do fpbc emite.
+#incluir "../arquitetura.fpb"
+#incluir "../../nucleo/secoes.fpb"
+#incluir "../arm64/operandos.fpb"
+
+// "r0".."r15", "sp", "lr", "pc", ou -1
+int registrador32(car* t) {
+    se(texcomp(t, "sp")) retorne 13;
+    se(texcomp(t, "lr")) retorne 14;
+    se(texcomp(t, "pc")) retorne 15;
+    se(t[0] != 'r' || !Car.ehDigito(t[1])) retorne -1;
+    se(t[2] != 0 && (!Car.ehDigito(t[2]) || t[3] != 0)) retorne -1;
+    int n = Numeros.valorInt(t + 1);
+    retorne n <= 15 ? n : -1;
+}
+
+// número de "sN"/"dN" conforme a letra pedida, ou -1
+int registradorVfp(car* t, car letra) {
+    se(t[0] != letra || !Car.ehDigito(t[1])) retorne -1;
+    int n = Numeros.valorInt(t + 1);
+    retorne n <= 31 ? n : -1;
+}
+
+// número depois do prefixo("p15", "c14" ou só "3"), até "maximo". Ou -1
+int campoNumero(car* t, car letra, int maximo) {
+    se(letra != 0) {
+        se(t[0] != letra) retorne -1;
+        t++;
+    }
+    se(!Car.ehDigito(t[0])) retorne -1;
+    int n = Numeros.valorInt(t);
+    retorne n <= maximo ? n : -1;
+}
+
+// campos D/N/M de um registrador VFP: 4 bits em "pos" e o bit extra em "bit"
+longo campoVfp(int r, bool ehDobro, int pos, int bit) {
+    longo quatro = ehDobro ? r & 15 : r >> 1;
+    longo extra = ehDobro ? r >> 4 : r & 1;
+    retorne (quatro << pos) | (extra << bit);
+}
+
+// imediato "rotacionado" de 8 bits, ou -1
+longo imediatoArm(longo v) {
+    v = v & 0xFFFFFFFFL;
+    por(int rot = 0; rot < 16; rot++) {
+        longo x = v;
+        se(rot > 0) x = ((v << (rot * 2)) | (v >> (32 - rot * 2))) & 0xFFFFFFFFL;
+        se(x <= 255) retorne ((longo)rot << 8) | x;
+    }
+    retorne -1L;
+}
+
+#classe ARM32 herda Arquitetura {
+    @sobrepor
+    bool montar(Instrucao* ins, Acumulador* codigo) {
+        ins.erro = nulo;
+        longo palavra = codificar(ins);
+        addNumero(codigo, palavra < 0 ? 0L : palavra, 4);
+        retorne palavra >= 0;
+    }
+
+    @sobrepor
+    int numeroMaquina() {
+        retorne 40;
+    }
+
+    @sobrepor
+    int aplicar(int remendo, longo distancia, car* palavra) {
+        se(remendo != TipoRemendo.SALTO26 && remendo != TipoRemendo.CHAMADA26) retorne 0;
+        // o pc está 8 bytes à frente
+        longo d = distancia - 8;
+        se(d < -0x2000000L || d >= 0x2000000L) retorne -1;
+        int* w = (int*)palavra;
+        w[0] = w[0] | ((d >> 2) & 0xFFFFFF);
+        retorne 1;
+    }
+
+    @sobrepor
+    int tipoRelocacao(int remendo) {
+        escolher(remendo) {
+            caso TipoRemendo.ABSOLUTO32, TipoRemendo.ABSOLUTO64: retorne 2;
+            caso TipoRemendo.CHAMADA26: retorne 28;
+            caso TipoRemendo.SALTO26: retorne 29;
+            caso TipoRemendo.MOVW_BAIXO: retorne 43;
+            caso TipoRemendo.MOVT_ALTO: retorne 44;
+        }
+        retorne -1;
+    }
+
+    car* op(Instrucao* ins, int i) {
+        se(i >= ins.operandos.tam) retorne "";
+        retorne ins.operandos.dados[i];
+    }
+
+    longo falha(Instrucao* ins, car* mensagem) {
+        ins.erro = mensagem;
+        retorne 0L;
+    }
+
+    longo referencia(Instrucao* ins, car* alvo, int remendo, longo palavra) {
+        se(alvo[0] == 0) retorne falha(ins, "falta o símbolo em");
+        ins.alvo = alvo;
+        ins.remendo = remendo;
+        retorne palavra;
+    }
+
+    // "{r4, r5, lr}": os pedaços chegam separados ou juntos
+    longo lista(Instrucao* ins) {
+        longo mascara = 0;
+        por(int i = 0; i < ins.operandos.tam; i++) {
+            car* t = op(ins, i);
+            car[8] nome;
+            int tam = 0;
+            por(int k = 0; verdade; k++) {
+                se(Car.ehLetraOuDigito(t[k])) {
+                    se(tam < 7) nome[tam++] = t[k];
+                    continue;
+                }
+                se(tam > 0) {
+                    nome[tam] = 0;
+                    int r = registrador32(nome);
+                    se(r < 0) retorne -1L;
+                    mascara = mascara | (1L << r);
+                    tam = 0;
+                }
+                se(t[k] == 0) pare;
+            }
+        }
+        retorne mascara;
+    }
+
+    longo codificar(Instrucao* ins) {
+        car* m = ins.nome;
+        longo[1] v;
+
+        se(texcomp(m, "nop")) retorne 0xE320F000L;
+        se(texcomp(m, "wfe")) retorne 0xE320F002L;
+        se(texcomp(m, "wfi")) retorne 0xE320F003L;
+        se(texcomp(m, "sev")) retorne 0xE320F004L;
+        se(texcomp(m, "isb")) retorne 0xF57FF06FL;
+        se(texcomp(m, "dsb")) retorne 0xF57FF04FL;
+        se(texcomp(m, "dmb")) retorne 0xF57FF05FL;
+        se(texcomp(m, "svc")) {
+            se(!lerImediato(op(ins, 0), v)) retorne falha(ins, "imediato inválido em");
+            retorne 0xEF000000L | (v[0] & 0xFFFFFF);
+        }
+        se(texcomp(m, "push") || texcomp(m, "pop")) {
+            longo mascara = lista(ins);
+            se(mascara <= 0) retorne falha(ins, "lista de registradores inválida em");
+            longo base = texcomp(m, "push") ? 0xE92D0000L : 0xE8BD0000L;
+            retorne base | mascara;
+        }
+        se(texcomp(m, "bx") || texcomp(m, "blx")) {
+            int rm = registrador32(op(ins, 0));
+            se(rm < 0) retorne falha(ins, "registrador inválido em");
+            longo base = texcomp(m, "bx") ? 0xE12FFF10L : 0xE12FFF30L;
+            retorne base | rm;
+        }
+        se(texcomp(m, "b")) retorne referencia(ins, op(ins, 0), TipoRemendo.SALTO26, 0xEA000000L);
+        se(texcomp(m, "bl")) retorne referencia(ins, op(ins, 0), TipoRemendo.CHAMADA26, 0xEB000000L);
+        se(m[0] == 'b' && textam(m) == 3) {
+            longo cond = codigoCondicao(m + 1);
+            se(cond >= 0) retorne referencia(ins, op(ins, 0), TipoRemendo.SALTO26, (cond << 28) | 0x0A000000L);
+        }
+        se(texcomp(m, "mrc") || texcomp(m, "mcr")) retorne coprocessador(ins);
+        se(texcomp(m, "mrrc") || texcomp(m, "mcrr")) retorne coprocessadorDuplo(ins);
+        se(texcomp(m, "mrs") || texcomp(m, "msr")) retorne estado(ins);
+        se(texcomp(m, "cps")) {
+            se(!lerImediato(op(ins, 0), v) || v[0] < 0 || v[0] > 31) retorne falha(ins, "modo inválido em");
+            retorne 0xF1020000L | v[0];
+        }
+        se(texcomp(m, "srsdb")) {
+            se(!texcomp(op(ins, 0), "sp!") || !lerImediato(op(ins, 1), v) || v[0] < 0 || v[0] > 31) retorne falha(ins, "operandos sem suporte em");
+            retorne 0xF96D0500L | v[0];
+        }
+        se(texcomp(m, "rfeia")) {
+            se(!texcomp(op(ins, 0), "sp!")) retorne falha(ins, "operandos sem suporte em");
+            retorne 0xF8BD0A00L;
+        }
+        se(texcomp(m, "hvc") || texcomp(m, "smc")) {
+            se(!lerImediato(op(ins, 0), v) || v[0] < 0 || v[0] > 15) retorne falha(ins, "imediato inválido em");
+            longo base = texcomp(m, "hvc") ? 0xE1400070L : 0xE1600070L;
+            retorne base | v[0];
+        }
+        se(m[0] == 'v') retorne vfp(ins);
+        se(texcomeca(m, "ldr") || texcomeca(m, "str")) retorne acesso(ins);
+
+        int d = registrador32(op(ins, 0));
+        se(d < 0) retorne -1L;
+        longo rd = (longo)d << 12;
+
+        se(texcomp(m, "movw") || texcomp(m, "movt")) {
+            longo base = texcomp(m, "movw") ? 0xE3000000L : 0xE3400000L;
+            car* t = op(ins, 1);
+            se(t[0] == '#') t++;
+            se(texcomeca(t, ":lower16:")) retorne referencia(ins, t + 9, TipoRemendo.MOVW_BAIXO, base | rd);
+            se(texcomeca(t, ":upper16:")) retorne referencia(ins, t + 9, TipoRemendo.MOVT_ALTO, base | rd);
+            se(!lerImediato(t, v) || v[0] < 0 || v[0] > 0xFFFF) retorne falha(ins, "imediato inválido em");
+            retorne base | rd | ((v[0] >> 12) << 16) | (v[0] & 0xFFF);
+        }
+
+        int r1 = registrador32(op(ins, 1));
+        se(texcomp(m, "rrx")) retorne 0xE1A00060L | rd | r1;
+        se(texcomp(m, "sxtb")) retorne 0xE6AF0070L | rd | r1;
+        se(texcomp(m, "sxth")) retorne 0xE6BF0070L | rd | r1;
+        se(texcomp(m, "uxtb")) retorne 0xE6EF0070L | rd | r1;
+        se(texcomp(m, "uxth")) retorne 0xE6FF0070L | rd | r1;
+
+        int r2 = registrador32(op(ins, 2));
+        int r3 = registrador32(op(ins, 3));
+        longo rm = r1;
+        se(texcomp(m, "mul")) retorne 0xE0000090L | ((longo)d << 16) | ((longo)r2 << 8) | rm;
+        se(texcomp(m, "sdiv")) retorne 0xE710F010L | ((longo)d << 16) | ((longo)r2 << 8) | rm;
+        se(texcomp(m, "mla")) retorne 0xE0200090L | ((longo)d << 16) | ((longo)r3 << 12) | ((longo)r2 << 8) | rm;
+        se(texcomp(m, "mls")) retorne 0xE0600090L | ((longo)d << 16) | ((longo)r3 << 12) | ((longo)r2 << 8) | rm;
+        // umull lo, hi, rm, rs
+        se(texcomp(m, "umull")) retorne 0xE0800090L | ((longo)r1 << 16) | rd | ((longo)r3 << 8) | r2;
+
+        // deslocamentos são "mov" com o operando deslocado
+        int tipo = -1;
+        se(texcomeca(m, "lsl")) tipo = 0;
+        se(texcomeca(m, "lsr")) tipo = 1;
+        se(texcomeca(m, "asr")) tipo = 2;
+        se(tipo >= 0) {
+            longo s = textam(m) == 4 ? 0x100000L : 0L;
+            longo base = 0xE1A00000L | s | rd | (tipo << 5) | rm;
+            se(r2 >= 0) retorne base | ((longo)r2 << 8) | 0x10;
+            se(!lerImediato(op(ins, 2), v) || v[0] < 1 || v[0] > 31) retorne falha(ins, "deslocamento inválido em");
+            retorne base | (v[0] << 7);
+        }
+
+        car*[] nomes = { "and", "eor", "sub", "subs", "rsb", "rsbs", "add", "adds", "adc", "adcs", "sbc", "sbcs", "rsc", "cmp", "orr", "orrs", "mov", "movs", "bic" };
+        int[] codigos = { 0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 10, 12, 12, 13, 13, 14 };
+        int[] marcas = { 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0 };
+        por(int i = 0; i < 19; i++) {
+            se(!texcomp(m, nomes[i])) continue;
+            longo base = 0xE0000000L | ((longo)codigos[i] << 21) | ((longo)marcas[i] << 20);
+            int posicao = 2;
+            se(codigos[i] == 13) {
+                base = base | rd;
+                posicao = 1;
+            } senao se(codigos[i] == 10) {
+                base = base | ((longo)d << 16);
+                posicao = 1;
+            } senao {
+                se(r1 < 0) retorne falha(ins, "registrador inválido em");
+                base = base | rd | ((longo)r1 << 16);
+            }
+            int ultimo = registrador32(op(ins, posicao));
+            se(ultimo >= 0) retorne base | ultimo;
+            se(!lerImediato(op(ins, posicao), v)) retorne falha(ins, "operando inválido em");
+            longo imm = imediatoArm(v[0]);
+            se(imm < 0) retorne falha(ins, "imediato não cabe em");
+            retorne base | 0x02000000L | imm;
+        }
+        retorne -1L;
+    }
+
+    // "mrc p15, op1, rt, cN, cM, op2" e "mcr"
+    longo coprocessador(Instrucao* ins) {
+        int p = campoNumero(op(ins, 0), 'p', 15);
+        int op1 = campoNumero(op(ins, 1), (car)0, 7);
+        int t = registrador32(op(ins, 2));
+        int n = campoNumero(op(ins, 3), 'c', 15);
+        int crm = campoNumero(op(ins, 4), 'c', 15);
+        int op2 = campoNumero(op(ins, 5), (car)0, 7);
+        se(p < 0 || op1 < 0 || t < 0 || n < 0 || crm < 0 || op2 < 0) retorne falha(ins, "operandos sem suporte em");
+        longo base = texcomp(ins.nome, "mrc") ? 0xEE100010L : 0xEE000010L;
+        retorne base | ((longo)op1 << 21) | ((longo)n << 16) | ((longo)t << 12) | ((longo)p << 8) | ((longo)op2 << 5) | crm;
+    }
+
+    // "mrrc p15, op1, rt, rt2, cM" e "mcrr"
+    longo coprocessadorDuplo(Instrucao* ins) {
+        int p = campoNumero(op(ins, 0), 'p', 15);
+        int op1 = campoNumero(op(ins, 1), (car)0, 15);
+        int t = registrador32(op(ins, 2));
+        int t2 = registrador32(op(ins, 3));
+        int crm = campoNumero(op(ins, 4), 'c', 15);
+        se(p < 0 || op1 < 0 || t < 0 || t2 < 0 || crm < 0) retorne falha(ins, "operandos sem suporte em");
+        longo base = texcomp(ins.nome, "mrrc") ? 0xEC500000L : 0xEC400000L;
+        retorne base | ((longo)t2 << 16) | ((longo)t << 12) | ((longo)p << 8) | ((longo)op1 << 4) | crm;
+    }
+
+    // "mrs rd, cpsr" e "msr cpsr_cx, rn"(ou spsr)
+    longo estado(Instrucao* ins) {
+        bool le = texcomp(ins.nome, "mrs");
+        car* psr = op(ins, le ? 1 : 0);
+        int r = registrador32(op(ins, le ? 0 : 1));
+        bool salvo = texcomeca(psr, "spsr");
+        se(r < 0 || (!salvo && !texcomeca(psr, "cpsr"))) retorne falha(ins, "operandos sem suporte em");
+        longo base = salvo ? 0x400000L : 0L;
+        se(le) retorne 0xE10F0000L | base | ((longo)r << 12);
+        se(psr[4] != '_') retorne falha(ins, "faltam os campos em");
+        longo campos = 0;
+        por(int i = 5; psr[i] != 0; i++) {
+            se(psr[i] == 'c') campos = campos | 1;
+            senao se(psr[i] == 'x') campos = campos | 2;
+            senao se(psr[i] == 's') campos = campos | 4;
+            senao se(psr[i] == 'f') campos = campos | 8;
+            senao retorne falha(ins, "campo inválido em");
+        }
+        retorne 0xE120F000L | base | (campos << 16) | r;
+    }
+
+    // "[rn]" ou "[rn, #pos]". Corta o texto no lugar
+    longo acesso(Instrucao* ins) {
+        car* m = ins.nome;
+        int t = registrador32(op(ins, 0));
+        car* e = op(ins, 1);
+        se(t < 0 || e[0] != '[') retorne falha(ins, "operandos sem suporte em");
+        int fim = caridc(e, ']');
+        se(fim < 0) retorne falha(ins, "falta ']' em");
+        e[fim] = 0;
+        car* dentro = pularEspacos(e + 1);
+        longo[1] v;
+        v[0] = 0;
+        int virgula = caridc(dentro, ',');
+        se(virgula >= 0) {
+            se(!lerImediato(pularEspacos(dentro + virgula + 1), v)) retorne falha(ins, "imediato inválido em");
+            dentro[virgula] = 0;
+        }
+        int n = registrador32(dentro);
+        se(n < 0) retorne falha(ins, "registrador inválido em");
+        longo subir = v[0] < 0 ? 0L : 0x00800000L;
+        longo pos = v[0] < 0 ? -v[0] : v[0];
+        longo regs = ((longo)n << 16) | ((longo)t << 12);
+
+        longo meia = -1;
+        se(texcomp(m, "ldrh")) meia = 0xE15000B0L;
+        se(texcomp(m, "strh")) meia = 0xE14000B0L;
+        se(texcomp(m, "ldrsb")) meia = 0xE15000D0L;
+        se(texcomp(m, "ldrsh")) meia = 0xE15000F0L;
+        se(meia >= 0) {
+            se(pos > 255) retorne falha(ins, "posição fora do alcance em");
+            retorne meia | subir | regs | ((pos >> 4) << 8) | (pos & 15);
+        }
+        longo base = -1;
+        se(texcomp(m, "ldr")) base = 0xE5100000L;
+        se(texcomp(m, "str")) base = 0xE5000000L;
+        se(texcomp(m, "ldrb")) base = 0xE5500000L;
+        se(texcomp(m, "strb")) base = 0xE5400000L;
+        se(base < 0) retorne -1L;
+        se(pos > 4095) retorne falha(ins, "posição fora do alcance em");
+        retorne base | subir | regs | pos;
+    }
+
+    longo vfp(Instrucao* ins) {
+        car* m = ins.nome;
+        car* a = op(ins, 0);
+        car* b = op(ins, 1);
+        se(texcomp(m, "vmrs")) retorne 0xEEF1FA10L;
+        se(texcomp(m, "vmov")) {
+            se(ins.operandos.tam == 3) {
+                // "vmov dM, rt, rt2" ou "vmov rt, rt2, dM"
+                int dm = registradorVfp(a, 'd');
+                se(dm >= 0) retorne 0xEC400B10L | ((longo)registrador32(op(ins, 2)) << 16) | ((longo)registrador32(b) << 12) | campoVfp(dm, verdade, 0, 5);
+                dm = registradorVfp(op(ins, 2), 'd');
+                se(dm < 0) retorne falha(ins, "registrador inválido em");
+                retorne 0xEC500B10L | ((longo)registrador32(b) << 16) | ((longo)registrador32(a) << 12) | campoVfp(dm, verdade, 0, 5);
+            }
+            int sn = registradorVfp(a, 's');
+            se(sn >= 0) retorne 0xEE000A10L | campoVfp(sn, falso, 16, 7) | ((longo)registrador32(b) << 12);
+            sn = registradorVfp(b, 's');
+            se(sn < 0) retorne falha(ins, "registrador inválido em");
+            retorne 0xEE100A10L | campoVfp(sn, falso, 16, 7) | ((longo)registrador32(a) << 12);
+        }
+
+        bool dDobro = a[0] == 'd';
+        bool mDobro = b[0] == 'd';
+        int d = registradorVfp(a, dDobro ? 'd' : 's');
+        int x = registradorVfp(b, mDobro ? 'd' : 's');
+        se(d < 0 || x < 0) retorne falha(ins, "registrador inválido em");
+        longo campoD = campoVfp(d, dDobro, 12, 22);
+
+        longo conv = -1;
+        se(texcomp(m, "vcvt.f64.f32")) conv = 0xEEB70AC0L;
+        se(texcomp(m, "vcvt.f32.f64")) conv = 0xEEB70BC0L;
+        se(texcomp(m, "vcvt.f32.s32")) conv = 0xEEB80AC0L;
+        se(texcomp(m, "vcvt.f64.s32")) conv = 0xEEB80BC0L;
+        se(texcomp(m, "vcvt.f64.u32")) conv = 0xEEB80B40L;
+        se(texcomp(m, "vcvt.s32.f64")) conv = 0xEEBD0BC0L;
+        se(texcomp(m, "vcvt.u32.f64")) conv = 0xEEBC0BC0L;
+        se(texcomp(m, "vcmp.f32")) conv = 0xEEB40A40L;
+        se(texcomp(m, "vcmp.f64")) conv = 0xEEB40B40L;
+        se(conv >= 0) retorne conv | campoD | campoVfp(x, mDobro, 0, 5);
+
+        longo base = -1;
+        se(texcomeca(m, "vadd.")) base = 0xEE300A00L;
+        se(texcomeca(m, "vsub.")) base = 0xEE300A40L;
+        se(texcomeca(m, "vmul.")) base = 0xEE200A00L;
+        se(texcomeca(m, "vdiv.")) base = 0xEE800A00L;
+        se(base < 0) retorne -1L;
+        int y = registradorVfp(op(ins, 2), dDobro ? 'd' : 's');
+        se(y < 0) retorne falha(ins, "registrador inválido em");
+        se(dDobro) base = base | 0x100L;
+        retorne base | campoD | campoVfp(x, dDobro, 16, 7) | campoVfp(y, dDobro, 0, 5);
+    }
+}

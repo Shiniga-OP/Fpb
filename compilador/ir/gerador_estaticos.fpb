@@ -78,12 +78,12 @@ ArgumentoIR GeradorIR.enderecoDeGlobal(car* simbolo, CampoEstatico* campoEst, Ve
     ArgumentoIR texto;
     texto.tipo = ArgumentoIR.Tipo.SIMBOLO_TEXTO;
     texto.simbolo = simbolo;
-    texto.larguraBytes = 8;
+    texto.larguraBytes = larguraPonteiro;
     texto.ehPonteiro = verdade;
     int slot = ctx.variaveisLocais.proximoSlot++;
-    empurrarReatribuicao(saida, slot, texto, 8);
+    empurrarReatribuicao(saida, slot, texto, larguraPonteiro);
 
-    ArgumentoIR endereco = argumentoSlotLargura(slot, 8);
+    ArgumentoIR endereco = argumentoSlotLargura(slot, larguraPonteiro);
     endereco.ehPonteiro = verdade;
     endereco.larguraElemento = largura;
     retorne endereco;

@@ -26,7 +26,7 @@ nulo GeradorIR.validarGlobal(DeclaracaoVariavel* g) {
                 continue;
             }
             se(ehEnderecoDeFuncao(item)) {
-                se(larguraElementoApontado(g.tipo) != 8) falhar("Variável global '%t': '@funcao' só cabe num array de 8 bytes", g.nome.dados);
+                se(larguraElementoApontado(g.tipo) != larguraPonteiro) falhar("Variável global '%t': '@funcao' só cabe num array de 8 bytes", g.nome.dados);
                 continue;
             }
             se(infoTipo(g.tipo).elemento == TipoVariavel.CAR_PONTEIRO && item.tipo == Expressao.Tipo.TEXTO_LITERAL) continue;
@@ -159,9 +159,9 @@ ArgumentoIR GeradorIR.enderecoDaGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* 
         adicionarGlobalIR(@v);
     }
     int slot = ctx.variaveisLocais.proximoSlot++;
-    empurrarReatribuicao(saida, slot, simbolo, 8);
+    empurrarReatribuicao(saida, slot, simbolo, larguraPonteiro);
 
-    ArgumentoIR endereco = argumentoSlotLargura(slot, 8);
+    ArgumentoIR endereco = argumentoSlotLargura(slot, larguraPonteiro);
     endereco.ehPonteiro = verdade;
     endereco.larguraElemento = larguraDoTipo(g.tipo);
     endereco.elementoSinalizado = tipoEhSinalizado(g.tipo);
@@ -305,7 +305,7 @@ nulo GeradorIR.registrarArrayGlobal(DeclaracaoVariavel* g, ContextoFuncao* ctx) 
                 Texto funcao;
                 longo numero = 0;
                 se(item.tipo == Expressao.Tipo.ENDERECO) {
-                    se(v.largura != 8) falhar("Variável global '%t': '@funcao' só cabe num array de 8 bytes", g.nome.dados);
+                    se(v.largura != larguraPonteiro) falhar("Variável global '%t': '@funcao' só cabe num array de 8 bytes", g.nome.dados);
                     funcao = item.esquerda.p.valor.dados;
                 } senao {
                     numero = constanteDeItem(item, elemento, g.nome, ctx);
@@ -343,7 +343,7 @@ nulo GeradorIR.iniciarArrayGlobal(DeclaracaoVariavel* g, Vetor<ComandoIR>* saida
         se(!deEspaco) {
             se(item.tipo != Expressao.Tipo.TEXTO_LITERAL) continue;
             ArgumentoIR texto = enderecoDeItem(item, saida, ctx);
-            emitirEscritaCampo(@endereco, j * 8, TipoVariavel.CAR_PONTEIRO, texto, saida);
+            emitirEscritaCampo(@endereco, j * larguraPonteiro, TipoVariavel.CAR_PONTEIRO, texto, saida);
             continue;
         }
         int id = obterIdEspaco(g.nomeEspaco);

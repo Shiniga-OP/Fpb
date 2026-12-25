@@ -21,19 +21,17 @@
     int tid;
 }
 
-// acha o bloco pelo endereço da pilha. Só vale logo na entrada do filho,
-// antes do registrador TLS ser gravado(depois disso use thatual)
-Thread* thpelapilha() {
-    longo ancora = 0;
-    longo m = (longo)@ancora;
-    retorne (Thread*)(m / THPILHA * THPILHA + THPILHA - THBLOCO);
-}
-
-// bloco da thread que está executando, lido do registrador TLS
-// Na thread principal(ou em qualquer thread não criada por thcriar) devolve 0
-Thread* thatual() {
-    retorne (Thread*)#ler_reg<TLS>;
-}
+#se(__ANDROID__)
+    Thread* thatual() {
+        retorne (Thread*)0;
+    }
+#senao
+    // bloco da thread que está executando, lido do registrador TLS
+    // Na thread principal(ou em qualquer thread não criada por thcriar) devolve 0
+    Thread* thatual() {
+        retorne (Thread*)#ler_reg<TLS>;
+    }
+#sefim
 
 // slots de TLS da thread atual: 8 slots (0..7), todos começam em zero.
 // Fora de uma thread criada por thcriar, devolve 0
@@ -58,53 +56,8 @@ nulo thtlsgravar(int indice, longo valor) {
     slots[indice] = valor;
 }
 
-// ponto de entrada do filho: grava o bloco no registrador TLS, roda a função
-// e encerra SÓ esta thread
-nulo thentrada() {
-    Thread* b = thpelapilha();
-    #escrever_reg<TLS, (longo)b>;
-    nulo* f = @(b.funcao);
-    f(b.arg);
-    #chamada_sistema SAIR, 0;
-}
-
-Thread* thcriar(nulo* funcao, longo arg) {
-    longo bruto = #chamada_sistema ALOCAR, nulo, THPILHA * 2, 3, 34, -1, 0;
-    se(bruto < 0) retorne (Thread*)0;
-    longo base = (bruto + THPILHA - 1) / THPILHA * THPILHA;
-    Thread* b = (Thread*)(base + THPILHA - THBLOCO);
-    b.funcao = (longo)funcao;
-    b.arg = arg;
-    b.bruto = bruto;
-    b.tid = 0;
-    // marcas, pilha, tid_pai, tls, tid_filho
-    longo r = #chamada_sistema CLONE, THMARCAS, base + THPILHA - THMARGEM, @b.tid, 0, @b.tid;
-    se(r == 0) {
-        thentrada();
-    }
-    se(r < 0) {
-        #chamada_sistema LIBERAR, bruto, THPILHA * 2;
-        retorne (Thread*)0;
-    }
-    retorne b;
-}
-
 int thid(Thread* th) {
     retorne th.tid;
-}
-
-// espera a thread terminar, sem liberar nada
-nulo thesperar(Thread* th) {
-    int v = th.tid;
-    enq(v != 0) {
-        #chamada_sistema FUTEX, @th.tid, 0, v, 0, 0, 0;
-        v = th.tid;
-    }
-}
-
-// libera a memória. Só depois de thesperar
-nulo thliberar(Thread* th) {
-    #chamada_sistema LIBERAR, th.bruto, THPILHA * 2;
 }
 
 // mantém o comportamento antigo
@@ -112,3 +65,95 @@ nulo thjuntar(Thread* th) {
     thesperar(th);
     thliberar(th);
 }
+
+#se(__ANDROID__)
+    #ligar "c"
+    int pthread_create(longo* linha, nulo* atributos, nulo* funcao, longo arg);
+    int pthread_join(longo linha, nulo* retorno);
+    int pthread_gettid_np(longo linha);
+    
+    nulo* thentrada(Thread* b) {
+        nulo* f = @(b.funcao);
+        f(b.arg);
+        retorne (nulo*)0;
+    }
+    
+    Thread* thcriar(nulo* funcao, longo arg) {
+        longo bruto = #chamada_sistema ALOCAR, nulo, 4096, 3, 34, -1, 0;
+        se(bruto < 0) retorne (Thread*)0;
+        Thread* b = (Thread*)bruto;
+        b.funcao = (longo)funcao;
+        b.arg = arg;
+        b.bruto = bruto;
+        se(pthread_create(@b.tls0, (nulo*)0, @thentrada, (longo)b) != 0) {
+            #chamada_sistema LIBERAR, bruto, 4096;
+            retorne (Thread*)0;
+        }
+        b.tid = pthread_gettid_np(b.tls0);
+        retorne b;
+    }
+    
+    nulo thesperar(Thread* th) {
+        se(th.tls0 != 0) {
+            pthread_join(th.tls0, (nulo*)0);
+            th.tls0 = 0;
+        }
+    }
+    
+    nulo thliberar(Thread* th) {
+        #chamada_sistema LIBERAR, th.bruto, 4096;
+    }
+#senao
+    // acha o bloco pelo endereço da pilha. Só vale logo na entrada do filho,
+    // antes do registrador TLS ser gravado(depois disso use thatual)
+    Thread* thpelapilha() {
+        longo ancora = 0;
+        longo m = (longo)@ancora;
+        retorne (Thread*)(m / THPILHA * THPILHA + THPILHA - THBLOCO);
+    }
+    
+    // ponto de entrada do filho: grava o bloco no registrador TLS, roda a função
+    // e encerra SÓ esta thread
+    nulo thentrada() {
+        Thread* b = thpelapilha();
+        #escrever_reg<TLS, (longo)b>;
+        nulo* f = @(b.funcao);
+        f(b.arg);
+        #chamada_sistema SAIR, 0;
+    }
+    
+    Thread* thcriar(nulo* funcao, longo arg) {
+        longo bruto = #chamada_sistema ALOCAR, nulo, THPILHA * 2, 3, 34, -1, 0;
+        se(bruto < 0) retorne (Thread*)0;
+        longo base = (bruto + THPILHA - 1) / THPILHA * THPILHA;
+        Thread* b = (Thread*)(base + THPILHA - THBLOCO);
+        b.funcao = (longo)funcao;
+        b.arg = arg;
+        b.bruto = bruto;
+        b.tid = 0;
+        // marcas, pilha, tid_pai, tls, tid_filho
+        longo r = #chamada_sistema CLONE, THMARCAS, base + THPILHA - THMARGEM, @b.tid, 0, @b.tid;
+        
+        se(r == 0) thentrada();
+        
+        se(r < 0) {
+            #chamada_sistema LIBERAR, bruto, THPILHA * 2;
+            retorne (Thread*)0;
+        }
+        retorne b;
+    }
+    
+    // espera a thread terminar, sem liberar nada
+    nulo thesperar(Thread* th) {
+        int v = th.tid;
+        enq(v != 0) {
+            #chamada_sistema FUTEX, @th.tid, 0, v, 0, 0, 0;
+            v = th.tid;
+        }
+    }
+    
+    // libera a memória. Só depois de thesperar
+    nulo thliberar(Thread* th) {
+        #chamada_sistema LIBERAR, th.bruto, THPILHA * 2;
+    }
+#sefim

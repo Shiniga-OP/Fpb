@@ -12,6 +12,8 @@ nulo* corpoThread(Janela* j) {
 }
 
 nulo aoCriarJanela(nulo* atividade, nulo* janela) {
+    longo* atv = (longo*)atividade;
+    Assets.adicionar(novo ProvedorApk((nulo*)atv[8]));
     Janela* j = novo Janela((nulo*)0, janela);
     Thread* th = thcriar(@corpoThread, (longo)j);
     se(th == (Thread*)0) {

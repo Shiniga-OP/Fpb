@@ -1,6 +1,7 @@
 // ligador/nucleo/ligacao.fpb
 // símbolos, posições e relocações: não conhece a arquitetura
 #incluir "~mapa.fpb"
+#incluir "~impressao.fpb"
 #incluir "objeto.fpb"
 #incluir "../arquiteturas/arq.fpb"
 
@@ -110,6 +111,10 @@ longo alinhar(longo valor, longo n) {
         se(s.vinculo == 0) retorne enderecoDefinido(o, s);
         // um fraco que ninguém define vale 0
         se(s.vinculo == 2 && s.secao == 0 && !globais.tem(s.nome)) retorne 0L;
+        se(!globais.tem(s.nome)) {
+            escreverfErro("fpb-ld: %t: referência indefinida para '%t'\n", o.nome, s.nome);
+            sair(1);
+        }
         retorne enderecoGlobal(s.nome);
     }
 
@@ -148,11 +153,15 @@ longo alinhar(longo valor, longo n) {
         int tipo = w == 4 ? (int)(info & 0xFF) : (int)(info & 0xFFFFFFFFL);
         longo alvo = enderecoSimbolo(o, indice) + extra;
         int feito = arq.relocar(tipo, imagem + s.posSaida + onde, alvo, s.endereco + onde);
-        conferir(feito, o);
+        conferir(feito, o, tipo, indice);
     }
 
-    nulo conferir(int feito, Objeto* o) {
-        se(feito == 0) falharLigacao("relocação sem suporte em", o.nome);
-        se(feito < 0) falharLigacao("alvo longe demais em", o.nome);
+    nulo conferir(int feito, Objeto* o, int tipo, int indice) {
+        se(feito > 0) retorne;
+        SimboloEntrada s;
+        lerSimbolo(o, indice, s);
+        car* motivo = feito == 0 ? "sem suporte" : "com alvo longe demais";
+        escreverfErro("fpb-ld: %t: relocação %i %t, símbolo '%t'\n", o.nome, tipo, motivo, s.nome);
+        sair(1);
     }
 }

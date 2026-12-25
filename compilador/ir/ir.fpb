@@ -22,7 +22,9 @@ enum ChamadaSistemaId {
     PID = 15, TID = 16, CEDER = 17,
     EXECUTAR = 18, ESPERAR = 19,
     CANO = 20, DUPLICAR = 21,
-    REMOVER = 22, LER_LINK = 23, PASTA_ATUAL = 24, CRIAR_PASTA = 25, CONTROLAR = 26
+    REMOVER = 22, LER_LINK = 23,
+    PASTA_ATUAL = 24, CRIAR_PASTA = 25,
+    CONTROLAR = 26, OBTERTID = 27
 }
 
 // argumento de uma instrução IR: texto literal(símbolo), valor imediato ou slot(registrador).

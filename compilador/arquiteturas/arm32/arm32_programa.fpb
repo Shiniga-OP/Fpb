@@ -30,6 +30,7 @@ int ARM32.numSistema(int id) {
         caso ChamadaSistemaId.PASTA_ATUAL: retorne 183;
         caso ChamadaSistemaId.CRIAR_PASTA: retorne 323;
         caso ChamadaSistemaId.CONTROLAR: retorne 54;
+        caso ChamadaSistemaId.OBTERTID: retorne 178;
     }
     falhar("Arquitetura ARM32: chamada de sistema sem mapeamento");
     retorne 0;
@@ -42,7 +43,8 @@ nulo ARM32.sistema(Acumulador* s, InstrucaoChamadaSistemaCrua* i) {
     ArgumentoIR* id = i.argumentos.dados;
     se(id.tipo != ArgumentoIR.Tipo.IMEDIATO) falhar("Arquitetura ARM32: o ID da #chamada_sistema precisa ser um valor imediato (int)");
     por(int a = 1; a < total; a++) carregar(s, i.argumentos.dados + a, regs[a - 1], nulo);
-    s.addf("mov r7, #%i\nsvc #0\n", numSistema((int)id.imediato));
+    imediato(s, "r7", numSistema((int)id.imediato));
+    s.add_tex("svc #0\n");
     se(i.capturaResultado) {
         // o mmap devolve endereço: não estende o sinal
         s.add_tex((int)id.imediato == ChamadaSistemaId.ALOCAR ? "mov r1, #0\n" : "asr r1, r0, #31\n");
@@ -492,7 +494,7 @@ nulo ARM32.emitirDados(Acumulador* s, ProgramaIR* programa) {
 }
 
 car* ARM32.gerarAssembly(ProgramaIR* programa) {
-    Acumulador s;
+    Acumulador* s = novo Acumulador;
     // o fpb-as escolhe o ARM32 por esta linha, que tem que ser a primeira
     s.add_tex(".arch armv7-a\n");
     bool usaExcecao = falso;

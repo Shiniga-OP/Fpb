@@ -43,8 +43,24 @@ nulo gravarSegmento32(car* p, int permissoes, longo pos, longo endereco, longo t
     gravarNumero(p + 28, PAGINA, 4);
 }
 
+// cabeçalho de seção, ELF32(w = 4) ou ELF64(w = 8)
+nulo gravarSecaoEstatica(car* p, int w, int nome, int tipo, longo marcas, longo endereco, longo pos, longo tam) {
+    gravarNumero(p, nome, 4);
+    gravarNumero(p + 4, tipo, 4);
+    gravarNumero(p + 8, marcas, w);
+    gravarNumero(p + 8 + w, endereco, w);
+    gravarNumero(p + 8 + 2 * w, pos, w);
+    gravarNumero(p + 8 + 3 * w, tam, w);
+    gravarNumero(p + 16 + 4 * w, 1, w);
+}
+
 nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
-    longo tam = l.fimDados;
+    // depois dos dados: nomes das seções e a tabela de seções(o objcopy precisa dela)
+    int w = l.larguraElf();
+    int tamCabecalho = w == 4 ? 40 : 64;
+    longo posNomes = l.fimDados;
+    longo posSecoes = alinhar(posNomes + 28, 8);
+    longo tam = posSecoes + 5 * tamCabecalho;
     car* imagem = (car*)malocar(tam);
     por(Objeto* o : l.objetos) {
         por(SecaoEntrada* s : o.secoes) {
@@ -85,6 +101,22 @@ nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
         gravarSegmento(imagem + 64, 5, l.posTexto, l.enderecoTexto, tamTexto, tamTexto);
         se(segmentos == 2) gravarSegmento(imagem + 120, 6, l.posDados, l.enderecoDados, tamDados, l.tamMemoria);
     }
+
+    // cada nome é copiado com o seu 0 no fim
+    imagem[posNomes] = 0;
+    mcopiar(imagem + posNomes + 1, ".text", 6);
+    mcopiar(imagem + posNomes + 7, ".data", 6);
+    mcopiar(imagem + posNomes + 13, ".bss", 5);
+    mcopiar(imagem + posNomes + 18, ".shstrtab", 10);
+    car* c = imagem + posSecoes + tamCabecalho;
+    gravarSecaoEstatica(c, w, 1, 1, 6, l.enderecoTexto, l.posTexto, tamTexto);
+    gravarSecaoEstatica(c + tamCabecalho, w, 7, 1, 3, l.enderecoDados, l.posDados, tamDados);
+    gravarSecaoEstatica(c + 2 * tamCabecalho, w, 13, 8, 3, l.enderecoDados + tamDados, l.fimDados, l.tamMemoria - tamDados);
+    gravarSecaoEstatica(c + 3 * tamCabecalho, w, 18, 3, 0, 0, posNomes, 28);
+    gravarNumero(imagem + (eh32 ? 32 : 40), posSecoes, w);
+    gravarNumero(imagem + (eh32 ? 46 : 58), tamCabecalho, 2);
+    gravarNumero(imagem + (eh32 ? 48 : 60), 5, 2);
+    gravarNumero(imagem + (eh32 ? 50 : 62), 4, 2);
 
     gravarArquivo(caminho, imagem, tam);
 }

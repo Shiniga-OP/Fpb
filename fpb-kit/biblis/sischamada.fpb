@@ -25,3 +25,4 @@ final int LER_LINK = 23;
 final int PASTA_ATUAL = 24;
 final int CRIAR_PASTA = 25;
 final int CONTROLAR = 26;
+final int OBTERTID = 27;

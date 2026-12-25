@@ -297,6 +297,7 @@ longo ARM64.numSistema(int id) {
         caso ChamadaSistemaId.PASTA_ATUAL: retorne 17;
         caso ChamadaSistemaId.CRIAR_PASTA: retorne 34;
         caso ChamadaSistemaId.CONTROLAR: retorne 29;
+        caso ChamadaSistemaId.OBTERTID: retorne 178;
     }
     falhar("Arquitetura ARM64: chamada de sistema sem mapeamento");
     retorne 0;

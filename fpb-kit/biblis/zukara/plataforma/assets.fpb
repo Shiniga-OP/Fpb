@@ -183,3 +183,54 @@
         retorne nulo;
     }
 }
+
+#se(__ANDROID__)
+#ligar "android"
+nulo* AAssetManager_open(nulo* gerente, car* nome, int modo);
+longo AAsset_getLength64(nulo* asset);
+int AAsset_read(nulo* asset, nulo* destino, longo tam);
+nulo AAsset_close(nulo* asset);
+
+#classe ProvedorApk herda ProvedorAsset {
+    nulo* gerente;
+
+    ProvedorApk(nulo* gerente) {
+        este.gerente = gerente;
+    }
+
+    @sobrepor
+    bool existe(car* nome) {
+        se(NomeAsset.valido(nome) == falso) retorne falso;
+        nulo* a = AAssetManager_open(este.gerente, nome, 3);
+        se(a == nulo) retorne falso;
+        AAsset_close(a);
+        retorne verdade;
+    }
+
+    @sobrepor
+    DadosAsset* ler(car* nome) {
+        se(NomeAsset.valido(nome) == falso) retorne nulo;
+        nulo* a = AAssetManager_open(este.gerente, nome, 3);
+        se(a == nulo) retorne nulo;
+        longo n = AAsset_getLength64(a);
+        nulo* buf = malocar(n);
+        se(buf == nulo) {
+            AAsset_close(a);
+            retorne nulo;
+        }
+        longo lidos = 0;
+        enq(lidos < n) {
+            int r = AAsset_read(a, (nulo*)((longo)buf + lidos), n - lidos);
+            se(r <= 0) pare;
+            lidos += r;
+        }
+        AAsset_close(a);
+        se(lidos < n) {
+            mliberar(buf);
+            retorne nulo;
+        }
+        DadosAsset* d = novo DadosAsset(buf, n);
+        retorne d;
+    }
+}
+#sefim

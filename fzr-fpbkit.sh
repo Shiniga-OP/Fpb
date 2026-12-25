@@ -1,0 +1,2 @@
+fpbc compilador/fpbc.fpb -s fpb-kit/ferramentas/arm64/fpbc -O1 --alvo arm64-linux && fpbc montador/fpb-as.fpb -s fpb-kit/ferramentas/arm64/fpb-as -O1 --alvo arm64-linux && fpbc ligador/fpb-ld.fpb -s fpb-kit/ferramentas/arm64/fpb-ld -O1 --alvo arm64-linux
+fpbc compilador/fpbc.fpb -s fpb-kit/ferramentas/arm32/fpbc -O1 --alvo arm32-linux && fpbc montador/fpb-as.fpb -s fpb-kit/ferramentas/arm32/fpb-as -O1 --alvo arm32-linux && fpbc ligador/fpb-ld.fpb -s fpb-kit/ferramentas/arm32/fpb-ld -O1 --alvo arm32-linux

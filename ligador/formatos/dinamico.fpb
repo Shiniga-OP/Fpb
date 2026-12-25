@@ -189,6 +189,11 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
 
     @sobrepor
     nulo aplicar(Objeto* o, SecaoEntrada* s, car* e, car* imagem) {
+        // ligação estática: nada muda
+        se(!preparado) {
+            aplicarDireto(o, s, e, imagem);
+            retorne;
+        }
         longo onde = lerNumero(e, 8);
         longo info = lerNumero(e + 8, 8);
         longo adendo = lerNumero(e + 16, 8);
@@ -202,22 +207,17 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
         int i = -1;
         se(entrada.vinculo != 0) i = porNome.obterOu(entrada.nome, -1);
         se(i >= 0) d = dinamicos.dados[i];
-        // ligação estática: nada muda
-        se(!preparado) {
-            aplicarDireto(o, s, e, imagem);
-            retorne;
-        }
         se(categoria == 3 && s.classe < 2) falharLigacao("endereço absoluto em seção só de leitura em", o.nome);
         se(d != nulo && d.importado) {
             se(categoria == 3) {
                 addRela(p, i + 1, arq.relocacaoAbsoluta(), adendo);
             } senao se(categoria == 1) {
                 longo trecho = posPlt + d.plt * arq.tamPlt();
-                conferir(arq.relocar(tipo, w, trecho + adendo, p), o);
+                conferir(arq.relocar(tipo, w, trecho + adendo, p), o, tipo, (int)(info >> 32));
             } senao se(tipo == 312) {
                 arq.gotBaixo(w, enderecoGot(d.got));
             } senao {
-                conferir(arq.relocar(tipo, w, enderecoGot(d.got), p), o);
+                conferir(arq.relocar(tipo, w, enderecoGot(d.got), p), o, tipo, (int)(info >> 32));
             }
             retorne;
         }

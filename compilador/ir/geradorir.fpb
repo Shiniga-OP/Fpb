@@ -30,6 +30,10 @@ bool retornaEspacoPorValor(TipoRetorno* tipo) {
     Vetor<int> marcasLacoTentar;
     Vetor<int> marcasLaco;
 
+    // onde o corpo da função começa, usado por #ler_reg<DTB>
+    Vetor<ComandoIR>* corpoSaida;
+    int corpoInicio = 0;
+
     ContextoFuncao(DeclaracaoFuncao* funcao, Vetor<DadoEstaticoIR>* dados) {
         este.funcao = funcao;
         este.dados = dados;
@@ -257,6 +261,7 @@ enum FluxoFinal { NORMAL, PARAR, CONTINUAR, RETORNAR, NAO_CONSTANTE }
     ArgumentoIR argumentoEspaco(int slot, int idEspaco);
     bool temConstrutor(int idEspaco);
     nulo zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida);
+    nulo zerarCampo(ArgumentoIR* destino, int pos, CampoEspaco* campo, Vetor<ComandoIR>* saida);
     ComandoIR montarChamada(car* nome, Vetor<ArgumentoIR>* args = nulo);
     ArgumentoIR capturarChamada(ComandoIR* comando, TipoVariavel tipoRetorno, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);
     ArgumentoIR criarTemporarioDeValor(int idEspaco, ArgumentoIR valor, Vetor<ComandoIR>* saida, ContextoFuncao* ctx);

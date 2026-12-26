@@ -349,6 +349,7 @@ Expressao criarAcessoCampo(Texto* base, Texto* campo) {
     TipoVariavel tipo;
     Texto nome;
     Texto nomeEspaco; // nome do #espaco quando tipo == ESPACO_PONTEIRO
+    int tamVetor; // "int[16] x;": quantidade de elementos("tipo" é o do elemento). 0 = não é vetor
     bool ehRepresentante; // "representante": é o campo que "xs[i]" indexa
     bool temPadrao; // "int x = 5;": o GeradorIR grava valorPadrao no objeto novo, antes do construtor
     Expressao valorPadrao; // válido só se temPadrao

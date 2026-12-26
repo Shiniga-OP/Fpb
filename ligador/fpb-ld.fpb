@@ -44,6 +44,8 @@ nulo inicio(int argc, car** argv) {
             enderecoTexto = Numeros.valorLongo(argv[++i], 0);
         } senao se(texcomeca(a, "-base=")) {
             enderecoTexto = Numeros.valorLongo(a + 6, 0);
+        } senao se(texcomp(a, "-relocavel")) {
+            l.relocavel = verdade;
         } senao se(texcomp(a, "-pie")) {
             pie = verdade;
         } senao se(texcomp(a, "-so") || texcomp(a, "-bibli")) {

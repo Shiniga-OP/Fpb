@@ -33,6 +33,7 @@ Uma chamada sem receptor, como `somar(1)`, também é resolvida pela classe: se 
 ## Campos
 
 - Campo de instância: `tipo nome;` ou `tipo a, b;`. Segue as mesmas regras de disposição de um espaço (veja `espacos.md`). Aceita valor padrão (`tipo nome = valor;`), gravado antes do construtor, com os da base primeiro (veja `espacos.md`).
+- Campo de instância também pode ser um **array** (`int[16] celulas;`), que mora dentro do objeto (veja `espacos.md`). Não aceita valor padrão: preencha no construtor.
 - Campo de instância também pode ser **outro espaço ou classe por valor** (`Nome campo;`): ele mora dentro do objeto, é construído junto com ele e destruído junto com ele (veja `espacos.md`). O construtor e o destrutor do campo rodam sozinhos, nesta ordem: os campos internos são construídos antes do corpo do construtor da classe, e destruídos depois do corpo do destrutor.
 - Campo estático: `estatico tipo nome [= valor];`. É uma declaração igual à de uma global de topo (veja `funcoes.md`), com o nome `Classe.campo`. Não entra no corpo do objeto. Acesso por `Classe.campo` ou por um objeto.
 - Vale qualquer tipo que uma global aceita: escalares (`int`, `longo`, `flu`, `dobro`, `car*`...), `Nome*`, `Nome` por valor e array (`estatico int[4] v;`). O valor inicial segue as regras das globais: número, texto constante em `car*`, ou `novo Nome(...)` em ponteiro de espaço. Sem valor, o escalar começa em zero e o ponteiro começa nulo.

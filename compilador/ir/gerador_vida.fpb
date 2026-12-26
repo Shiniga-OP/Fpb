@@ -195,6 +195,13 @@ nulo GeradorIR.iniciarCamposInternos(ArgumentoIR* objeto, int idEspaco, Vetor<Co
     }
 }
 
+// zera o campo; em vetor, elemento por elemento
+nulo GeradorIR.zerarCampo(ArgumentoIR* destino, int pos, CampoEspaco* campo, Vetor<ComandoIR>* saida) {
+    int total = campo.tamVetor > 0 ? campo.tamVetor : 1;
+    int largura = larguraDoTipo(campo.tipo);
+    por(int k = 0; k < total; k++) emitirEscritaCampo(destino, pos + k * largura, campo.tipo, imediatoInt(0), saida);
+}
+
 // espaço interno já foi iniciado, e campo com padrão já recebeu o valor
 nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>* saida) {
     LeiauteEspaco* leiaute = obterLeiaute(idEspaco);
@@ -202,7 +209,7 @@ nulo GeradorIR.zerarEspaco(ArgumentoIR* destino, int idEspaco, Vetor<ComandoIR>*
         CampoEspaco* campo = leiaute.campos.dados[i];
         se(campo.tipo == TipoVariavel.ESPACO || campo.temPadrao) continue;
         int pos = leiaute.posicoes.dados[i];
-        emitirEscritaCampo(destino, pos, campo.tipo, imediatoInt(0), saida);
+        zerarCampo(destino, pos, campo, saida);
     }
 }
 
@@ -291,6 +298,15 @@ nulo GeradorIR.copiarEspaco(ArgumentoIR* origem, ArgumentoIR* destino, int idEsp
             continue;
         }
         ArgumentoIR valor = lerCampoDeBase(origem, campo.nome, saida, ctx);
+        se(campo.tamVetor > 0) {
+            // "valor" é o endereço do vetor de origem
+            por(int k = 0; k < campo.tamVetor; k++) {
+                int slot = ctx.variaveisLocais.proximoSlot++;
+                empurrarLeituraIndexada(saida, slot, valor, imediatoInt(k));
+                emitirEscritaCampo(destino, pos + k * larguraDoTipo(tipo), tipo, argumentoSlot(slot, tipo), saida);
+            }
+            continue;
+        }
         emitirEscritaCampo(destino, pos, tipo, valor, saida);
     }
 }
@@ -302,7 +318,7 @@ nulo GeradorIR.zerarAntesDeCopiar(ArgumentoIR* destino, int idEspaco, Vetor<Coma
         CampoEspaco* campo = leiaute.campos.dados[i];
         se(campo.tipo == TipoVariavel.ESPACO) continue;
         int pos = leiaute.posicoes.dados[i];
-        emitirEscritaCampo(destino, pos, campo.tipo, imediatoInt(0), saida);
+        zerarCampo(destino, pos, campo, saida);
     }
 }
 

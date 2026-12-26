@@ -186,6 +186,17 @@ nulo ARM64.emitirParametros(Acumulador* s, FuncaoIR* funcao, int tamFrame) {
     }
 }
 
+// soma em cada ponteiro dos dados a distância até onde o programa está rodando
+// a tabela vem do ligador: o endereço dela na ligação, e depois o de cada ponteiro
+// roda no começo do "inicio" @nua: sem pilha, e sem tocar em x0..x7
+nulo ARM64.corrigirPonteiros(Acumulador* s) {
+    emitirEnderecoSimbolo(s, "x10", "_relocacoes_inicio");
+    emitirEnderecoSimbolo(s, "x11", "_relocacoes_fim");
+    s.add_tex("ldr x12, [x10]\nsub x12, x10, x12\ncbz x12, _corrigir_fim\nadd x10, x10, #8\n");
+    s.add_tex("_corrigir_volta:\ncmp x10, x11\nb.eq _corrigir_fim\nldr x14, [x10]\nadd x10, x10, #8\nadd x14, x14, x12\nldr x15, [x14]\n");
+    s.add_tex("cbz x15, _corrigir_volta\nadd x15, x15, x12\nstr x15, [x14]\nb _corrigir_volta\n_corrigir_fim:\n");
+}
+
 nulo ARM64.emitirFuncao(Acumulador* s, FuncaoIR* funcao) {
     funcaoAtual = funcao;
     car* nomeFuncao = funcao.nome.dados;
@@ -207,6 +218,7 @@ nulo ARM64.emitirFuncao(Acumulador* s, FuncaoIR* funcao) {
     // "inicio" também precisa de frame, mas não salva x29/x30 nem callee-saved
     se(funcao.ehNua) {
         se(bytesSaida > 0 || funcao.bytesArrays > 0) falhar("Função '%t' é @nua: não pode usar array nem passar argumentos pela pilha", nomeFuncao);
+        se(funcao.ehInicio) corrigirPonteiros(s);
     } senao {
         se(funcao.ehExcecao) emitirSalvarContextoExcecao(s);
         se(funcao.ehInicio) emitirArgumentosInicio(s, funcao.totalParametros);

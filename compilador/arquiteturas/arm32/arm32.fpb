@@ -29,6 +29,8 @@
     int numSistema(int id);
     nulo imediato(Acumulador* s, car* reg, longo valor);
     nulo endereco(Acumulador* s, car* reg, car* simbolo);
+    nulo ajustarEndereco(Acumulador* s, car* reg);
+    nulo corrigirPonteiros(Acumulador* s);
     nulo somarSp(Acumulador* s, car* destino, longo pos);
     nulo memoria(Acumulador* s, car* op, car* reg, longo pos, longo limite);
     int registradorNua(int slot);

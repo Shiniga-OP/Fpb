@@ -23,6 +23,8 @@ ArgumentoIR GeradorIR.ponteiroDoCampo(ArgumentoIR* base, car* campo, ArgumentoIR
     int posCampo;
     TipoVariavel tipoCampo;
     posicaoDoCampo(base.idEspaco, campo, @posCampo, @tipoCampo);
+    // vetor: "ponteiro" já é o endereço do primeiro elemento
+    se(buscarCampo(base.idEspaco, campo).tamVetor > 0) retorne ponteiro;
     se(tipoCampo == TipoVariavel.ESPACO && ponteiro.idEspaco >= 0 && campoRepresentante(ponteiro.idEspaco) != nulo) {
         retorne indexarRepresentante(@ponteiro, saida, ctx, idEspacoEsperado);
     }
@@ -206,6 +208,7 @@ ArgumentoIR GeradorIR.resolverEndereco(Expressao* expressao, Vetor<ComandoIR>* s
         int posCampo;
         TipoVariavel tipoCampo;
         posicaoDoCampo(base.idEspaco, alvo.valor, @posCampo, @tipoCampo);
+        se(buscarCampo(base.idEspaco, alvo.valor).tamVetor > 0) retorne lerCampoDeBase(@base, alvo.valor, saida, ctx);
         int slot = ctx.variaveisLocais.proximoSlot++;
         empurrarOperacao(saida, slot, comoEndereco(@base), OperadorAritmetico.SOMA, imediatoInt(posCampo));
 

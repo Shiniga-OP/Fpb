@@ -26,6 +26,7 @@
     @sobrepor
     car* gerarAssembly(ProgramaIR* programa);
     nulo emitirDados(Acumulador* s, ProgramaIR* programa);
+    nulo corrigirPonteiros(Acumulador* s);
     nulo emitirFuncao(Acumulador* s, FuncaoIR* funcao);
     nulo emitirParametros(Acumulador* s, FuncaoIR* funcao, int tamFrame);
     longo numSistema(int id);

@@ -1,15 +1,27 @@
 // compilador/analise/analise_primarias.fpb
 
 // "#ler_reg<NOME>" ou "#escrever_reg<NOME, valor>".
+// NOME entre aspas("x0") é um registrador cru da arquitetura: menos portável
 Expressao Analisador.analisarRegistradorSistema() {
     // O valor é lido sem ternário pois o '>' que fecha seria tomado como comparação: use parênteses se precisar
     bool escrever = verificar(TipoToken.ESCREVER_REG);
     pos++;
     consumir(TipoToken.MENOR, "esperado '<' após a diretiva de registrador");
-    Token* nome = consumir(TipoToken.IDENTIFICADOR, "esperado nome do registrador");
+    bool cru = verificar(TipoToken.TEXTO);
+    TipoToken esperado = TipoToken.IDENTIFICADOR;
+    se(cru) esperado = TipoToken.TEXTO;
+    Token* nome = consumir(esperado, "esperado nome do registrador");
     Expressao e;
     e.tipo = Expressao.Tipo.REGISTRADOR_SISTEMA;
-    e.valor = nome.valor;
+    se(cru) {
+        // a aspa na frente avisa o GeradorIR que o registrador é cru
+        Texto marcado = "\"";
+        Texto parte = nome.valor;
+        marcado = marcado + parte;
+        e.valor = marcado;
+    } senao {
+        e.valor = nome.valor;
+    }
     se(escrever) {
         consumir(TipoToken.VIRGULA, "esperado ',' e o valor em '#escrever_reg'");
         e.esquerda.def(expressaoNova(analisarExpressaoSemTernario()));

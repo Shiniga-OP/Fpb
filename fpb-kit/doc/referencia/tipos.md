@@ -124,7 +124,7 @@ Aqui `n` vale 8, e `m` vale o tamanho do espaço `Texto`.
 
 ## Arrays
 
-`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro` e ponteiros de valor (`T*[N]`, veja abaixo). Arrays de espaços existem só como global (veja "Arrays de espaços globais").
+`tipo[N] nome;` reserva `N` elementos na pilha da função. `N` precisa ser um número maior que zero. O nome é um ponteiro para o primeiro elemento. Só vale para `int`, `longo`, `curto`, `byte`, `car`, `bool`, `flu`, `dobro` e ponteiros de valor (`T*[N]`, veja abaixo). Arrays de espaços existem só como global (veja "Arrays de espaços globais"). Arrays também podem ser campos de `#espaco` e `#classe` (veja `espacos.md`).
 
 ```
 int[3] notas = { 7, 8, 9 };

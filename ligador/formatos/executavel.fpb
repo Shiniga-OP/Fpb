@@ -68,6 +68,10 @@ nulo gravarEstatico(Ligacao* l, car* caminho, car* entrada) {
         }
     }
     l.relocar(imagem);
+    se(l.usaRelocacoes) {
+        gravarNumero(imagem + l.posRelocacoes, l.endRelocacoesInicio, w);
+        se(l.relocavel) l.listarAbsolutos(imagem + l.posRelocacoes + w);
+    }
 
     imagem[0] = 127;
     imagem[1] = 'E';

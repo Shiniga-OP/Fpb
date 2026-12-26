@@ -290,36 +290,33 @@ longo tls = #ler_reg<TLS>;
 
 Lê e escreve um registrador de sistema. `#ler_reg<NOME>` vale como valor (8 bytes), e `#escrever_reg<NOME, valor>;` é um comando. O valor escrito tem 8 bytes. No valor de `#escrever_reg`, use parênteses se precisar de um ternário.
 
-Os nomes aceitos:
+Há dois tipos de nome.
+
+**Abstratos** (sem aspas) rodam em qualquer arquitetura:
 
 | Nome | Registrador |
 |---|---|
 | `TLS` | armazenamento local da linha de execução |
 | `SP` | ponteiro de pilha atual |
-| `SP_EL0` `SP_EL1` | ponteiro de pilha dos níveis 0 e 1 |
-| `DAIF` | máscaras de exceção e interrupção |
-| `EL_ATUAL` | nível de exceção atual |
-| `MPIDR_EL1` | identificação do processador |
-| `VBAR_EL1` | endereço da tabela de vetores de exceção |
-| `SCTLR_EL1` | controle do sistema |
-| `TCR_EL1` | controle da tradução de endereços |
-| `TTBR0_EL1` `TTBR1_EL1` | base das tabelas de páginas |
-| `MAIR_EL1` | atributos de memória |
-| `ESR_EL1` | causa da exceção |
-| `FAR_EL1` | endereço que causou a falha |
-| `ELR_EL1` | endereço de retorno da exceção |
-| `SPSR_EL1` | estado salvo na exceção |
-| `HCR_EL2` | controle do hipervisor |
-| `SPSR_EL2` `ELR_EL2` | estado salvo e endereço de retorno no nível 2 |
-| `CNTFRQ_EL0` | frequência do contador, em batidas por segundo |
-| `CNTVCT_EL0` | contador virtual (só leitura; não há registrador do contador físico) |
-| `CNTP_TVAL_EL0` `CNTP_CTL_EL0` `CNTP_CVAL_EL0` | temporizador físico: contagem regressiva, controle e valor de comparação |
-| `CNTV_TVAL_EL0` `CNTV_CTL_EL0` `CNTV_CVAL_EL0` | temporizador virtual: contagem regressiva, controle e valor de comparação |
-| `CNTHCTL_EL2` | controle do acesso do nível 1 ao contador e ao temporizador físicos |
-| `CNTVOFF_EL2` | deslocamento do contador virtual em relação ao físico |
-| `QUADRO_EXCECAO` | endereço dos registradores salvos pelo `@excecao` (só leitura, só dentro de `@excecao`) |
+| `CNTVCT_EL0` | contador (só leitura) |
+| `DTB` | endereço do DTB (veja abaixo) |
+| `QUADRO_EXCECAO` | estado salvo numa função `@excecao` (veja abaixo) |
 
-Os nomes com `_EL` são da arquitetura ARM de 64 bits. Um nome desconhecido é erro.
+**Crus** (entre aspas) são menos portáveis: o nome só existe naquela arquitetura, e o risco é de quem usa.
+
+```
+#escrever_reg<"vbar_el1", tabela>;  // ARM64
+#escrever_reg<"p15, 0, r0, c12, c0, 0", tabela>;      // ARM32
+```
+
+O texto entre aspas vai direto para o montador, que é quem confere o nome.
+
+- ARM64: `x0` a `x30`, ou qualquer registrador de sistema. Se o `fpb-as` não conhecer o nome, use a forma numérica, como `s3_0_c12_c12_5`.
+- ARM32: `r0` a `r12`, `lr`, nomes de `mrs`/`msr` como `cpsr` e `cpsr_cx`, ou o `cp15` completo, como `p15, 0, r0, c1, c0, 0`. `sp_usr`, `elr` e `spsr` são emulados pelo compilador.
+
+O compilador também usa os registradores gerais, então o valor deles pode mudar entre um comando e outro.
+
+Um nome desconhecido é erro. Os exemplos abaixo usam os nomes crus do ARM64.
 
 ### Contadores e temporizadores
 
@@ -333,14 +330,38 @@ Para o nível 1 usar o temporizador e o contador físicos, o nível 2 precisa li
 
 ```
 // no nível 2, antes de descer para o nível 1
-#escrever_reg<CNTHCTL_EL2, 3L>;
-#escrever_reg<CNTVOFF_EL2, 0L>;
+#escrever_reg<"cnthctl_el2", 3L>;
+#escrever_reg<"cntvoff_el2", 0L>;
 
 // temporizador virtual: 1 batida por segundo
-longo intervalo = #ler_reg<CNTFRQ_EL0>;
-#escrever_reg<CNTV_TVAL_EL0, intervalo>;
-#escrever_reg<CNTV_CTL_EL0, 1L>;
+longo intervalo = #ler_reg<"cntfrq_el0">;
+#escrever_reg<"cntv_tval_el0", intervalo>;
+#escrever_reg<"cntv_ctl_el0", 1L>;
 ```
+
+### DTB
+
+`#ler_reg<DTB>` vale o endereço que a função recebeu como DTB, sem precisar citar o registrador da arquitetura:
+
+| Arquitetura | Registrador |
+|---|---|
+| ARM64 | `x0` |
+| ARM32 | `r2` |
+
+```
+longo endereco_dtb;
+
+@nua
+nulo entrada() {
+    longo dtb = #ler_reg<DTB>;
+    endereco_dtb = dtb;
+}
+```
+
+- Só vale numa função `@nua`, e tem que ser a primeira coisa do corpo, antes de qualquer código que possa sobrescrever o registrador.
+- É só de leitura: `#escrever_reg<DTB, ...>` é erro.
+- O valor só é o DTB se quem chamou a função o colocou nesse registrador, como no protocolo de inicialização do Linux. No QEMU, um ELF carregado com `-kernel` não recebe o DTB no registrador.
+- No ARM32, uma `@nua` não pode passar argumentos: para entregar o endereço a outra função, use uma variável global.
 
 ### Quadro de uma exceção
 

@@ -23,6 +23,32 @@ Um campo pode ser de qualquer tipo de valor, um ponteiro (`car*`, `int*`...), `n
 
 Erros de declaração: nome de espaço repetido (inclusive vindo de uma biblioteca incluída) e nome de campo repetido no mesmo espaço.
 
+## Campo array
+
+Um campo pode ser um array: `tipo[N] nome;`. Os `N` elementos moram dentro do próprio objeto.
+
+```
+#espaco Faixas {
+    int[16] celulas;
+    longo[16] inicio, fim;
+}
+
+nulo inicio() {
+    Faixas f;
+    f.celulas[0] = 2;
+    int* p = f.celulas;
+}
+```
+
+- O tipo do elemento é um tipo de valor ou um ponteiro de valor. Espaço por valor e `Nome*` não valem.
+- `N` é um número maior que zero, numa única dimensão. `tipo[]` não vale em campo.
+- `f.celulas` vale o endereço do primeiro elemento (`int*`, no exemplo), e `@f.celulas` vale o mesmo. Dentro de um método, `celulas` e `celulas[i]` também valem.
+- Só os elementos podem ser atribuídos: `f.celulas = p` é erro.
+- Não aceita valor padrão, `representante` nem lista `{ ... }` como valor do campo.
+- Copiar o objeto copia todos os elementos.
+- Em um método, `bytes(celulas)` vale o tamanho do array inteiro (64, no exemplo).
+- Zerar e copiar geram uma instrução por elemento, então arrays muito grandes aumentam bastante o código.
+
 ## Valor padrão de campo
 
 Um campo pode ter um valor padrão: `tipo nome = valor;`. Em `tipo a = 1, b = 2;` cada nome tem o seu próprio valor.
@@ -67,7 +93,7 @@ nulo inicio() {
 
 ## Disposição na memória
 
-Os campos ficam na ordem em que foram declarados. Cada campo é alinhado à própria largura (um `int` começa numa posição múltipla de 4, um `longo` numa múltipla de 8), então pode haver espaço vazio entre campos. O tamanho total é arredondado para o maior alinhamento entre os campos.
+Os campos ficam na ordem em que foram declarados. Cada campo é alinhado à própria largura (um `int` começa numa posição múltipla de 4, um `longo` numa múltipla de 8; um campo array usa o alinhamento do elemento e ocupa `N` vezes a largura dele), então pode haver espaço vazio entre campos. O tamanho total é arredondado para o maior alinhamento entre os campos.
 
 ```
 #espaco Exemplo {

@@ -2,6 +2,7 @@
 // símbolos, posições e relocações: não conhece a arquitetura
 #incluir "~mapa.fpb"
 #incluir "~impressao.fpb"
+#incluir "~texs.fpb"
 #incluir "objeto.fpb"
 #incluir "../arquiteturas/arq.fpb"
 
@@ -19,6 +20,11 @@ longo alinhar(longo valor, longo n) {
     retorne valor + n - resto;
 }
 
+// símbolos que o próprio ligador define
+bool ehSimboloRelocacoes(car* nome) {
+    retorne texcomp(nome, "_relocacoes_inicio") || texcomp(nome, "_relocacoes_fim");
+}
+
 #classe Ligacao {
     ArquiteturaLigacao* arq;
     Vetor<Objeto*> objetos;
@@ -32,6 +38,55 @@ longo alinhar(longo valor, longo n) {
     // tamanho dos dados na memória(com os zerados)
     longo tamMemoria;
     longo enderecoDados;
+    // tabela de relocações: o endereço dela na ligação, e depois o de cada ponteiro dos dados
+    // só existe se algum objeto usar "_relocacoes_inicio" ou "_relocacoes_fim"
+    bool usaRelocacoes;
+    // "-relocavel": sem ele a tabela fica vazia e o programa roda só onde foi ligado
+    bool relocavel;
+    longo posRelocacoes;
+    longo endRelocacoesInicio;
+    longo endRelocacoesFim;
+
+    bool referenciaRelocacoes() {
+        SimboloEntrada s;
+        por(Objeto* o : objetos) {
+            por(int i = 1; i < totalSimbolos(o); i++) {
+                lerSimbolo(o, i, s);
+                se(s.secao == 0 && ehSimboloRelocacoes(s.nome)) retorne verdade;
+            }
+        }
+        retorne falso;
+    }
+
+    // percorre os endereços absolutos fora do código. "tabela" nulo = só conta
+    longo listarAbsolutos(car* tabela) {
+        int w = larguraElf();
+        longo total = 0;
+        SimboloEntrada s;
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* r : o.secoes) {
+                se(r.tipo != 4) continue;
+                SecaoEntrada* secao = o.secoes.dados[r.info];
+                se(secao.classe <= 0) continue;
+                por(longo i = 0; i < r.tam / (3 * w); i++) {
+                    car* e = o.dados + r.pos + i * 3 * w;
+                    longo info = lerNumero(e + w, w);
+                    int indice = w == 4 ? (int)(info >> 8) : (int)(info >> 32);
+                    int tipo = w == 4 ? (int)(info & 0xFF) : (int)(info & 0xFFFFFFFFL);
+                    se(arq.categoria(tipo) != 3) continue;
+                    lerSimbolo(o, indice, s);
+                    // um fraco que ninguém define vale 0, e continua 0
+                    se(s.vinculo == 2 && s.secao == 0 && !globais.tem(s.nome)) continue;
+                    se(tabela != nulo) {
+                        longo onde = secao.endereco + lerNumero(e, w);
+                        por(int b = 0; b < w; b++) tabela[total * w + b] = (car)(onde >> (b * 8));
+                    }
+                    total++;
+                }
+            }
+        }
+        retorne total;
+    }
 
     nulo ler(car* caminho) {
         Objeto* o = lerObjeto(caminho);
@@ -75,6 +130,15 @@ longo alinhar(longo valor, longo n) {
         enderecoDados = alinhar(enderecoTexto - posTexto + fimTexto, PAGINA) + posDados % PAGINA;
         longo pos2 = posicionarClasse(4, posDados, enderecoDados - posDados);
         fimDados = posicionarClasse(2, pos2, enderecoDados - posDados);
+        usaRelocacoes = referenciaRelocacoes();
+        se(usaRelocacoes) {
+            int w = larguraElf();
+            posRelocacoes = alinhar(fimDados, w);
+            longo quantos = relocavel ? listarAbsolutos(nulo) : 0L;
+            fimDados = posRelocacoes + (quantos + 1) * w;
+            endRelocacoesInicio = posRelocacoes + (enderecoDados - posDados);
+            endRelocacoesFim = fimDados + (enderecoDados - posDados);
+        }
         tamMemoria = posicionarClasse(3, fimDados, enderecoDados - posDados) - posDados;
     }
 
@@ -109,6 +173,10 @@ longo alinhar(longo valor, longo n) {
         SimboloEntrada s;
         lerSimbolo(o, indice, s);
         se(s.vinculo == 0) retorne enderecoDefinido(o, s);
+        se(s.secao == 0 && !globais.tem(s.nome)) {
+            se(texcomp(s.nome, "_relocacoes_inicio")) retorne endRelocacoesInicio;
+            se(texcomp(s.nome, "_relocacoes_fim")) retorne endRelocacoesFim;
+        }
         // um fraco que ninguém define vale 0
         se(s.vinculo == 2 && s.secao == 0 && !globais.tem(s.nome)) retorne 0L;
         se(!globais.tem(s.nome)) {

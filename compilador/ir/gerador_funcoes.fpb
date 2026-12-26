@@ -276,6 +276,8 @@ nulo GeradorIR.gerarFuncao(DeclaracaoFuncao* funcao, ProgramaIR* ir, bool descar
     // depois de iniciar: o ponteiro dos espaços globais já precisa estar gravado
     vincularGlobais(@f.instrucoes, @ctx);
     emitirConstrutorBase(funcao, @f.instrucoes);
+    ctx.corpoSaida = @f.instrucoes;
+    ctx.corpoInicio = f.instrucoes.tam;
     gerarBloco(@funcao.corpo, @f.instrucoes, @ctx);
     // o bloco já liberou os locais: aqui sobram os parâmetros por valor
     bool terminaComRetorne = falso;

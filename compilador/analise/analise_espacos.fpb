@@ -41,6 +41,22 @@ nulo Analisador.analisarPadraoCampo(CampoEspaco* campo) {
     campo.temPadrao = verdade;
 }
 
+// "[N]" depois do tipo do campo: devolve N, ou 0 se não há '['
+int Analisador.analisarTamVetor() {
+    se(!verificar(TipoToken.ABRE_COLCHETE)) retorne 0;
+    pos++;
+    int tam = Numeros.valorInt(consumir(TipoToken.NUMERO, "esperado tamanho do vetor").valor);
+    se(tam <= 0) erro("o tamanho do vetor precisa ser maior que zero");
+    consumir(TipoToken.FECHA_COLCHETE, "esperado ']' após tamanho do vetor");
+    retorne tam;
+}
+
+nulo Analisador.conferirCampoVetor(CampoEspaco* campo) {
+    se(campo.tamVetor == 0) retorne;
+    se(campo.tipo == TipoVariavel.ESPACO || niveisPonteiroEspaco(campo.tipo) >= 0) erro("campo vetor só aceita tipos de valor e ponteiros de valor");
+    se(verificar(TipoToken.IGUAL)) erro("campo vetor não aceita valor padrão");
+}
+
 // "tipo a, b, c;": depois do primeiro campo, cria um campo igual pra cada nome que vem depois de ','. Cada nome pode ter o próprio "= valor"(o do primeiro não vale pros outros).
 nulo Analisador.analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* campo) {
     enq(verificar(TipoToken.VIRGULA)) {
@@ -50,6 +66,8 @@ nulo Analisador.analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* camp
         outro.tipo = campo.tipo;
         outro.nomeEspaco = campo.nomeEspaco;
         outro.nome = outroNome.valor;
+        outro.tamVetor = campo.tamVetor;
+        conferirCampoVetor(outro);
         analisarPadraoCampo(outro);
         espaco.campos.add(outro);
     }
@@ -92,8 +110,10 @@ DeclaracaoEspaco Analisador.analisarEspaco() {
         } senao {
             campo.tipo = analisarTipoValor("esperado tipo do campo");
         }
+        campo.tamVetor = analisarTamVetor();
         Token* nomeCampo = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo");
         campo.nome = nomeCampo.valor;
+        conferirCampoVetor(campo);
         analisarPadraoCampo(campo);
         espaco.campos.add(campo);
         analisarCamposExtras(espaco, campo);
@@ -203,6 +223,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
             bool ehDestrutor = falso;
             // tokens do nome do membro, [posNome, posNomeFim): viram a posição do método(no destrutor, "~Nome")
             int posNome = pos;
+            int tamVetor = 0;
             se(verificar(TipoToken.IDENTIFICADOR) && texcomp(atual().valor, nomeClasse) && tipoEm(1) == TipoToken.ABRE_PARENTESE) {
                 // "Nome(...)": construtor, vira o método ".criar"
                 pos++;
@@ -224,11 +245,14 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                 nomeMembro = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo").valor;
             } senao {
                 tipo = analisarTipoRetorno();
+                tamVetor = analisarTamVetor();
+                se(tamVetor > 0 && tipo.ehNulo) erro("vetor de 'nulo' não existe");
                 posNome = pos;
                 nomeMembro = consumir(TipoToken.IDENTIFICADOR, "esperado nome do campo ou do método").valor;
             }
             int posNomeFim = pos;
             se(verificar(TipoToken.ABRE_PARENTESE)) {
+                se(tamVetor > 0) erro("método não pode devolver vetor");
                 se(tipo.tipo == TipoVariavel.ESPACO && ehNomeDeOperador(nomeMembro)) erro("método de operador não pode devolver espaço por valor: use 'Nome*'");
                 se(ehInterface && (ehConstrutor || ehDestrutor || ehEstatico || ehFinal || ehSobrepor || ehLista || ehRepresentante || ehUnico)) erro("#interface só aceita métodos comuns");
                 se(ehUnico && (ehConstrutor || ehDestrutor || ehEstatico)) erro("'@unico' só vale para método comum(não estatico, construtor nem destrutor)");
@@ -284,6 +308,7 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                 se(tipo.ehNulo) erro("campo estatico não pode ser 'nulo'");
                 bool ehFlu = tipo.tipo == TipoVariavel.FLUTUANTE || tipo.tipo == TipoVariavel.DOBRO;
                 se(ehFlu && !ehFinal) erro("campo estatico só aceita flu/dobro com 'final'");
+                se(tamVetor > 0) erro("para vetor estatico use 'estatico tipo[N] nome;' sem 'final'");
                 CampoEstatico cEstatico;
                 cEstatico.tipo = tipo.tipo;
                 cEstatico.nome = nomeMembro;
@@ -326,7 +351,10 @@ nulo Analisador.analisarClasse(Programa* programa, bool exportada) {
                 campo.tipo = tipo.tipo;
                 campo.nomeEspaco = tipo.nomeEspaco;
                 campo.nome = nomeMembro;
+                campo.tamVetor = tamVetor;
+                conferirCampoVetor(campo);
                 se(ehRepresentante) {
+                    se(tamVetor > 0) erro("'representante' não vale para vetor");
                     se(!tipoEhPonteiro(tipo.tipo)) erro("'representante' exige um campo ponteiro(T*)");
                     por(int i = 0; i < espaco.campos.tam; i++) {
                         se(espaco.campos[i].ehRepresentante) erro("a classe já tem um campo 'representante'");

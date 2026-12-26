@@ -138,7 +138,9 @@ nulo ARM32.excecao(Acumulador* s, ComandoIR* c) {
             somarSp(s, "r0", baseArrays + t.posContexto);
             endereco(s, "r2", "_excecao_topo");
             s.add_tex("ldr r1, [r2]\nstr r1, [r0]\nstr r0, [r2]\nmov r1, sp\nstr r1, [r0, #8]\nstr r11, [r0, #12]\n");
-            s.addf("movw r1, #:lower16:_tentar_pegar_%i\nmovt r1, #:upper16:_tentar_pegar_%i\nstr r1, [r0, #16]\n", t.id, t.id);
+            s.addf("movw r1, #:lower16:_tentar_pegar_%i\nmovt r1, #:upper16:_tentar_pegar_%i\n", t.id, t.id);
+            ajustarEndereco(s, "r1");
+            s.add_tex("str r1, [r0, #16]\n");
         caso ComandoIR.Tipo.TENTAR_PEGAR:
             s.addf("_tentar_pegar_%i:\n", t.id);
             endereco(s, "r2", "_excecao_atual");
@@ -189,86 +191,84 @@ nulo ARM32.enderecoDoNucleo(Acumulador* s, car* simbolo) {
     s.add_tex("add r3, r3, r2\n");
 }
 
-// os nomes de registrador são os abstratos(os do ARM64): aqui vira o equivalente do ARMv7
+// abstratos: TLS, SP, CNTVCT_EL0, QUADRO_EXCECAO e DTB. O resto é cru, entre aspas
 nulo ARM32.registradorSistema(Acumulador* s, InstrucaoRegistradorSistema* g) {
+    car* cru = g.registradorCru;
     bool escreve = g.escrever;
-    car* cp15 = nulo;
-    // 64 bits: mrrc/mcrr
-    car* par = nulo;
-    escolher(g.registrador) {
-        caso RegistradorSistemaId.TLS: cp15 = "p15, 0, r0, c13, c0, 3";
-        caso RegistradorSistemaId.MPIDR_EL1: cp15 = "p15, 0, r0, c0, c0, 5";
-        caso RegistradorSistemaId.VBAR_EL1: cp15 = "p15, 0, r0, c12, c0, 0";
-        caso RegistradorSistemaId.SCTLR_EL1: cp15 = "p15, 0, r0, c1, c0, 0";
-        caso RegistradorSistemaId.TCR_EL1: cp15 = "p15, 0, r0, c2, c0, 2";
-        caso RegistradorSistemaId.TTBR0_EL1: cp15 = "p15, 0, r0, c2, c0, 0";
-        caso RegistradorSistemaId.TTBR1_EL1: cp15 = "p15, 0, r0, c2, c0, 1";
-        caso RegistradorSistemaId.ESR_EL1: cp15 = "p15, 0, r0, c5, c0, 0";
-        caso RegistradorSistemaId.FAR_EL1: cp15 = "p15, 0, r0, c6, c0, 0";
-        caso RegistradorSistemaId.CNTFRQ_EL0: cp15 = "p15, 0, r0, c14, c0, 0";
-        caso RegistradorSistemaId.CNTP_CTL_EL0: cp15 = "p15, 0, r0, c14, c2, 1";
-        caso RegistradorSistemaId.CNTP_TVAL_EL0: cp15 = "p15, 0, r0, c14, c2, 0";
-        caso RegistradorSistemaId.CNTV_CTL_EL0: cp15 = "p15, 0, r0, c14, c3, 1";
-        caso RegistradorSistemaId.CNTV_TVAL_EL0: cp15 = "p15, 0, r0, c14, c3, 0";
-        caso RegistradorSistemaId.HCR_EL2: cp15 = "p15, 4, r0, c1, c1, 0";
-        caso RegistradorSistemaId.CNTHCTL_EL2: cp15 = "p15, 4, r0, c14, c1, 0";
-        caso RegistradorSistemaId.CNTVCT_EL0: par = "p15, 1, r0, r1, c14";
-        caso RegistradorSistemaId.CNTP_CVAL_EL0: par = "p15, 2, r0, r1, c14";
-        caso RegistradorSistemaId.CNTV_CVAL_EL0: par = "p15, 3, r0, r1, c14";
-        caso RegistradorSistemaId.CNTVOFF_EL2: par = "p15, 4, r0, r1, c14";
+    // DTB: chega em r2 na entrada
+    se(cru == nulo && g.registrador == RegistradorSistemaId.DTB) {
+        s.add_tex("mov r0, r2\nmov r1, #0\n");
+        gravar(s, g.slotDestino, 8);
+        s.add_car('\n');
+        retorne;
     }
     se(escreve) carregar(s, g.valor, "r0", "r1");
-    se(cp15 != nulo) {
-        car* op = "mrc";
-        se(escreve) op = "mcr";
-        s.addf("%t %t\n", op, cp15);
-        se(escreve) s.add_tex("isb\n");
-        senao s.add_tex("mov r1, #0\n");
-    } senao se(par != nulo) {
-        car* op = "mrrc";
-        se(escreve) op = "mcrr";
-        s.addf("%t %t\n", op, par);
-        se(escreve) s.add_tex("isb\n");
-    } senao {
+
+    car* cp15 = nulo;
+    car* par = nulo;
+    // falso quando o valor lido já ocupa r0 e r1
+    bool umaPalavra = verdade;
+
+    se(cru == nulo) {
         escolher(g.registrador) {
+            caso RegistradorSistemaId.TLS: cp15 = "p15, 0, r0, c13, c0, 3";
+            caso RegistradorSistemaId.CNTVCT_EL0: par = "p15, 1, r0, r1, c14";
             caso RegistradorSistemaId.SP:
                 se(escreve) s.add_tex("mov sp, r0\n");
                 senao s.add_tex("mov r0, sp\n");
-            caso RegistradorSistemaId.SP_EL0:
-                // a pilha do modo usuário é a mesma do modo sistema. Só vale a partir do modo SVC
-                se(escreve) s.add_tex("cps #31\nmov sp, r0\ncps #19\n");
-                senao s.add_tex("cps #31\nmov r0, sp\ncps #19\n");
-            caso RegistradorSistemaId.DAIF:
-                // A, I e F ficam nos mesmos bits do CPSR(8, 7 e 6)
-                se(escreve) s.add_tex("mrs r1, cpsr\nbic r1, r1, #448\nand r0, r0, #448\norr r1, r1, r0\nmsr cpsr_cx, r1\n");
-                senao s.add_tex("mrs r0, cpsr\nand r0, r0, #448\n");
-            caso RegistradorSistemaId.EL_ATUAL:
-                se(escreve) falhar("Arquitetura ARM32: EL_ATUAL é só de leitura");
-                int id = contadorRotulos++;
-                s.addf("mrs r2, cpsr\nand r2, r2, #31\nmov r0, #0\ncmp r2, #16\nbeq _nivel_%i\n", id);
-                s.addf("mov r0, #4\ncmp r2, #26\nbne _nivel_%i\nmov r0, #8\n_nivel_%i:\n", id, id);
-            caso RegistradorSistemaId.MAIR_EL1:
-                // MAIR0 é a parte baixa e MAIR1 a alta
-                se(escreve) s.add_tex("mcr p15, 0, r0, c10, c2, 0\nmcr p15, 0, r1, c10, c2, 1\nisb\n");
-                senao s.add_tex("mrc p15, 0, r0, c10, c2, 0\nmrc p15, 0, r1, c10, c2, 1\n");
-            caso RegistradorSistemaId.ELR_EL1:
-                enderecoDoNucleo(s, "_elr_el1");
-                se(escreve) s.add_tex("str r0, [r3]\n");
-                senao s.add_tex("ldr r0, [r3]\n");
-            caso RegistradorSistemaId.SPSR_EL1:
-                enderecoDoNucleo(s, "_spsr_el1");
-                se(escreve) s.add_tex("str r0, [r3]\n");
-                senao s.add_tex("ldr r0, [r3]\n");
             caso RegistradorSistemaId.QUADRO_EXCECAO:
                 se(escreve || !funcaoAtual.ehExcecao) falhar("Arquitetura ARM32: QUADRO_EXCECAO só pode ser lido numa função @excecao");
                 s.add_tex("mov r0, r11\n");
             senao:
-                falhar("Arquitetura ARM32: registrador de sistema sem equivalente no ARMv7");
+                falhar("Arquitetura ARM32: registrador de sistema sem mapeamento");
         }
-        bool umaPalavra = g.registrador != RegistradorSistemaId.MAIR_EL1;
-        se(!escreve && umaPalavra) s.add_tex("mov r1, #0\n");
+    } senao se((cru[0] == 'r' && cru[1] >= '0' && cru[1] <= '9') || texcomp(cru, "lr")) {
+        se(escreve) s.addf("mov %t, r0\n", cru);
+        senao s.addf("mov r0, %t\n", cru);
+    } senao se(cru[0] == 'p' && cru[1] == '1') {
+        // cp15 escrito direto("p15, 0, r0, c1, c0, 0"). Com "r1," é o de 64 bits
+        bool largo = falso;
+        por(int i = 0; cru[i] != 0; i++) {
+            se(cru[i] == 'r' && cru[i + 1] == '1' && cru[i + 2] == ',') largo = verdade;
+        }
+        se(largo) par = cru;
+        senao cp15 = cru;
+    } senao se(texcomp(cru, "sp_usr")) {
+        // emulados pelo compilador: não dá pra fazer com uma instrução no ARMv7
+        // a pilha do modo usuário é a mesma do modo sistema. Só vale a partir do modo SVC
+        se(escreve) s.add_tex("cps #31\nmov sp, r0\ncps #19\n");
+        senao s.add_tex("cps #31\nmov r0, sp\ncps #19\n");
+    } senao se(texcomp(cru, "elr")) {
+        enderecoDoNucleo(s, "_elr_el1");
+        se(escreve) s.add_tex("str r0, [r3]\n");
+        senao s.add_tex("ldr r0, [r3]\n");
+    } senao se(texcomp(cru, "spsr")) {
+        enderecoDoNucleo(s, "_spsr_el1");
+        se(escreve) s.add_tex("str r0, [r3]\n");
+        senao s.add_tex("ldr r0, [r3]\n");
+    } senao {
+        // qualquer outro nome vai pro mrs/msr e o montador confere
+        se(escreve) s.addf("msr %t, r0\n", cru);
+        senao s.addf("mrs r0, %t\n", cru);
     }
-    se(!escreve) gravar(s, g.slotDestino, 8);
+
+    se(cp15 != nulo) {
+        car* op = "mrc";
+        se(escreve) op = "mcr";
+        s.addf("%t %t\n", op, cp15);
+    } senao se(par != nulo) {
+        car* op = "mrrc";
+        se(escreve) op = "mcrr";
+        s.addf("%t %t\n", op, par);
+        umaPalavra = falso;
+    }
+    se(escreve) {
+        se(cp15 != nulo || par != nulo) s.add_tex("isb\n");
+    } senao {
+        se(umaPalavra) s.add_tex("mov r1, #0\n");
+        gravar(s, g.slotDestino, 8);
+    }
+    s.add_car('\n');
 }
 
 // o quadro fica na pilha do modo SVC: r0..r12, lr(o do usuário, se veio dele), endereço de retorno e SPSR(palavras de 4 bytes)
@@ -330,9 +330,9 @@ nulo ARM32.emitirBloco(Acumulador* s, Vetor<ComandoIR>* bloco) {
                 InstrucaoLeituraIndexada* l = c.instrucaoLeituraIndexada;
                 int largura = l.ponteiro.larguraElemento;
                 carregar(s, l.ponteiro, "r0", nulo);
-                carregar(s, l.indice, "r2", nulo);
+                carregar(s, l.indice, "r1", nulo);
                 imediato(s, "r3", largura);
-                s.add_tex("mla r0, r2, r3, r0\n");
+                s.add_tex("mla r0, r1, r3, r0\n");
                 se(largura == 1) s.add_tex("ldrb r0, [r0]\n");
                 senao se(largura == 2) s.add_tex("ldrh r0, [r0]\n");
                 senao se(largura == 4) s.add_tex("ldr r0, [r0]\n");
@@ -399,6 +399,7 @@ nulo ARM32.emitirFuncao(Acumulador* s, FuncaoIR* funcao) {
         s.add_tex("sub sp, sp, r12\n");
     } senao se(funcao.ehNua) {
         se(bytesSaida > 0 || funcao.bytesArrays > 0) falhar("Função '%t' é @nua: não pode usar array nem passar argumentos", nomeFuncao);
+        se(funcao.ehInicio) corrigirPonteiros(s);
     } senao se(funcao.ehInicio) {
         // argc, argv e env direto da pilha do processo(ponteiros de 4 bytes)
         se(funcao.totalParametros > 0) s.add_tex("ldr r4, [sp]\nadd r5, sp, #4\n");

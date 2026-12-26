@@ -344,6 +344,12 @@ ArgumentoIR GeradorIR.resolverBytes(Expressao* expressao, TabelaVariaveisLocais*
             senao tamanho = encontrado.larguraBytes;
         } senao se(constantes.buscar(expressao.bytesNomeVariavel, encontrado)) {
             tamanho = encontrado.larguraBytes;
+        } senao se(variaveisLocais.buscar("este", encontrado) && encontrado.idEspaco >= 0 && existeCampo(encontrado.idEspaco, expressao.bytesNomeVariavel)) {
+            // campo de "este": em vetor, o tamanho do vetor inteiro
+            CampoEspaco* campo = buscarCampo(encontrado.idEspaco, expressao.bytesNomeVariavel);
+            se(campo.tipo == TipoVariavel.ESPACO) tamanho = tamDoEspaco(obterIdEspaco(campo.nomeEspaco));
+            senao tamanho = larguraDoTipo(campo.tipo);
+            se(campo.tamVetor > 0) tamanho *= campo.tamVetor;
         } senao se(g != nulo) {
             tamanho = larguraDoTipo(g.tipo);
         } senao {
@@ -535,14 +541,22 @@ ArgumentoIR GeradorIR.resolverAtribuicao(Expressao* expressao, Vetor<ComandoIR>*
 }
 
 ArgumentoIR GeradorIR.resolverRegistradorSistema(Expressao* expressao, Vetor<ComandoIR>* saida, ContextoFuncao* ctx) {
-    int registrador;
-    se(!obterRegistradorSistemaId(expressao.valor, @registrador)) {
+    int registrador = 0; // não é usado quando o registrador é cru
+    // o analisador guarda o registrador cru com a aspa na frente("x0): o nome começa depois dela
+    bool cru = expressao.valor.dados[0] == '"';
+    se(!cru && !obterRegistradorSistemaId(expressao.valor, @registrador)) {
         falhar("Registrador de sistema '%t' desconhecido", expressao.valor.dados);
+    }
+    se(!cru && registrador == RegistradorSistemaId.DTB) {
+        se(!expressao.esquerda.vazio()) falhar("DTB é só pra leitura");
+        se(!ctx.funcao.ehNua) falhar("#ler_reg<DTB> só funciona em função @nua");
+        se(saida != ctx.corpoSaida || saida.tam != ctx.corpoInicio) falhar("#ler_reg<DTB> tem que vir no começo da função");
     }
     ComandoIR comandoIR;
     comandoIR.tipo = ComandoIR.Tipo.REGISTRADOR_SISTEMA;
     comandoIR.instrucaoRegistradorSistema = novo InstrucaoRegistradorSistema;
     comandoIR.instrucaoRegistradorSistema.registrador = registrador;
+    se(cru) comandoIR.instrucaoRegistradorSistema.registradorCru = expressao.valor.dados + 1;
     comandoIR.instrucaoRegistradorSistema.slotDestino = -1;
     se(!expressao.esquerda.vazio()) {
         ArgumentoIR valor = resolverExpressao(expressao.esquerda.p, saida, ctx);

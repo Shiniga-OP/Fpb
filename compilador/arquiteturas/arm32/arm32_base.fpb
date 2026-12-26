@@ -13,6 +13,31 @@ nulo ARM32.imediato(Acumulador* s, car* reg, longo valor) {
 nulo ARM32.endereco(Acumulador* s, car* reg, car* simbolo) {
     s.addf("movw %t, #:lower16:%t\n", reg, simbolo);
     s.addf("movt %t, #:upper16:%t\n", reg, simbolo);
+    ajustarEndereco(s, reg);
+}
+
+// soma no endereço de ligação a distância até onde o código está rodando
+// no ARM, pc lido é a instrução mais 8: o rótulo fica 2 instruções depois do sub
+nulo ARM32.ajustarEndereco(Acumulador* s, car* reg) {
+    int id = contadorRotulos++;
+    car* auxiliar = texcomp(reg, "r12") ? "lr" : "r12";
+    s.addf("movw %t, #:lower16:_aqui_%i\n", auxiliar, id);
+    s.addf("movt %t, #:upper16:_aqui_%i\n", auxiliar, id);
+    s.addf("sub %t, pc, %t\n", auxiliar, auxiliar);
+    s.addf("add %t, %t, %t\n_aqui_%i:\n", reg, reg, auxiliar, id);
+}
+
+// soma em cada ponteiro dos dados a distância até onde o programa está rodando
+// a tabela vem do ligador: o endereço dela na ligação, e depois o de cada ponteiro
+// roda no começo do "inicio" @nua: sem pilha, e sem tocar em r0..r3
+nulo ARM32.corrigirPonteiros(Acumulador* s) {
+    s.add_tex("movw r12, #:lower16:_corrigir_aqui\nmovt r12, #:upper16:_corrigir_aqui\n");
+    s.add_tex("sub r12, pc, r12\nmov r7, #0\n_corrigir_aqui:\n");
+    s.add_tex("cmp r12, #0\nbeq _corrigir_fim\n");
+    s.add_tex("movw r4, #:lower16:_relocacoes_inicio\nmovt r4, #:upper16:_relocacoes_inicio\nadd r4, r4, r12\nadd r4, r4, #4\n");
+    s.add_tex("movw r5, #:lower16:_relocacoes_fim\nmovt r5, #:upper16:_relocacoes_fim\nadd r5, r5, r12\n");
+    s.add_tex("_corrigir_volta:\ncmp r4, r5\nbeq _corrigir_fim\nldr r6, [r4]\nadd r4, r4, #4\nadd r6, r6, r12\nldr r7, [r6]\n");
+    s.add_tex("cmp r7, #0\nbeq _corrigir_volta\nadd r7, r7, r12\nstr r7, [r6]\nb _corrigir_volta\n_corrigir_fim:\n");
 }
 
 nulo ARM32.somarSp(Acumulador* s, car* destino, longo pos) {

@@ -159,6 +159,7 @@ LeiauteEspaco* GeradorIR.obterLeiaute(int idEspaco) {
         } senao {
             tam = larguraDoTipo(campo.tipo);
             alinhamento = tam;
+            se(campo.tamVetor > 0) tam *= campo.tamVetor;
         }
         se(alinhamento > maior) maior = alinhamento;
         pos = alinhar(pos, alinhamento);
@@ -233,6 +234,12 @@ ArgumentoIR GeradorIR.lerCampoDeBase(ArgumentoIR* base, car* campo, Vetor<Comand
     se(tipoCampo == TipoVariavel.ESPACO) {
         int idInterno = nomeVazio(info.nomeEspaco) ? -1 : obterIdEspaco(info.nomeEspaco);
         retorne enderecoDoCampoEspaco(base, posCampo, idInterno, saida, ctx);
+    }
+    // campo vetor: o valor é o endereço do primeiro elemento
+    se(info.tamVetor > 0) {
+        int slotVetor = ctx.variaveisLocais.proximoSlot++;
+        empurrarOperacao(saida, slotVetor, comoEndereco(base), OperadorAritmetico.SOMA, imediatoInt(posCampo));
+        retorne argumentoSlot(slotVetor, apontadorPara(tipoCampo));
     }
     int largura = larguraDoTipo(tipoCampo);
     int slot = ctx.variaveisLocais.proximoSlot++;
@@ -370,6 +377,7 @@ ArgumentoIR GeradorIR.gravarEmCampoBase(ArgumentoIR* base, car* campo, Argumento
     int posCampo;
     CampoEspaco* info = buscarCampoNoLeiaute(base.idEspaco, campo, @posCampo);
     se(info == nulo) falhar("Espaço '%t' não tem o campo '%t'", nomeDoEspaco(base.idEspaco), campo);
+    se(info.tamVetor > 0) falhar("O campo '%t' é vetor e não pode ser atribuído", campo);
     TipoVariavel tipoCampo = info.tipo;
     se(tipoCampo == TipoVariavel.ESPACO) {
         int idDestino = nomeVazio(info.nomeEspaco) ? -1 : obterIdEspaco(info.nomeEspaco);

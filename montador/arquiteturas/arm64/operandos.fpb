@@ -57,8 +57,50 @@ estatico RegistradorSistema[] REGISTRADORES_SISTEMA = {
     {"elr_el2", 4, 4, 0, 1},
     {"cnthctl_el2", 4, 14, 1, 0},
     {"cntvoff_el2", 4, 14, 0, 3},
+    {"icc_sre_el1", 0, 12, 12, 5},
+    {"icc_sre_el2", 4, 12, 9, 5},
+    {"icc_pmr_el1", 0, 4, 6, 0},
+    {"icc_ctlr_el1", 0, 12, 12, 4},
+    {"icc_bpr1_el1", 0, 12, 12, 3},
+    {"icc_igrpen1_el1", 0, 12, 12, 7},
+    {"icc_iar1_el1", 0, 12, 12, 0},
+    {"icc_eoir1_el1", 0, 12, 12, 1},
+    {"icc_hppir1_el1", 0, 12, 12, 2},
+    {"icc_dir_el1", 0, 12, 11, 1},
+    {"icc_rpr_el1", 0, 12, 11, 3},
+    {"icc_sgi1r_el1", 0, 12, 11, 5},
     {0, 0, 0, 0, 0}
 };
+
+// lê um número em t a partir de i[0] e avança i[0]. -1 se não tem dígito
+longo lerCampoSistema(car* t, int* i) {
+    se(!Car.ehDigito(t[i[0]])) retorne -1L;
+    longo n = 0L;
+    enquanto(Car.ehDigito(t[i[0]])) {
+        n = n * 10L + (t[i[0]] - '0');
+        i[0] = i[0] + 1;
+    }
+    retorne n;
+}
+
+// forma numérica do ARM, "s3_op1_cN_cM_op2": serve pra qualquer registrador fora da tabela
+longo codigoSistemaNumerico(car* t) {
+    se(!texcomeca(t, "s3_")) retorne -1L;
+    int[1] i;
+    i[0] = 3;
+    longo op1 = lerCampoSistema(t, i);
+    se(op1 < 0 || op1 > 7 || !texcomeca(t + i[0], "_c")) retorne -1L;
+    i[0] = i[0] + 2;
+    longo crn = lerCampoSistema(t, i);
+    se(crn < 0 || crn > 15 || !texcomeca(t + i[0], "_c")) retorne -1L;
+    i[0] = i[0] + 2;
+    longo crm = lerCampoSistema(t, i);
+    se(crm < 0 || crm > 15 || t[i[0]] != '_') retorne -1L;
+    i[0] = i[0] + 1;
+    longo op2 = lerCampoSistema(t, i);
+    se(op2 < 0 || op2 > 7 || t[i[0]] != 0) retorne -1L;
+    retorne (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5);
+}
 
 // campos do registrador já na posição do mrs/msr, ou -1
 longo codigoRegistradorSistema(car* nome) {
@@ -71,7 +113,7 @@ longo codigoRegistradorSistema(car* nome) {
             retorne (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5);
         }
     }
-    retorne -1L;
+    retorne codigoSistemaNumerico(nome);
 }
 
 // alcance de "dsb" e "dmb", ou -1

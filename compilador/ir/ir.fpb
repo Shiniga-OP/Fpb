@@ -143,13 +143,8 @@ enum ChamadaSistemaId {
 
 // Cada nome aparece uma vez: gera o enum e a busca por nome("#ler_reg<NOME>"). Cada arquitetura traduz pro registrador real.
 #macro REGISTRADORES_SISTEMA(X)
-    X(TLS) X(SP) X(SP_EL0) X(DAIF) X(EL_ATUAL) X(MPIDR_EL1)
-    X(VBAR_EL1) X(SCTLR_EL1) X(TCR_EL1) X(TTBR0_EL1) X(TTBR1_EL1) X(MAIR_EL1)
-    X(ESR_EL1) X(FAR_EL1) X(ELR_EL1) X(SPSR_EL1)
-    X(CNTFRQ_EL0) X(CNTVCT_EL0) X(CNTP_CTL_EL0) X(CNTP_TVAL_EL0) X(CNTP_CVAL_EL0)
-    X(SP_EL1) X(HCR_EL2) X(SPSR_EL2) X(ELR_EL2)
-    X(CNTV_CTL_EL0) X(CNTV_TVAL_EL0) X(CNTV_CVAL_EL0) X(CNTHCTL_EL2) X(CNTVOFF_EL2)
-    X(QUADRO_EXCECAO)
+    X(TLS) X(SP) X(CNTVCT_EL0)
+    X(QUADRO_EXCECAO) X(DTB)
 #macrofim
 
 // instruções cruas da arquitetura("#instrucao<NOME>"). A arquitetura dá erro se não tiver equivalente.
@@ -195,6 +190,10 @@ bool obterInstrucaoId(car* nome, int* saida) {
 // lê o registrador de sistema pro slotDestino, ou escreve "valor" nele(escrever == verdade)
 #espaco InstrucaoRegistradorSistema {
     RegistradorSistemaId registrador;
+    // nome entre aspas("x0", "r0"): opção menos portável, por conta e risco do programador. nulo = registrador abstrato.
+    // O compilador também usa registradores, então o valor pode mudar entre um comando e outro:
+    // ARM64: x0..x10, x19..x30. ARM32: r0..r12, lr
+    car* registradorCru = nulo;
     bool escrever = falso;
     int slotDestino = -1; // só na leitura
     ArgumentoIR valor; // só na escrita

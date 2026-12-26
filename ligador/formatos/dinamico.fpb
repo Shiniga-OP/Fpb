@@ -128,7 +128,7 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
         se(categoria == 3) totalAbsolutos++;
         SimboloEntrada s;
         lerSimbolo(o, (int)(info >> 32), s);
-        se(s.vinculo == 0 || globais.tem(s.nome)) retorne;
+        se(s.vinculo == 0 || globais.tem(s.nome) || ehSimboloRelocacoes(s.nome)) retorne;
         se(!compartilhado && !oferecidos.tem(s.nome)) {
             se(s.vinculo == 2) retorne;
             falharLigacao("símbolo indefinido", s.nome);
@@ -261,7 +261,8 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
         longo posSimbolos = alinhar(posHash + tamHash, 8);
         longo posNomes = posSimbolos + n * 24;
         longo posRela = alinhar(posNomes + nomes.tam, 8);
-        longo tamRela = (totalGot + totalAbsolutos) * 24;
+        usaRelocacoes = referenciaRelocacoes();
+        longo tamRela = (totalGot + totalAbsolutos + (usaRelocacoes ? 1 : 0)) * 24;
         posTexto = alinhar(posRela + tamRela, 16);
         longo fimCodigo = posicionarClasse(0, posTexto, 0);
         posPlt = alinhar(fimCodigo, 16);
@@ -273,7 +274,11 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
         longo fimInit = posicionarClasse(4, posInit, dif);
         longo fim = posicionarClasse(2, fimInit, dif);
         posGot = alinhar(fim, 8);
-        longo posDinamico = posGot + totalGot * 8;
+        // o carregador já reloca tudo: a tabela do programa fica vazia, só com o próprio endereço
+        posRelocacoes = posGot + totalGot * 8;
+        endRelocacoesInicio = posRelocacoes + dif;
+        endRelocacoesFim = endRelocacoesInicio + 8;
+        longo posDinamico = posRelocacoes + (usaRelocacoes ? 8 : 0);
         longo tamDinamico = (necessarias.tam + 16) * 16;
         fimDados = posDinamico + tamDinamico;
         tamMemoria = posicionarClasse(3, fimDados, dif) - posDados;
@@ -291,6 +296,10 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
             }
         }
         relocar(imagem);
+        se(usaRelocacoes) {
+            gravarNumero(imagem + posRelocacoes, endRelocacoesInicio, 8);
+            addRela(endRelocacoesInicio, 0, arq.relocacaoRelativa(), endRelocacoesInicio);
+        }
 
         por(SimboloDinamico* d : dinamicos) {
             se(!d.importado) continue;

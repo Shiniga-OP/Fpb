@@ -55,6 +55,8 @@
     nulo analisarClasse(Programa* programa, bool exportada);
     nulo analisarCamposExtras(DeclaracaoEspaco* espaco, CampoEspaco* campo);
     nulo analisarPadraoCampo(CampoEspaco* campo);
+    int analisarTamVetor();
+    nulo conferirCampoVetor(CampoEspaco* campo);
     bool ehInicioDeclaracaoEspaco();
     bool ehDeclaracaoEstatica();
     

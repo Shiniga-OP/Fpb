@@ -1,0 +1,164 @@
+// ligador/formatos/NeonExecutavel.fpb
+// NE versão 2: programas, bibliotecas e módulos, carregáveis em qualquer base alinhada em página.
+//
+// cabeçalho(64 bytes):
+//  0 'N' 'E' 0 2
+//  4 tamanho do arquivo
+//  8 entrada(8 bytes, 0 = não tem)
+// 16 versão
+// 20 tipo: 1 programa, 2 biblioteca, 3 módulo
+// 24 tamanho do código
+// 28 posição dos dados na memória
+// 32 tamanho dos dados no arquivo
+// 36 tamanho total na memória
+// 40 posição das funções de partida
+// 44 quantidade de funções de partida
+// 48 quantidade de realocações
+// 52 quantidade de símbolos
+// 56 quantidade de dependências
+// 60 tamanho dos nomes
+//
+// depois: código, dados, realocações, símbolos, dependências e nomes.
+// realocação(16 bytes): posição(4), símbolo(4), valor(8). Símbolo 0 = base + valor, senão símbolo(a partir de 1) + valor
+// símbolo(8 bytes): posição do nome(4), posição na memória(4, 0 = importado)
+// dependência(4 bytes): posição do nome do arquivo, como "graficos.ne"
+#incluir "dinamico.fpb"
+
+#classe NeonExecutavel herda LigacaoDinamica {
+    bool modulo;
+
+    // "-lnome" lê "nome.ne" das pastas de "-L" e anota o que a biblioteca oferece
+    @sobrepor
+    nulo lerBiblioteca(car* nome) {
+        Acumulador* arquivo = novo Acumulador;
+        arquivo.add_tex(nome).add_tex(".ne");
+        car* d = nulo;
+        longo tam = 0;
+        por(car* pasta : pastas) {
+            Acumulador* c = novo Acumulador;
+            c.add_tex(pasta).add_tex("/").add_tex(arquivo.texto());
+            d = Arquivo.lerTudo(c.texto(), @tam);
+            se(d != nulo) pare;
+        }
+        se(d == nulo) falharLigacao("biblioteca não encontrada", arquivo.texto());
+        se(tam < 64 || d[0] != 'N' || d[1] != 'E' || d[2] != 0 || d[3] != 2) falharLigacao("biblioteca não é NE versão 2", arquivo.texto());
+        se(lerNumero(d + 20, 4) != 2) falharLigacao("o arquivo não é uma biblioteca", arquivo.texto());
+        longo posSimbolos = 64 + lerNumero(d + 24, 4) + lerNumero(d + 32, 4) + lerNumero(d + 48, 4) * 16;
+        longo total = lerNumero(d + 52, 4);
+        longo posNomes = posSimbolos + total * 8 + lerNumero(d + 56, 4) * 4;
+        por(longo i = 0; i < total; i++) {
+            car* s = d + posSimbolos + i * 8;
+            se(lerNumero(s + 4, 4) != 0) oferecidos.def(d + posNomes + lerNumero(s, 4), 1);
+        }
+        necessarias.add(arquivo.texto());
+    }
+
+    nulo gravarNe(car* caminho, car* entrada) {
+        Acumulador nomes;
+        nomes.add_car(0);
+        Vetor<longo> posNome;
+        por(SimboloDinamico* d : dinamicos) {
+            posNome.add(nomes.tam);
+            nomes.add_tex(d.nome).add_car(0);
+        }
+        Vetor<longo> posNecessaria;
+        por(car* nome : necessarias) {
+            posNecessaria.add(nomes.tam);
+            nomes.add_tex(nome).add_car(0);
+        }
+
+        // o código começa em 16: assim a posição 0 de um símbolo sempre quer dizer importado
+        usaRelocacoes = referenciaRelocacoes();
+        posTexto = 16;
+        longo fimCodigo = posicionarClasse(0, posTexto, 0);
+        posPlt = alinhar(fimCodigo, 16);
+        fimTexto = posicionarClasse(1, posPlt + totalPlt * arq.tamPlt(), 0);
+        posDados = alinhar(fimTexto, 16);
+        // os dados ficam em outra página na memória, sem ocupar o espaço no arquivo
+        enderecoDados = alinhar(fimTexto, 4096) + posDados % 4096;
+        longo dif = enderecoDados - posDados;
+        longo posInit = alinhar(posDados, 8);
+        longo fimInit = posicionarClasse(4, posInit, dif);
+        longo fim = posicionarClasse(2, fimInit, dif);
+        posGot = alinhar(fim, 8);
+        posRelocacoes = posGot + totalGot * 8;
+        endRelocacoesInicio = posRelocacoes + dif;
+        endRelocacoesFim = endRelocacoesInicio + 8;
+        fimDados = posRelocacoes + (usaRelocacoes ? 8 : 0);
+        tamMemoria = posicionarClasse(3, fimDados, dif) - posDados;
+
+        car* imagem = (car*)malocar(fimDados);
+        mzerar(imagem, fimDados);
+        por(Objeto* o : objetos) {
+            por(SecaoEntrada* s : o.secoes) {
+                se(s.classe >= 0 && s.classe != 3) mcopiar(imagem + s.posSaida, o.dados + s.pos, s.tam);
+            }
+        }
+        relocar(imagem);
+        se(usaRelocacoes) {
+            gravarNumero(imagem + posRelocacoes, endRelocacoesInicio, 8);
+            addRela(endRelocacoesInicio, 0, arq.relocacaoRelativa(), endRelocacoesInicio);
+        }
+        por(SimboloDinamico* d : dinamicos) {
+            se(!d.importado) continue;
+            int i = porNome.obterOu(d.nome, -1);
+            se(d.got >= 0) addRela(enderecoGot(d.got), i + 1, arq.relocacaoGot(), 0);
+            se(d.plt >= 0) {
+                longo trecho = posPlt + d.plt * arq.tamPlt();
+                arq.escreverPlt(imagem + trecho, trecho, enderecoGot(d.got));
+            }
+        }
+
+        longo tamDados = fimDados - posDados;
+        longo totalRelas = relas.tam / 24;
+        longo posRelas = 64 + fimTexto + tamDados;
+        longo posSimbolos = posRelas + totalRelas * 16;
+        longo posDependencias = posSimbolos + dinamicos.tam * 8;
+        longo posNomes = posDependencias + necessarias.tam * 4;
+        longo tam = posNomes + nomes.tam;
+        car* h = (car*)malocar(tam);
+        mzerar(h, tam);
+        h[0] = 'N';
+        h[1] = 'E';
+        h[2] = 0;
+        h[3] = 2;
+        gravarNumero(h + 4, tam, 4);
+        se(!compartilhado) gravarNumero(h + 8, enderecoGlobal(entrada), 8);
+        gravarNumero(h + 16, 2, 4);
+        gravarNumero(h + 20, modulo ? 3 : (compartilhado ? 2 : 1), 4);
+        gravarNumero(h + 24, fimTexto, 4);
+        gravarNumero(h + 28, enderecoDados, 4);
+        gravarNumero(h + 32, tamDados, 4);
+        gravarNumero(h + 36, enderecoDados + tamMemoria, 4);
+        gravarNumero(h + 40, posInit + dif, 4);
+        gravarNumero(h + 44, (fimInit > posInit ? fimInit - posInit : 0) / 8, 4);
+        gravarNumero(h + 48, totalRelas, 4);
+        gravarNumero(h + 52, dinamicos.tam, 4);
+        gravarNumero(h + 56, necessarias.tam, 4);
+        gravarNumero(h + 60, nomes.tam, 4);
+
+        mcopiar(h + 64, imagem, fimTexto);
+        mcopiar(h + 64 + fimTexto, imagem + posDados, tamDados);
+        por(longo i = 0; i < totalRelas; i++) {
+            car* r = relas.dados + i * 24;
+            car* s = h + posRelas + i * 16;
+            gravarNumero(s, lerNumero(r, 8), 4);
+            gravarNumero(s + 4, lerNumero(r + 8, 8) >> 32, 4);
+            gravarNumero(s + 8, lerNumero(r + 16, 8), 8);
+        }
+        por(int i = 0; i < dinamicos.tam; i++) {
+            SimboloDinamico* d = dinamicos.dados[i];
+            car* s = h + posSimbolos + i * 8;
+            gravarNumero(s, posNome.dados[i], 4);
+            se(d.importado || d.objeto == nulo) continue;
+            SimboloEntrada e;
+            lerSimbolo(d.objeto, d.indice, e);
+            gravarNumero(s + 4, enderecoDefinido(d.objeto, e), 4);
+        }
+        por(int i = 0; i < necessarias.tam; i++) {
+            gravarNumero(h + posDependencias + i * 4, posNecessaria.dados[i], 4);
+        }
+        mcopiar(h + posNomes, nomes.dados, nomes.tam);
+        gravarArquivo(caminho, h, tam);
+    }
+}

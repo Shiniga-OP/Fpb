@@ -1,6 +1,6 @@
 # Início
 
-FPB (Fácil Programação Baixo nível) é uma linguagem de programação de baixo nível com sintaxe em português. O compilador `fpbc` traduz o código para linguagem de montagem do alvo, monta com `as` e liga com `ld`, e entrega um executável.
+FPB (Fácil Programação Baixo nível) é uma linguagem de programação de baixo nível com sintaxe em português. O compilador `fpbc` traduz o código para linguagem de montagem do alvo, monta com `fpb-as` e liga com `fpb-ld`, e entrega um executável.
 
 - Sem coletor de lixo: a memória é gerenciada à mão, com `novo` e `apagar`.
 - Tipos de tamanho fixo (`int` tem 4 bytes, `longo` tem 8), ponteiros, espaços e classes.
@@ -41,25 +41,34 @@ fpbc <arquivo.fpb> [opcoes]
 | `--alvo arquitetura-sistema` | escolhe o alvo. O `#alvo` do fonte vale mais |
 | `-O0` / `-O1` | nível de otimização. O padrão é `-O0` (nenhuma). Veja `otimizacoes.md` |
 | `-otimi-info` | mostra no `stderr` o que cada otimização alterou |
-| `-base endereco` | endereço do `.text` no executável (o `-Ttext` do `ld`) |
+| `-base endereco` | endereço do `.text` no executável (o `-base` do `fpb-ld`) |
 | `-pie` | gera executável de posição independente. É ligado sozinho quando o programa usa `#ligar` e o alvo é Android (ou o ligador dinâmico é o `linker` do Android) |
 | `-interp caminho` | ligador dinâmico do executável. O padrão é o do próprio `fpbc` |
 | `-rota pasta` | pasta de bibliotecas, usada na ligação e gravada no executável |
 | `-diag` | só imprime os diagnósticos, sem montar nem ligar |
 | `--arquivo caminho` | caminho real do fonte, para resolver os `#incluir` quando a entrada vem da entrada padrão |
+| `-montador caminho` | montador usado no lugar do `fpb-as` |
+| `-ligador caminho` | ligador usado no lugar do `fpb-ld` |
+| `-debug` | mostra o tempo das etapas da compilação |
 | `-v` | mostra a versão, a arquitetura e o sistema |
 
 Se o arquivo de entrada for `-`, o código vem da entrada padrão e, sem `-s`, o programa é compilado, executado e apagado em seguida; o código de saída dele vira o do `fpbc`. Com um arquivo normal, o executável fica no disco.
 
-O alvo tem o formato `arquitetura-sistema` (por exemplo `arm64-linux`). Hoje só existe a arquitetura `arm64`; outra dá o erro "Arquitetura desconhecida".
+O alvo tem o formato `arquitetura-sistema` (por exemplo `arm64-linux`). As arquiteturas são `arm64` e `arm32`; outra dá o erro "Arquitetura desconhecida". Sem `--alvo` nem `#alvo`, a arquitetura é `arm64`, mesmo num `fpbc` rodando em ARM32. No `arm32` só há ligação estática.
 
-O `-base` serve para programas que não rodam sobre um sistema operacional (como um núcleo): ele define o endereço onde o `.text` é carregado. O ponto de entrada é o símbolo `inicio` (`-e inicio` no `ld`).
+O `-base` serve para programas que não rodam sobre um sistema operacional (como um núcleo): ele define o endereço onde o `.text` é carregado. O ponto de entrada é o símbolo `inicio` (`-e inicio` no `fpb-ld`).
 
 ```
 fpbc nucleo.fpb -base 0x80000
 ```
 
-Precisam estar na lista de programas do sistema: o montador `as` e o ligador `ld`. A variável `FPB_RAIZ` aponta para a pasta das bibliotecas usadas nos `#incluir "~..."`.
+Precisam estar na lista de programas do sistema: o montador `fpb-as` e o ligador `fpb-ld`. A variável `FPB_RAIZ` aponta para a pasta das bibliotecas usadas nos `#incluir "~..."`; sem ela, vale a pasta atual. A variável `TMPDIR` troca a pasta dos arquivos temporários.
+
+### O que o compilador faz sozinho na ligação
+
+- Com `#ligar`, procura bibliotecas nas pastas de `LD_LIBRARY_PATH`, na `lib` ao lado do `sh` e nas pastas de `-rota`.
+- Com `#ligar` e sem `-interp`, usa o ligador dinâmico do próprio `fpbc`; se o `fpbc` for estático, usa o do `sh` do sistema.
+- Havendo função com `@exportar`, passa `-exportar` ao `fpb-ld`.
 
 ### Erros
 

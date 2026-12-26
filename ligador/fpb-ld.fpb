@@ -5,6 +5,7 @@
 #incluir "arquiteturas/arq_arm32.fpb"
 #incluir "formatos/executavel.fpb"
 #incluir "formatos/dinamico.fpb"
+#incluir "formatos/NeonExecutavel.fpb"
 
 estatico final car* versao = "0.0.1";
 
@@ -31,7 +32,14 @@ nulo inicio(int argc, car** argv) {
     car* entrada = "inicio";
     longo enderecoTexto = 0x401000;
     bool pie = falso;
-    LigacaoDinamica* l = novo LigacaoDinamica;
+    bool ne = falso;
+    por(int i = 1; i < argc; i++) {
+        se(texcomp(argv[i], "-ne")) ne = verdade;
+    }
+    NeonExecutavel* n = novo NeonExecutavel;
+    LigacaoDinamica* l;
+    se(ne) l = n;
+    senao l = novo LigacaoDinamica;
     Vetor<car*> arquivos;
     por(int i = 1; i < argc; i++) {
         car* a = argv[i];
@@ -46,6 +54,11 @@ nulo inicio(int argc, car** argv) {
             enderecoTexto = Numeros.valorLongo(a + 6, 0);
         } senao se(texcomp(a, "-relocavel")) {
             l.relocavel = verdade;
+        } senao se(texcomp(a, "-ne")) {
+            // já lido antes de criar a ligação
+        } senao se(texcomp(a, "-modulo")) {
+            n.modulo = verdade;
+            l.compartilhado = verdade;
         } senao se(texcomp(a, "-pie")) {
             pie = verdade;
         } senao se(texcomp(a, "-so") || texcomp(a, "-bibli")) {
@@ -83,7 +96,11 @@ nulo inicio(int argc, car** argv) {
         l.ler(arquivo);
     }
     l.definirGlobais();
-    se(pie || l.compartilhado || l.bibliotecas.tam > 0) {
+    se(ne) {
+        se(l.larguraElf() == 4) falharLigacao("NE versão 2 só existe em ARM64", saida);
+        l.preparar();
+        n.gravarNe(saida, entrada);
+    } senao se(pie || l.compartilhado || l.bibliotecas.tam > 0) {
         se(l.larguraElf() == 4) falharLigacao("no ARM32 só há ligação estática", saida);
         se(!l.compartilhado && l.interprete == nulo) falharLigacao("falta a opção", "-carregador");
         l.preparar();

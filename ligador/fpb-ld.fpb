@@ -6,6 +6,7 @@
 #incluir "formatos/executavel.fpb"
 #incluir "formatos/dinamico.fpb"
 #incluir "formatos/NeonExecutavel.fpb"
+#incluir "formatos/egon.fpb"
 
 estatico final car* versao = "0.0.1";
 
@@ -33,6 +34,7 @@ nulo inicio(int argc, car** argv) {
     longo enderecoTexto = 0x401000;
     bool pie = falso;
     bool ne = falso;
+    bool egon = falso;
     por(int i = 1; i < argc; i++) {
         se(texcomp(argv[i], "-ne")) ne = verdade;
     }
@@ -56,6 +58,8 @@ nulo inicio(int argc, car** argv) {
             l.relocavel = verdade;
         } senao se(texcomp(a, "-ne")) {
             // já lido antes de criar a ligação
+        } senao se(texcomp(a, "-egon")) {
+            egon = verdade;
         } senao se(texcomp(a, "-modulo")) {
             n.modulo = verdade;
             l.compartilhado = verdade;
@@ -96,7 +100,10 @@ nulo inicio(int argc, car** argv) {
         l.ler(arquivo);
     }
     l.definirGlobais();
-    se(ne) {
+    se(egon) {
+        se(l.larguraElf() != 4) falharLigacao("imagem eGON só existe em ARM32", saida);
+        gravarEgon(l, saida, entrada);
+    } senao se(ne) {
         se(l.larguraElf() == 4) falharLigacao("NE versão 2 só existe em ARM64", saida);
         l.preparar();
         n.gravarNe(saida, entrada);

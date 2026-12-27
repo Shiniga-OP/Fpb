@@ -1,0 +1,94 @@
+// ligador/formatos/egon.fpb
+// imagem eGON(Allwinner, ARM32): cabeçalho e trecho de entrada e volta em 0x0 a 0xFF, programa em 0x100.
+// o "inicio" termina numa chamada de sistema, que cai no trecho e volta pra quem chamou(ROM ou FEL)
+#incluir "dinamico.fpb"
+
+nulo egonPalavra(car* h, longo pos, longo valor) {
+    gravarNumero(h + pos, valor, 4);
+}
+
+nulo gravarEgon(LigacaoDinamica* l, car* caminho, car* entrada) {
+    // carrega no endereço 0: posição no arquivo e endereço são o mesmo, com os dados logo após o código
+    l.usaRelocacoes = l.referenciaRelocacoes();
+    l.posTexto = 0x100;
+    longo fimCodigo = l.posicionarClasse(0, l.posTexto, 0);
+    l.fimTexto = l.posicionarClasse(1, alinhar(fimCodigo, 16), 0);
+    l.posDados = alinhar(l.fimTexto, 16);
+    l.enderecoDados = l.posDados;
+    longo posInit = alinhar(l.posDados, 8);
+    longo fimInit = l.posicionarClasse(4, posInit, 0);
+    longo fim = l.posicionarClasse(2, fimInit, 0);
+    l.posRelocacoes = alinhar(fim, 8);
+    l.endRelocacoesInicio = l.posRelocacoes;
+    l.endRelocacoesFim = l.posRelocacoes + 4;
+    l.fimDados = l.posRelocacoes + (l.usaRelocacoes ? 4 : 0);
+    longo fimMemoria = l.posicionarClasse(3, l.fimDados, 0);
+    l.tamMemoria = fimMemoria - l.posDados;
+
+    // o .bss vai zerado no arquivo, e o tamanho é múltiplo de 512
+    longo tam = alinhar(fimMemoria, 512);
+    se(tam > 24 * 1024) falharLigacao("a imagem eGON passa de 24 KB", caminho);
+    car* h = (car*)malocar(tam);
+    mzerar(h, tam);
+    por(Objeto* o : l.objetos) {
+        por(SecaoEntrada* s : o.secoes) {
+            se(s.classe >= 0 && s.classe != 3) mcopiar(h + s.posSaida, o.dados + s.pos, s.tam);
+        }
+    }
+    l.relocar(h);
+    se(l.usaRelocacoes) egonPalavra(h, l.posRelocacoes, l.endRelocacoesInicio);
+    se(l.enderecoGlobal(entrada) != 0x100) falharLigacao("a entrada tem que ser a primeira função", entrada);
+
+    egonPalavra(h, 0x00, 0xEA00001EL); // b 0x80
+    // vetores em 0x60: "svc" volta, as exceções marcam 0x4C antes de voltar
+    egonPalavra(h, 0x60, 0xEA000013L);
+    egonPalavra(h, 0x64, 0xEA000012L);
+    egonPalavra(h, 0x68, 0xEA000015L);
+    egonPalavra(h, 0x6C, 0xEA000010L);
+    egonPalavra(h, 0x70, 0xEA00000FL);
+    egonPalavra(h, 0x74, 0xEA00000EL);
+    egonPalavra(h, 0x78, 0xEA00000DL);
+    egonPalavra(h, 0x7C, 0xEA00000CL);
+    // entrada: guarda sp, SCTLR e VBAR, aponta os vetores pra cá e salta pra 0x100
+    egonPalavra(h, 0x80, 0xE92D4FF0L); // push {r4-r11, lr}
+    egonPalavra(h, 0x84, 0xE28F0068L); // adr r0, guarda
+    egonPalavra(h, 0x88, 0xE580D000L); // str sp, [r0]
+    egonPalavra(h, 0x8C, 0xEE111F10L); // mrc SCTLR
+    egonPalavra(h, 0x90, 0xE5801004L);
+    egonPalavra(h, 0x94, 0xEE1C2F10L); // mrc VBAR
+    egonPalavra(h, 0x98, 0xE5802008L);
+    egonPalavra(h, 0x9C, 0xE3C11A02L); // vetores baixos
+    egonPalavra(h, 0xA0, 0xEE011F10L);
+    egonPalavra(h, 0xA4, 0xE3A02060L);
+    egonPalavra(h, 0xA8, 0xEE0C2F10L);
+    egonPalavra(h, 0xAC, 0xF57FF06FL); // isb
+    egonPalavra(h, 0xB0, 0xEA000012L); // b 0x100
+    // exceção
+    egonPalavra(h, 0xB4, 0xF1020013L); // cps #0x13
+    egonPalavra(h, 0xB8, 0xE3A0004CL);
+    egonPalavra(h, 0xBC, 0xE3E01000L);
+    egonPalavra(h, 0xC0, 0xE5801000L);
+    // volta: desfaz tudo e escreve "eGON.FEL", que o sunxi-fel confere
+    egonPalavra(h, 0xC4, 0xE28F0028L);
+    egonPalavra(h, 0xC8, 0xE590D000L);
+    egonPalavra(h, 0xCC, 0xE5902008L);
+    egonPalavra(h, 0xD0, 0xEE0C2F10L);
+    egonPalavra(h, 0xD4, 0xE5901004L);
+    egonPalavra(h, 0xD8, 0xEE011F10L);
+    egonPalavra(h, 0xDC, 0xF57FF06FL);
+    egonPalavra(h, 0xE0, 0xE59F1008L);
+    egonPalavra(h, 0xE4, 0xE3A00008L);
+    egonPalavra(h, 0xE8, 0xE5801000L);
+    egonPalavra(h, 0xEC, 0xE8BD8FF0L); // pop {r4-r11, pc}
+    egonPalavra(h, 0xF0, 0x4C45462EL); // ".FEL"
+
+    // cabeçalho: "eGON.BT0", soma e tamanho
+    egonPalavra(h, 4, 0x4E4F4765L);
+    egonPalavra(h, 8, 0x3054422EL);
+    egonPalavra(h, 12, 0x5F0A6C39L);
+    egonPalavra(h, 16, tam);
+    longo soma = 0;
+    por(longo i = 0; i < tam; i += 4) soma = (soma + (lerNumero(h + i, 4) & 0xFFFFFFFFL)) & 0xFFFFFFFFL;
+    egonPalavra(h, 12, soma);
+    gravarArquivo(caminho, h, tam);
+}

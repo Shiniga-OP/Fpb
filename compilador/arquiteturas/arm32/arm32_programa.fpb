@@ -500,7 +500,6 @@ car* ARM32.gerarAssembly(ProgramaIR* programa) {
     s.add_tex(".arch armv7-a\n");
     bool usaExcecao = falso;
     programaAtual = programa;
-    se(programa.ehBibli) falhar("Arquitetura ARM32: biblioteca(.so) ainda sem suporte");
     por(int i = 0; i < programa.funcoes.tam; i++) {
         FuncaoIR* f = programa.funcoes.dados + i;
         se(f.ehExportada || f.ehInicio) s.addf(".global %t\n.type %t, %%function\n", f.nome.dados, f.nome.dados);

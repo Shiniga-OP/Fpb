@@ -123,11 +123,14 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
     }
 
     nulo analisar(Objeto* o, car* e) {
-        longo info = lerNumero(e + 8, 8);
-        int categoria = arq.categoria((int)(info & 0xFFFFFFFFL));
+        int w = larguraElf();
+        longo info = lerNumero(e + w, w);
+        int tipo = w == 4 ? (int)(info & 0xFF) : (int)(info & 0xFFFFFFFFL);
+        int indice = w == 4 ? (int)(info >> 8) : (int)(info >> 32);
+        int categoria = arq.categoria(tipo);
         se(categoria == 3) totalAbsolutos++;
         SimboloEntrada s;
-        lerSimbolo(o, (int)(info >> 32), s);
+        lerSimbolo(o, indice, s);
         se(s.vinculo == 0 || globais.tem(s.nome) || ehSimboloRelocacoes(s.nome)) retorne;
         se(!compartilhado && !oferecidos.tem(s.nome)) {
             se(s.vinculo == 2) retorne;
@@ -156,7 +159,8 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
                 se(r.tipo != 4) continue;
                 SecaoEntrada* s = o.secoes.dados[r.info];
                 se(s.classe < 0) continue;
-                por(longo i = 0; i < r.tam / 24; i++) analisar(o, o.dados + r.pos + i * 24);
+                int tamEntrada = 3 * larguraElf();
+                por(longo i = 0; i < r.tam / tamEntrada; i++) analisar(o, o.dados + r.pos + i * tamEntrada);
             }
         }
         se(!compartilhado && !exportarTudo) retorne;
@@ -194,35 +198,40 @@ nulo gravarCabecalhoPrograma(car* p, int tipo, int permissoes, longo pos, longo 
             aplicarDireto(o, s, e, imagem);
             retorne;
         }
-        longo onde = lerNumero(e, 8);
-        longo info = lerNumero(e + 8, 8);
-        longo adendo = lerNumero(e + 16, 8);
-        int tipo = (int)(info & 0xFFFFFFFFL);
+        int largura = larguraElf();
+        longo onde = lerNumero(e, largura);
+        longo info = lerNumero(e + largura, largura);
+        longo adendo = lerNumero(e + 2 * largura, largura);
+        se(largura == 4) adendo = (longo)(int)adendo;
+        int tipo = largura == 4 ? (int)(info & 0xFF) : (int)(info & 0xFFFFFFFFL);
+        int indice = largura == 4 ? (int)(info >> 8) : (int)(info >> 32);
         int categoria = arq.categoria(tipo);
         longo p = s.endereco + onde;
         car* w = imagem + s.posSaida + onde;
         SimboloEntrada entrada;
-        lerSimbolo(o, (int)(info >> 32), entrada);
+        lerSimbolo(o, indice, entrada);
         SimboloDinamico* d = nulo;
         int i = -1;
         se(entrada.vinculo != 0) i = porNome.obterOu(entrada.nome, -1);
         se(i >= 0) d = dinamicos.dados[i];
+        // no ARM32 o movw/movt do NE é seguro: o código soma a distância pelo pc
+        se(categoria == 4 && (largura != 4 || (d != nulo && d.importado))) falharLigacao("endereço absoluto no código, sem como realocar em", o.nome);
         se(categoria == 3 && s.classe < 2) falharLigacao("endereço absoluto em seção só de leitura em", o.nome);
         se(d != nulo && d.importado) {
             se(categoria == 3) {
                 addRela(p, i + 1, arq.relocacaoAbsoluta(), adendo);
             } senao se(categoria == 1) {
                 longo trecho = posPlt + d.plt * arq.tamPlt();
-                conferir(arq.relocar(tipo, w, trecho + adendo, p), o, tipo, (int)(info >> 32));
+                conferir(arq.relocar(tipo, w, trecho + adendo, p), o, tipo, indice);
             } senao se(tipo == 312) {
                 arq.gotBaixo(w, enderecoGot(d.got));
             } senao {
-                conferir(arq.relocar(tipo, w, enderecoGot(d.got), p), o, tipo, (int)(info >> 32));
+                conferir(arq.relocar(tipo, w, enderecoGot(d.got), p), o, tipo, indice);
             }
             retorne;
         }
         se(categoria == 3) {
-            longo alvo = enderecoSimbolo(o, (int)(info >> 32)) + adendo;
+            longo alvo = enderecoSimbolo(o, indice) + adendo;
             se(alvo != 0) addRela(p, 0, arq.relocacaoRelativa(), alvo);
         }
         aplicarDireto(o, s, e, imagem);

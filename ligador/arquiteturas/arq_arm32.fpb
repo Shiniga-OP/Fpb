@@ -1,5 +1,5 @@
 // ligador/arquiteturas/arq_arm32.fpb
-// só ligação estática. Espera relocações com adendo explícito(RELA), como o fpb-as
+// ligação estática e NE versão 2. Espera relocações com adendo explícito(RELA), como o fpb-as
 #incluir "arq.fpb"
 
 #classe LigacaoARM32 herda ArquiteturaLigacao {
@@ -12,12 +12,32 @@
     int categoria(int tipo) {
         se(tipo == 28 || tipo == 29) retorne 1;
         se(tipo == 2) retorne 3;
+        // MOVW e MOVT: endereço absoluto dentro do código
+        se(tipo == 43 || tipo == 44) retorne 4;
         retorne 0;
     }
 
     @sobrepor
     int relocacaoAbsoluta() {
         retorne 2;
+    }
+
+    @sobrepor
+    int tamPlt() {
+        retorne 16;
+    }
+
+    // salta para o endereço guardado na GOT, sem depender de onde o módulo foi carregado
+    @sobrepor
+    nulo escreverPlt(car* onde, longo p, longo got) {
+        int* w = (int*)onde;
+        // ldr ip, [pc, #4]
+        w[0] = (int)0xE59FC004L;
+        // add ip, pc, ip
+        w[1] = (int)0xE08FC00CL;
+        // ldr pc, [ip]
+        w[2] = (int)0xE59CF000L;
+        w[3] = (int)(got - p - 12);
     }
 
     @sobrepor

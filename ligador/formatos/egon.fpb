@@ -27,7 +27,7 @@ nulo gravarEgon(LigacaoDinamica* l, car* caminho, car* entrada) {
 
     // o .bss vai zerado no arquivo, e o tamanho é múltiplo de 512
     longo tam = alinhar(fimMemoria, 512);
-    se(tam > 24 * 1024) falharLigacao("a imagem eGON passa de 24 KB", caminho);
+    se(tam > 32 * 1024) falharLigacao("a imagem eGON passa de 32 KB", caminho);
     car* h = (car*)malocar(tam);
     mzerar(h, tam);
     por(Objeto* o : l.objetos) {

@@ -104,7 +104,6 @@ nulo inicio(int argc, car** argv) {
         se(l.larguraElf() != 4) falharLigacao("imagem eGON só existe em ARM32", saida);
         gravarEgon(l, saida, entrada);
     } senao se(ne) {
-        se(l.larguraElf() == 4) falharLigacao("NE versão 2 só existe em ARM64", saida);
         l.preparar();
         n.gravarNe(saida, entrada);
     } senao se(pie || l.compartilhado || l.bibliotecas.tam > 0) {

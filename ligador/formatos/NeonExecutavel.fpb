@@ -1,6 +1,8 @@
 // ligador/formatos/NeonExecutavel.fpb
 // NE versão 2: programas, bibliotecas e módulos, carregáveis em qualquer base alinhada em página.
 //
+// no ARM32 os ponteiros realocados têm 4 bytes, no ARM64 têm 8
+//
 // cabeçalho(64 bytes):
 //  0 'N' 'E' 0 2
 //  4 tamanho do arquivo
@@ -83,8 +85,10 @@
         posGot = alinhar(fim, 8);
         posRelocacoes = posGot + totalGot * 8;
         endRelocacoesInicio = posRelocacoes + dif;
-        endRelocacoesFim = endRelocacoesInicio + 8;
-        fimDados = posRelocacoes + (usaRelocacoes ? 8 : 0);
+        // bytes de um ponteiro na arquitetura do módulo
+        int w = larguraElf();
+        endRelocacoesFim = endRelocacoesInicio + w;
+        fimDados = posRelocacoes + (usaRelocacoes ? w : 0);
         tamMemoria = posicionarClasse(3, fimDados, dif) - posDados;
 
         car* imagem = (car*)malocar(fimDados);
@@ -96,7 +100,7 @@
         }
         relocar(imagem);
         se(usaRelocacoes) {
-            gravarNumero(imagem + posRelocacoes, endRelocacoesInicio, 8);
+            gravarNumero(imagem + posRelocacoes, endRelocacoesInicio, w);
             addRela(endRelocacoesInicio, 0, arq.relocacaoRelativa(), endRelocacoesInicio);
         }
         por(SimboloDinamico* d : dinamicos) {
@@ -131,7 +135,7 @@
         gravarNumero(h + 32, tamDados, 4);
         gravarNumero(h + 36, enderecoDados + tamMemoria, 4);
         gravarNumero(h + 40, posInit + dif, 4);
-        gravarNumero(h + 44, (fimInit > posInit ? fimInit - posInit : 0) / 8, 4);
+        gravarNumero(h + 44, (fimInit > posInit ? fimInit - posInit : 0) / w, 4);
         gravarNumero(h + 48, totalRelas, 4);
         gravarNumero(h + 52, dinamicos.tam, 4);
         gravarNumero(h + 56, necessarias.tam, 4);
